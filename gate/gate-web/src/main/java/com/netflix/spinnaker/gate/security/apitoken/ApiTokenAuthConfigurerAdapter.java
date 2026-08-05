@@ -37,7 +37,8 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  * Dedicated Spring Security chain for API-token requests: builds a {@link
  * SessionCreationPolicy#STATELESS STATELESS} chain whose security matcher only matches Spinnaker
  * token-bearing requests, so token auth never writes to {@code HttpSession} and non-token requests
- * fall through to whichever SSO chain is configured.
+ * fall through to whichever SSO chain is configured, or, when none is configured, to {@link
+ * ApiTokenFallbackDenyConfig}.
  *
  * <p>Ordered ahead of the SSO/header/x509 chains so a token-bearing request is always handled by
  * this chain, even in mixed-mode deployments.

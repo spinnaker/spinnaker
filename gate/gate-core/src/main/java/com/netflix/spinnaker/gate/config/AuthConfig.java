@@ -72,6 +72,15 @@ public class AuthConfig {
   }
 
   public void configure(HttpSecurity http) throws Exception {
+    configure(http, true);
+  }
+
+  /**
+   * @param withFiatSessionFilter pass {@code false} for chains that can never carry a
+   *     session-backed principal, such as a pure deny fallback. There the filter has no session to
+   *     invalidate and can only log a warning about the absent user on every request.
+   */
+  public void configure(HttpSecurity http, boolean withFiatSessionFilter) throws Exception {
     http.securityMatcher(requestMatcherProvider.requestMatcher())
         .authorizeHttpRequests(
             authz -> {
@@ -112,7 +121,7 @@ public class AuthConfig {
                     .permitAll())
         .csrf(AbstractHttpConfigurer::disable);
 
-    if (fiatSessionFilterEnabled) {
+    if (fiatSessionFilterEnabled && withFiatSessionFilter) {
       var filter = new FiatSessionFilter(fiatStatus, permissionEvaluator);
       http.addFilterBefore(filter, AnonymousAuthenticationFilter.class);
     }
