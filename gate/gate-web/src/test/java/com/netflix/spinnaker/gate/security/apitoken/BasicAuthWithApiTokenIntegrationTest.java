@@ -46,11 +46,11 @@ import org.springframework.web.bind.annotation.RestController;
 import redis.clients.jedis.JedisPool;
 
 /**
- * Integration test that API token auth coexists with basic-auth / form-login. The dedicated token
- * chain inserts {@link ApiTokenAuthenticationFilter} before {@link
- * org.springframework.security.web.authentication.www.BasicAuthenticationFilter}, so a valid token
- * populates the {@link org.springframework.security.core.context.SecurityContext} before any /login
- * redirect can fire.
+ * Integration test that API token auth coexists with basic-auth / form-login in the default {@link
+ * ApiTokenMode#BOTH} mode. The dedicated token chain inserts {@link ApiTokenAuthenticationFilter}
+ * before {@link org.springframework.security.web.authentication.www.BasicAuthenticationFilter}, so
+ * a valid token populates the {@link org.springframework.security.core.context.SecurityContext}
+ * before any /login redirect can fire.
  */
 @AutoConfigureTestRestTemplate
 @SpringBootTest(

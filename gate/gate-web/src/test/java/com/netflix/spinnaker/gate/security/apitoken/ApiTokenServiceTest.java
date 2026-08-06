@@ -280,6 +280,16 @@ class ApiTokenServiceTest {
     }
 
     @Test
+    @DisplayName("returns false in auth mode — an API Gate authenticates tokens minted elsewhere")
+    void returnsFalseInAuthMode() {
+      properties.setMode(ApiTokenMode.AUTH);
+
+      assertThat(service.canMintApiTokens(PRINCIPAL)).isFalse();
+      verify(permissionService, never()).isAdmin(any());
+      verify(permissionService, never()).getRoles(any());
+    }
+
+    @Test
     @DisplayName("returns true for Fiat admins regardless of allowedMintingRoles")
     void returnsTrueForAdmin() {
       properties.setAllowedMintingRoles(List.of());

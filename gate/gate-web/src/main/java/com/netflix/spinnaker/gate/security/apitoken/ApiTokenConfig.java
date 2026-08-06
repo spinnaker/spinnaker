@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
 import com.netflix.spinnaker.gate.services.PermissionService;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -28,8 +29,11 @@ import org.springframework.context.annotation.Configuration;
 import redis.clients.jedis.JedisPool;
 
 /**
- * Registers all API token beans when {@code api-tokens.enabled=true}. All token state is stored in
- * Redis via {@link RedisApiTokenRepository}; no Front50 dependency for token operations.
+ * Registers API token beans when {@code api-tokens.enabled=true}. The management beans (store +
+ * service) are registered in every {@link ApiTokenMode}; the {@link ApiTokenAuthenticationFilter}
+ * is additionally gated on the mode, so a {@link ApiTokenMode#UI ui} Gate can manage tokens without
+ * accepting them as a login mechanism. All token state is stored in Redis via {@link
+ * RedisApiTokenRepository}; no Front50 dependency for token operations.
  */
 @Configuration
 @ConditionalOnProperty("api-tokens.enabled")
@@ -50,7 +54,13 @@ public class ApiTokenConfig {
     return new ApiTokenService(redisApiTokenRepository, permissionService, properties);
   }
 
+  /**
+   * The authentication filter is only needed when this Gate accepts API tokens as a login
+   * mechanism. In {@code api-tokens.mode=ui} it is skipped, so token management still works but
+   * token-bearing requests are never authenticated here.
+   */
   @Bean
+  @ConditionalOnExpression(ApiTokenMode.AUTHENTICATION_ENABLED_EXPRESSION)
   public ApiTokenAuthenticationFilter apiTokenAuthenticationFilter(
       ApiTokenProperties properties,
       ApiTokenService apiTokenService,
@@ -70,6 +80,7 @@ public class ApiTokenConfig {
    * wired into the {@code ApiTokenAuthConfigurerAdapter} chain and would otherwise run twice.
    */
   @Bean
+  @ConditionalOnExpression(ApiTokenMode.AUTHENTICATION_ENABLED_EXPRESSION)
   public FilterRegistrationBean<ApiTokenAuthenticationFilter> apiTokenFilterRegistration(
       ApiTokenAuthenticationFilter filter) {
     FilterRegistrationBean<ApiTokenAuthenticationFilter> registration =

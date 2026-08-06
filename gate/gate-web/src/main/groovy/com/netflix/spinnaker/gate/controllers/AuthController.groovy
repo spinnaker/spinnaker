@@ -98,8 +98,11 @@ class AuthController {
     boolean isAdmin = permissionService.isAdmin(username)
     boolean canMintApiTokens = apiTokenService?.canMintApiTokens(username) ?: false
 
-    Integer maxUserTokenLifetimeDays = apiTokenProperties?.enabled ? apiTokenProperties.maxUserTokenLifetimeDays : null
-    Integer maxServiceAccountTokenLifetimeDays = apiTokenProperties?.enabled ? apiTokenProperties.maxServiceAccountTokenLifetimeDays : null
+    // Lifetime caps describe minting policy, so they only mean something where tokens can be minted.
+    // An AUTH-mode Gate honours tokens issued elsewhere and reports neither these nor canMintApiTokens.
+    boolean tokenManagementEnabled = apiTokenProperties?.enabled && apiTokenProperties.mode.managementEnabled
+    Integer maxUserTokenLifetimeDays = tokenManagementEnabled ? apiTokenProperties.maxUserTokenLifetimeDays : null
+    Integer maxServiceAccountTokenLifetimeDays = tokenManagementEnabled ? apiTokenProperties.maxServiceAccountTokenLifetimeDays : null
 
     return AuthUserResponse.from(
         authentication,
