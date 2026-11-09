@@ -200,7 +200,7 @@ class EcsServerClusterProviderSpec extends Specification {
     credentialsRepository.getOne(creds.getName()) >> creds2
     ecsLoadbalancerCacheClient.find(_, _) >> [loadbalancer]
     containerInformationService.getTaskPrivateAddress(_, _, _) >> "${ip}:1337"
-    containerInformationService.getHealthStatus(_, _, _, _) >> [healthStatus]
+    containerInformationService.getHealthStatus(_, _, _, _, _, _) >> [healthStatus]
     containerInformationService.getEc2Instance(_, _, _) >> ec2Instance
     containerInformationService.getTaskZone(_, _, _) >> 'us-west-1a'
     taskDefinitionCacheClient.get(_) >> cachedTaskDefinition
@@ -220,6 +220,15 @@ class EcsServerClusterProviderSpec extends Specification {
 
     then:
     retrievedCluster == expectedCluster
+  }
+
+  def 'should not look the service up again for each task'() {
+    when:
+    provider.getCluster("myapp", CREDS_NAME, FAMILY_NAME)
+
+    then:
+    0 * containerInformationService.getService(*_)
+    0 * containerInformationService.taskHasHealthCheck(*_)
   }
 
   def 'should produce an ecs cluster with VPC network configuration'() {
@@ -538,6 +547,71 @@ class EcsServerClusterProviderSpec extends Specification {
       .setNamer(EcsResource, NamerRegistry.getDefaultNamer())
   }
 
+<<<<<<< HEAD
+=======
+  def 'looks tag-named services up through the application index when enabled'() {
+    given:
+    NamerRegistry.lookup().withProvider(EcsCloudProvider.ID).withAccount(CREDS_NAME)
+      .setNamer(EcsResource, new EcsTagNamer())
+    def indexedProvider = indexedProvider()
+    def creds = Mock(NetflixECSCredentials) {
+      getCloudProvider() >> 'ecs'
+      getName() >> CREDS_NAME
+    }
+    def attributes = TestServiceCachingAgentFactory.create(creds, 'us-east-1').convertServiceToAttributes(cachedService)
+
+    when:
+    indexedProvider.getClusterDetails('myapp')
+
+    then: 'the index is queried and no service names are scanned for the tag-named account'
+    cacheView.supportsGetAllByApplication() >> true
+    (1.._) * cacheView.getAllByApplication(Keys.Namespace.SERVICES.ns, 'myapp') >> [(Keys.Namespace.SERVICES.ns): [new DefaultCacheData('k', attributes, [:])]]
+    0 * cacheView.filterIdentifiers(Keys.Namespace.SERVICES.ns, { it.startsWith("ecs;services;${CREDS_NAME};") })
+
+    cleanup:
+    NamerRegistry.lookup().withProvider(EcsCloudProvider.ID).withAccount(CREDS_NAME)
+      .setNamer(EcsResource, NamerRegistry.getDefaultNamer())
+  }
+
+  def 'queries the application index once and does not scan every account when it has no services (#naming naming)'() {
+    given:
+    NamerRegistry.lookup().withProvider(EcsCloudProvider.ID).withAccount(CREDS_NAME)
+      .setNamer(EcsResource, namer)
+
+    when:
+    def clusters = indexedProvider().getClusterDetails('myapp')
+
+    then: 'one index query for the whole request, however many accounts and regions there are'
+    cacheView.supportsGetAllByApplication() >> true
+    1 * cacheView.getAllByApplication(Keys.Namespace.SERVICES.ns, 'myapp') >> [(Keys.Namespace.SERVICES.ns): []]
+    0 * cacheView.filterIdentifiers(Keys.Namespace.SERVICES.ns, _)
+    0 * cacheView.get(Keys.Namespace.SERVICES.ns, _)
+    clusters.isEmpty()
+
+    cleanup:
+    NamerRegistry.lookup().withProvider(EcsCloudProvider.ID).withAccount(CREDS_NAME)
+      .setNamer(EcsResource, NamerRegistry.getDefaultNamer())
+
+    where:
+    naming | namer
+    'tag'  | new EcsTagNamer()
+    'name' | NamerRegistry.getDefaultNamer()
+  }
+
+  private EcsServerClusterProvider indexedProvider() {
+    new EcsServerClusterProvider(credentialsRepository,
+      containerInformationService,
+      subnetSelector,
+      taskCacheClient,
+      new ServiceCacheClient(cacheView, objectMapper, true),
+      scalableTargetCacheClient,
+      ecsLoadbalancerCacheClient,
+      taskDefinitionCacheClient,
+      ecsCloudWatchAlarmCacheClient,
+      ecsTaskDefinitionRevisionService)
+  }
+
+>>>>>>> 40fb800 (fix(ecs): look an application's services up once per request, not per account/region (#8382))
   def 'looks up a server group by its exact service key in only the requested region'() {
     when:
     provider.getServerGroup(CREDS_NAME, 'us-east-1', "${FAMILY_NAME}-v007", true)
