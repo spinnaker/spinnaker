@@ -26,7 +26,7 @@ public class KustomizeTemplateUtilsTest {
   @ParameterizedTest
   @EnumSource(
       value = BakeManifestRequest.TemplateRenderer.class,
-      names = {"KUSTOMIZE4", "KUSTOMIZE5"})
+      names = {"KUSTOMIZE", "KUSTOMIZE4"})
   public void outputNameNeverReachesTheCommandLine(BakeManifestRequest.TemplateRenderer renderer)
       throws IOException {
     assertCommandIgnoresOutputName(renderer, "--some-flag", "dir/kustomization.yaml");
@@ -37,7 +37,7 @@ public class KustomizeTemplateUtilsTest {
   public void leadingDashKustomizeFilePathIsResolvedToAnAbsoluteDirectory(String filePath)
       throws IOException {
     assertCommandIgnoresOutputName(
-        BakeManifestRequest.TemplateRenderer.KUSTOMIZE5, "name", filePath);
+        BakeManifestRequest.TemplateRenderer.KUSTOMIZE4, "name", filePath);
   }
 
   private void assertCommandIgnoresOutputName(
