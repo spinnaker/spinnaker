@@ -403,6 +403,51 @@ final class HelmTemplateUtilsTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "--some-flag=value",
+        "--other-flag=a=b",
+        "--generate-name",
+        "-f",
+        "_leading-underscore",
+        "has space",
+        ""
+      })
+  public void buildCommandRejectsInvalidOutputName(String outputName) throws IOException {
+    for (BakeManifestRequest.TemplateRenderer renderer :
+        List.of(
+            BakeManifestRequest.TemplateRenderer.HELM2,
+            BakeManifestRequest.TemplateRenderer.HELM3)) {
+      HelmBakeManifestRequest request = new HelmBakeManifestRequest();
+      request.setTemplateRenderer(renderer);
+      request.setOutputName(outputName);
+
+      try (BakeManifestEnvironment env = BakeManifestEnvironment.create()) {
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                helmTemplateUtils.buildCommand(
+                    request, Collections.emptyList(), Path.of("/tmp/chart"), env));
+      }
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"output_name", "my-release", "release.v1", "a", "Release1"})
+  public void buildCommandAcceptsOrdinaryOutputName(String outputName) throws IOException {
+    HelmBakeManifestRequest request = new HelmBakeManifestRequest();
+    request.setTemplateRenderer(BakeManifestRequest.TemplateRenderer.HELM3);
+    request.setOutputName(outputName);
+
+    try (BakeManifestEnvironment env = BakeManifestEnvironment.create()) {
+      BakeRecipe recipe =
+          helmTemplateUtils.buildCommand(
+              request, Collections.emptyList(), Path.of("/tmp/chart"), env);
+      assertEquals(outputName, recipe.getCommand().get(2));
+    }
+  }
+
   @Test
   public void buildBakeRecipeIncludingHelmVersionsOptionsWithHelm3() throws IOException {
     ArtifactDownloader artifactDownloader = mock(ArtifactDownloader.class);
