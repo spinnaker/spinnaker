@@ -15,6 +15,7 @@
 package task
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -90,6 +91,9 @@ func submitTask(cmd *cobra.Command, options *submitOptions) error {
 	if err != nil {
 		return fmt.Errorf("Could not parse supplied task: %v.\n", err)
 	}
+	if application := task["application"]; application == nil || application == "" {
+		return errors.New("The task must name the 'application' it belongs to")
+	}
 	if job, ok := task["job"].([]interface{}); !ok || len(job) == 0 {
 		return errors.New("The task must have a 'job' listing at least one operation to run")
 	}
@@ -139,23 +143,31 @@ func isTaskComplete(status string) bool {
 }
 
 // waitForTask polls the task until it completes and returns its final status. A timeout of zero
-// waits indefinitely.
+// waits indefinitely. Otherwise the timeout bounds the whole wait, including a status lookup
+// that never gets a response.
 func waitForTask(options *submitOptions, id string) (string, error) {
-	var deadline time.Time
+	ctx := options.GateClient.Context
 	if options.waitTimeout > 0 {
-		deadline = time.Now().Add(options.waitTimeout)
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, options.waitTimeout)
+		defer cancel()
 	}
+	timedOut := fmt.Errorf("Task %s was submitted but had not completed after %s\n", id, options.waitTimeout)
 	for {
-		task, _, err := options.GateClient.TaskControllerAPI.GetTask(options.GateClient.Context, id).Execute()
+		task, _, err := options.GateClient.TaskControllerAPI.GetTask(ctx, id).Execute()
 		if err != nil {
+			if ctx.Err() != nil {
+				return "", timedOut
+			}
 			return "", fmt.Errorf("Task %s was submitted, but checking on it failed: %v\n", id, err)
 		}
 		if status, _ := task["status"].(string); isTaskComplete(status) {
 			return status, nil
 		}
-		if !deadline.IsZero() && time.Now().After(deadline) {
-			return "", fmt.Errorf("Task %s was submitted but had not completed after %s\n", id, options.waitTimeout)
+		select {
+		case <-ctx.Done():
+			return "", timedOut
+		case <-time.After(pollInterval):
 		}
-		time.Sleep(pollInterval)
 	}
 }

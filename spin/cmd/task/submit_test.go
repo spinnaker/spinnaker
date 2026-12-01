@@ -165,6 +165,28 @@ func TestTaskSubmit_invalidJob(t *testing.T) {
 	}
 }
 
+func TestTaskSubmit_invalidApplication(t *testing.T) {
+	tests := map[string]string{
+		"missing application": `{"description": "No application", "job": [{"type": "wait"}]}`,
+		"null application":    `{"application": null, "description": "No application", "job": [{"type": "wait"}]}`,
+		"empty application":   `{"application": "", "description": "No application", "job": [{"type": "wait"}]}`,
+	}
+	for name, task := range tests {
+		t.Run(name, func(t *testing.T) {
+			ts := newGateTaskServer("/tasks/01TASK")
+			defer ts.Close()
+
+			err := submitTaskAgainst(t, ts.URL, io.Discard, "--file", tempTaskFile(t, "task.json", task))
+			if err == nil || !strings.Contains(err.Error(), "'application'") {
+				t.Fatalf("expected an error about the application, got: %v", err)
+			}
+			if ts.submissions != 0 {
+				t.Errorf("expected nothing to be submitted, got %d submissions", ts.submissions)
+			}
+		})
+	}
+}
+
 func TestTaskSubmit_missingFile(t *testing.T) {
 	ts := newGateTaskServer("/tasks/01TASK")
 	defer ts.Close()
@@ -234,6 +256,39 @@ func TestTaskSubmit_waitTimeout(t *testing.T) {
 	err := submitTaskAgainst(t, ts.URL, io.Discard, "--file", tempTaskFile(t, "task.json", testTaskJsonStr), "--wait", "--wait-timeout", "50ms")
 	if err == nil || !strings.Contains(err.Error(), "had not completed after 50ms") {
 		t.Fatalf("expected a wait timeout error, got: %v", err)
+	}
+}
+
+func TestTaskSubmit_waitTimeoutHungLookup(t *testing.T) {
+	stop := make(chan struct{})
+	mux := util.TestGateMuxWithVersionHandler()
+	mux.Handle("/tasks", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("content-type", "application/json")
+		fmt.Fprintln(w, `{"ref": "/tasks/01TASK"}`)
+	}))
+	mux.Handle("/tasks/01TASK", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Never answer the lookup, like a gate that has stopped responding.
+		select {
+		case <-r.Context().Done():
+		case <-stop:
+		}
+	}))
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	defer close(stop)
+
+	file := tempTaskFile(t, "task.json", testTaskJsonStr)
+	done := make(chan error, 1)
+	go func() {
+		done <- submitTaskAgainst(t, ts.URL, io.Discard, "--file", file, "--wait", "--wait-timeout", "50ms")
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "had not completed after 50ms") {
+			t.Fatalf("expected a wait timeout error, got: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("--wait-timeout did not stop a status lookup that never returned")
 	}
 }
 
