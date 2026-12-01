@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
@@ -37,6 +38,11 @@ public class HelmTemplateUtils extends HelmBakeTemplateUtils<HelmBakeManifestReq
   private static final long HELM3_MAX_ABSOLUTE_NUMERIC_VALUE_THRESHOLD = 1_000_000L;
   private static final String OVERRIDES_FILE_PREFIX = "overrides_";
   private static final String YML_FILE_EXTENSION = ".yml";
+
+  // Restrict the release name to characters valid in a release name, so it's always treated as a
+  // value. Slightly looser than helm's own rule (underscores and uppercase are allowed).
+  private static final Pattern SAFE_RELEASE_NAME_PATTERN =
+      Pattern.compile("^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$");
   private final RoscoHelmConfigurationProperties helmConfigurationProperties;
 
   /**
@@ -89,7 +95,13 @@ public class HelmTemplateUtils extends HelmBakeTemplateUtils<HelmBakeManifestReq
       Path templatePath,
       BakeManifestEnvironment env) {
     BakeRecipe result = new BakeRecipe();
-    result.setName(request.getOutputName());
+    String outputName = request.getOutputName();
+    if (outputName != null && !SAFE_RELEASE_NAME_PATTERN.matcher(outputName).matches()) {
+      throw new IllegalArgumentException(
+          "The bake request outputName field contains invalid characters. Only letters, numbers,"
+              + " '.', '_' and '-' are allowed, and it must start and end with a letter or number.");
+    }
+    result.setName(outputName);
 
     List<String> command = new ArrayList<>();
     String executable = getHelmExecutableForRequest(request);
