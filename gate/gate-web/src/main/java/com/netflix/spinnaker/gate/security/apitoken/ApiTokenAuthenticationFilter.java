@@ -140,7 +140,7 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
 
     PreAuthenticatedAuthenticationToken authentication;
     if (permissionService.isEnabled()) {
-      // Read the cached view; do NOT call permissionService.login() here. That triggers a Fiat
+      // Read the cached view; do NOT log in to Fiat (AuthenticationService) here. That triggers a Fiat
       // role-provider re-resolve, which returns an empty role set for OIDC users (whose roles
       // come from the groups claim via loginWithRoles) and silently demotes the live session.
       UserPermission.View view = permissionEvaluator.getPermission(principalId);
