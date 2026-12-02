@@ -89,7 +89,7 @@ object ZombieExecutionCheckingAgentTest : SubjectSpek<ZombieExecutionCheckingAge
     reset(queue, repository, zombieCounter)
 
   describe("detecting zombie executions") {
-    val criteria = ExecutionCriteria().setStatuses(RUNNING)
+    val criteria = ExecutionCriteria().setStatuses(RUNNING).setSkipUnreadableExecutions(true)
 
     given("the instance is disabled") {
       beforeGroup {

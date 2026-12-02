@@ -61,9 +61,16 @@ class ZombieExecutionService(
    * @param minimumInactivity The minimum amount of time an execution should be inactive before
    * being considered a candidate as a zombie. The shorter this timeframe is, the more likely
    * you will have half positives.
+   * @param skipUnreadableExecutions Allow a monitoring scan to omit unreadable executions.
    */
-  fun findAllZombies(minimumInactivity: Duration): List<PipelineExecution> {
-    val criteria = ExecutionRepository.ExecutionCriteria().setStatuses(ExecutionStatus.RUNNING)
+  @JvmOverloads
+  fun findAllZombies(
+    minimumInactivity: Duration,
+    skipUnreadableExecutions: Boolean = false
+  ): List<PipelineExecution> {
+    val criteria = ExecutionRepository.ExecutionCriteria()
+      .setStatuses(ExecutionStatus.RUNNING)
+      .setSkipUnreadableExecutions(skipUnreadableExecutions)
     return executionRepository.retrieve(PIPELINE, criteria)
       .mergeWith(executionRepository.retrieve(ORCHESTRATION, criteria))
       .subscribeOn(scheduler.orElseGet(Schedulers::io))
