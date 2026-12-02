@@ -18,30 +18,17 @@ package com.netflix.spinnaker.gate.security.oauth2;
 
 import static net.logstash.logback.argument.StructuredArguments.entries;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
-import com.netflix.spinnaker.gate.security.oauth2.provider.SpinnakerProviderTokenServices;
 import com.netflix.spinnaker.gate.services.AuthenticationService;
 import com.netflix.spinnaker.kork.annotations.VisibleForTesting;
 import com.netflix.spinnaker.security.SpinnakerAuthorities;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
-import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
 import org.springframework.security.oauth2.core.oidc.OidcUserInfo;
@@ -59,28 +46,20 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class OAuthUserInfoServiceHelper {
 
-  private final OAuth2SsoConfig.UserInfoMapping userInfoMapping;
-
-  private final OAuth2SsoConfig.UserInfoRequirements userInfoRequirements;
+  private final SpinnakerClaimsMapper claimsMapper;
 
   private final AuthenticationService authenticationService;
 
   private final AllowedAccountsSupport allowedAccountsSupport;
 
-  private SpinnakerProviderTokenServices providerTokenServices;
-
   @Autowired
   public OAuthUserInfoServiceHelper(
-      OAuth2SsoConfig.UserInfoMapping userInfoMapping,
-      OAuth2SsoConfig.UserInfoRequirements userInfoRequirements,
+      SpinnakerClaimsMapper claimsMapper,
       AuthenticationService authenticationService,
-      AllowedAccountsSupport allowedAccountsSupport,
-      Optional<SpinnakerProviderTokenServices> providerTokenServices) {
-    this.userInfoMapping = userInfoMapping;
-    this.userInfoRequirements = userInfoRequirements;
+      AllowedAccountsSupport allowedAccountsSupport) {
+    this.claimsMapper = claimsMapper;
     this.authenticationService = authenticationService;
     this.allowedAccountsSupport = allowedAccountsSupport;
-    this.providerTokenServices = providerTokenServices.orElse(null);
   }
 
   /**
@@ -102,15 +81,15 @@ public class OAuthUserInfoServiceHelper {
   OAuth2User toOAuth2User(OAuth2User oAuth2User, OAuth2UserRequest userRequest) {
     Map<String, Object> details = oAuth2User.getAttributes();
 
-    ResolvedUserInfo userInfo = getUserInfo(details, userRequest);
+    SpinnakerClaimsMapper.ResolvedUserInfo userInfo = getUserInfo(details, userRequest);
 
     Map<String, Object> attributes = new LinkedHashMap<>(details);
-    attributes.putAll(userInfoMapping.standardClaims(details::get));
+    attributes.putAll(claimsMapper.standardClaims(details));
 
     return new DefaultOAuth2User(
         authorities(oAuth2User.getAuthorities(), userInfo),
         attributes,
-        userInfoMapping.getUsername());
+        claimsMapper.usernameAttribute());
   }
 
   /**
@@ -128,9 +107,10 @@ public class OAuthUserInfoServiceHelper {
    *     claims do not meet required constraints
    */
   OidcUser toOidcUser(OidcUser oidcUser, OAuth2UserRequest userRequest) {
-    ResolvedUserInfo userInfo = getUserInfo(oidcUser.getAttributes(), userRequest);
+    SpinnakerClaimsMapper.ResolvedUserInfo userInfo =
+        getUserInfo(oidcUser.getAttributes(), userRequest);
 
-    Map<String, Object> profile = userInfoMapping.standardClaims(oidcUser.getAttributes()::get);
+    Map<String, Object> profile = claimsMapper.standardClaims(oidcUser.getAttributes());
     OidcUserInfo oidcUserInfo = oidcUser.getUserInfo();
     if (!profile.isEmpty()) {
       Map<String, Object> claims = new LinkedHashMap<>();
@@ -145,11 +125,12 @@ public class OAuthUserInfoServiceHelper {
         authorities(oidcUser.getAuthorities(), userInfo),
         oidcUser.getIdToken(),
         oidcUserInfo,
-        userInfoMapping.getUsername());
+        claimsMapper.usernameAttribute());
   }
 
   private Collection<GrantedAuthority> authorities(
-      Collection<? extends GrantedAuthority> providerAuthorities, ResolvedUserInfo userInfo) {
+      Collection<? extends GrantedAuthority> providerAuthorities,
+      SpinnakerClaimsMapper.ResolvedUserInfo userInfo) {
     Set<GrantedAuthority> authorities = new LinkedHashSet<>(providerAuthorities);
     authorities.addAll(
         SpinnakerAuthorities.forRolesAndAccounts(
@@ -160,153 +141,29 @@ public class OAuthUserInfoServiceHelper {
 
   /** Handles validation, login, and metric tracking for a given OAuth2/OIDC user. */
   @VisibleForTesting
-  ResolvedUserInfo getUserInfo(Map<String, Object> details, OAuth2UserRequest userRequest) {
+  SpinnakerClaimsMapper.ResolvedUserInfo getUserInfo(
+      Map<String, Object> details, OAuth2UserRequest userRequest) {
     if (log.isDebugEnabled()) {
       log.debug("UserInfo details: " + entries(details));
     }
 
     boolean isServiceAccount = isServiceAccount(details);
-    String accessToken = userRequest.getAccessToken().getTokenValue();
 
     if (!isServiceAccount) {
-      if (!hasAllUserInfoRequirements(details)) {
-        throw new BadCredentialsException("User's info does not have all required fields.");
-      }
-      if (providerTokenServices != null
-          && !providerTokenServices.hasAllProviderRequirements(accessToken, details)) {
-        throw new BadCredentialsException(
-            "User's provider info does not have all required fields.");
-      }
+      claimsMapper.validateRequirements(details, userRequest.getAccessToken().getTokenValue());
     }
 
-    final String username = Objects.toString(details.get(userInfoMapping.getUsername()), null);
-    if (username == null || username.isBlank()) {
-      throw new BadCredentialsException(
-          "User's info does not have a value for the username attribute '"
-              + userInfoMapping.getUsername()
-              + "'.");
-    }
-    List<String> roles = Optional.ofNullable(getRoles(details)).orElse(Collections.emptyList());
+    SpinnakerClaimsMapper.ResolvedUserInfo userInfo = claimsMapper.resolve(details);
     // Service accounts are already logged in.
     if (!isServiceAccount) {
-      authenticationService.loginWithRolesIfPresent("oauth2", username, roles);
+      authenticationService.loginWithRolesIfPresent(
+          "oauth2", userInfo.username(), userInfo.roles());
     }
 
-    return new ResolvedUserInfo(username, roles);
+    return userInfo;
   }
-
-  /** Holds the resolved user identity information after authentication flow. */
-  @VisibleForTesting
-  record ResolvedUserInfo(String username, List<String> roles) {}
 
   boolean isServiceAccount(Map<String, Object> details) {
-    return authenticationService.isServiceAccount(
-        (String) details.get(userInfoMapping.getServiceAccountEmail()));
-  }
-
-  private static boolean valueMatchesConstraint(Object value, String requiredVal) {
-    if (value == null) {
-      return false;
-    }
-
-    if (isRegexExpression(requiredVal)) {
-      return String.valueOf(value).matches(mutateRegexPattern(requiredVal));
-    }
-
-    return value.equals(requiredVal);
-  }
-
-  boolean hasAllUserInfoRequirements(Map<String, Object> details) {
-    if (userInfoRequirements == null || userInfoRequirements.isEmpty()) {
-      return true;
-    }
-
-    Map<String, String> invalidFields =
-        userInfoRequirements.entrySet().stream()
-            .filter(
-                entry -> {
-                  String reqKey = entry.getKey();
-                  String reqVal = entry.getValue();
-                  Object value = details.get(reqKey);
-
-                  if (value instanceof Collection<?> collection) {
-                    return collection.stream()
-                        .noneMatch(item -> valueMatchesConstraint(item, reqVal));
-                  }
-                  return !valueMatchesConstraint(value, reqVal);
-                })
-            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-
-    if (!invalidFields.isEmpty() && log.isDebugEnabled()) {
-      log.debug(
-          "Invalid userInfo response: "
-              + invalidFields.entrySet().stream()
-                  .map(
-                      entry ->
-                          "got "
-                              + entry.getKey()
-                              + "="
-                              + details.get(entry.getKey())
-                              + ", wanted "
-                              + entry.getValue())
-                  .collect(Collectors.joining(", ")));
-    }
-
-    return invalidFields.isEmpty();
-  }
-
-  private static boolean isRegexExpression(String val) {
-    if (val.startsWith("/") && val.endsWith("/")) {
-      try {
-        Pattern.compile(val);
-        return true;
-      } catch (PatternSyntaxException ignored) {
-        return false;
-      }
-    }
-
-    return false;
-  }
-
-  private static String mutateRegexPattern(String val) {
-    // "/expr/" -> "expr"
-    return val.substring(1, val.length() - 1);
-  }
-
-  List<String> getRoles(Map<String, Object> details) {
-    if (userInfoMapping == null || userInfoMapping.getRoles() == null) {
-      return List.of();
-    }
-
-    Object roles = Optional.ofNullable(details.get(userInfoMapping.getRoles())).orElse(List.of());
-    if (roles instanceof Collection<?> collection) {
-      // Some providers (Azure AD) return roles in this format: ["[\"role-1\", \"role-2\"]"]
-      if (!collection.isEmpty()
-          && collection.iterator().next() instanceof String firstRole
-          && firstRole.startsWith("[")) {
-        return parseJsonRoles(firstRole);
-      }
-      return collection.stream().map(Object::toString).collect(Collectors.toList());
-    }
-
-    if (roles instanceof String roleString) {
-      if (roleString.trim().isEmpty()) {
-        return new ArrayList<>();
-      }
-
-      return Arrays.asList(roleString.split("[, ]+"));
-    }
-    log.warn("unsupported roles value in details, type: {}, value: {}", roles.getClass(), roles);
-    return List.of();
-  }
-
-  private List<String> parseJsonRoles(String jsonString) {
-    ObjectMapper objectMapper = new ObjectMapper();
-    try {
-      return objectMapper.readValue(jsonString, List.class);
-    } catch (JsonProcessingException e) {
-      log.warn("Failed to parse JSON roles: {}", jsonString, e);
-      return List.of();
-    }
+    return authenticationService.isServiceAccount(claimsMapper.serviceAccountEmail(details));
   }
 }
