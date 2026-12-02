@@ -158,6 +158,25 @@ func NewGateClient(ui output.Ui, gateEndpoint, defaultHeaders, configLocation st
 		}
 	}
 
+	// ContextWithAuth stores the IAP ID token in gate.ContextAccessToken, but the
+	// generated gate client never consumes it, so inject the Bearer header at the
+	// transport level for requests to the gate host. Without this, API calls reach
+	// IAP unauthenticated and are redirected to the Google sign-in page, which
+	// surfaces as "Could not reach Gate" / "undefined response type".
+	// This must run after the TLS configuration above, which type-asserts
+	// httpClient.Transport to *http.Transport.
+	if gateClient.Config.Auth != nil && gateClient.Config.Auth.Enabled && gateClient.Config.Auth.Iap != nil {
+		if iapToken, ok := gateClient.Context.Value(gate.ContextAccessToken).(string); ok && iapToken != "" {
+			if gateURL, err := url.Parse(gateClient.GateEndpoint()); err == nil {
+				httpClient.Transport = &bearerAuthTransport{
+					next:     httpClient.Transport,
+					gateHost: gateURL.Host,
+					tokenFn:  func() string { return iapToken },
+				}
+			}
+		}
+	}
+
 	gateClient.httpClient = httpClient
 	updatedConfig := false
 	updatedMessage := ""
