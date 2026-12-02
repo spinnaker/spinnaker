@@ -15,10 +15,12 @@
  */
 package com.netflix.spinnaker.orca.q
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType.ORCHESTRATION
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType.PIPELINE
 import com.netflix.spinnaker.orca.api.pipeline.models.PipelineExecution
+import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionNotFoundException
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository
 import com.netflix.spinnaker.q.metrics.MonitorableQueue
 import com.netflix.spinnaker.security.AuthenticatedRequest
@@ -78,6 +80,30 @@ class ZombieExecutionService(
       .filter(this::queueHasNoMessages)
       .toList()
       .blockingGet()
+      .mapNotNull { reloadRunningExecution(it, skipUnreadableExecutions) }
+  }
+
+  private fun reloadRunningExecution(
+    candidate: PipelineExecution,
+    skipUnreadableExecutions: Boolean
+  ): PipelineExecution? {
+    // The execution can finish and its last message can leave the queue during the scan.
+    // Read from the primary so replica lag does not hide the status change.
+    return try {
+      executionRepository.retrieve(candidate.type, candidate.id, true)
+        .takeIf { it.status == ExecutionStatus.RUNNING }
+    } catch (e: ExecutionNotFoundException) {
+      null
+    } catch (e: JsonProcessingException) {
+      if (!skipUnreadableExecutions) throw e
+      log.warn(
+        "Skipping {} execution {} because its current state could not be deserialized ({})",
+        candidate.type,
+        candidate.id,
+        e.javaClass.simpleName
+      )
+      null
+    }
   }
 
   /**
