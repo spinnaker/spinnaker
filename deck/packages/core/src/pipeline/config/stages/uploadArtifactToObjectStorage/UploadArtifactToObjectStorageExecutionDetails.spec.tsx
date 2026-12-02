@@ -57,7 +57,7 @@ describe('<UploadArtifactToObjectStorageExecutionDetails />', () => {
     const props = createProps(stage);
     const { container } = render(<UploadArtifactToObjectStorageExecutionDetails {...props} />);
 
-    expect(container).toHaveTextContent('Total Files');
+    expect(container).toHaveTextContent('Files');
     expect(container).toHaveTextContent('47');
   });
 
