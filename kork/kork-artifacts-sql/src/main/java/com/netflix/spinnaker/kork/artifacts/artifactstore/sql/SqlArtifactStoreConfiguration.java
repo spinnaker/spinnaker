@@ -37,7 +37,7 @@ import org.jooq.impl.DataSourceConnectionProvider;
 import org.jooq.impl.DefaultConfiguration;
 import org.jooq.impl.DefaultDSLContext;
 import org.jooq.impl.DefaultExecuteListenerProvider;
-import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -75,10 +75,10 @@ import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
  * depending on configuration-processing order.
  *
  * <p>That migration runs against its own dedicated {@link DataSource}, kept separate from the pool
- * used for the artifact store's own reads/writes ({@code artifactStoreDataSource}), the same way
- * {@code sql.migration} already keeps a host service's own migration user separate from its RW pool
- * user -- reusing that same {@link SqlMigrationProperties} shape, bound here under {@code
- * artifact-store.sql.migration.*} instead. By default this reuses the host's own {@code
+ * used for the artifact store's own reads/writes (the one behind {@link ArtifactStoreDatabase}),
+ * the same way {@code sql.migration} already keeps a host service's own migration user separate
+ * from its RW pool user -- reusing that same {@link SqlMigrationProperties} shape, bound here under
+ * {@code artifact-store.sql.migration.*} instead. By default this reuses the host's own {@code
  * sql.migration} credentials when the artifact store lives in the host's default pool, or the
  * resolved {@code connectionPool}'s own credentials otherwise; {@code
  * artifact-store.sql.migration.*} overrides any of those fields to point migrations at a distinct,
@@ -100,8 +100,36 @@ public class SqlArtifactStoreConfiguration {
     return new SqlMigrationProperties();
   }
 
-  @Bean(name = "artifactStoreDataSource")
-  public DataSource artifactStoreDataSource(
+  /**
+   * Holds the artifact store's {@link DSLContext} (and the pool behind it, when it owns one) as a
+   * single bean of its own type rather than as separate {@link DSLContext} and {@link DataSource}
+   * beans. A second bean of either type would make every by-type injection of the host's own {@code
+   * jooq}/{@code dataSource} ambiguous for any parameter not literally named after that bean (e.g.
+   * orca's {@code dsl: DSLContext}).
+   */
+  public static class ArtifactStoreDatabase implements DisposableBean {
+    private final DSLContext jooq;
+    private final DataSource ownedDataSource;
+
+    ArtifactStoreDatabase(DSLContext jooq, DataSource ownedDataSource) {
+      this.jooq = jooq;
+      this.ownedDataSource = ownedDataSource;
+    }
+
+    DSLContext jooq() {
+      return jooq;
+    }
+
+    @Override
+    public void destroy() throws Exception {
+      if (ownedDataSource instanceof AutoCloseable) {
+        ((AutoCloseable) ownedDataSource).close();
+      }
+    }
+  }
+
+  @Bean
+  public ArtifactStoreDatabase artifactStoreDatabase(
       ArtifactStoreConfigurationProperties properties,
       SqlProperties sqlProperties,
       SqlMigrationProperties artifactStoreMigrationProperties,
@@ -110,16 +138,19 @@ public class SqlArtifactStoreConfiguration {
       @Value("${sql.read-only:false}") boolean sqlReadOnly) {
     String poolName = properties.getSql().getConnectionPool();
     DataSource artifactStoreDataSource;
+    DataSource ownedDataSource = null;
     if (poolName == null) {
-      // No override: reuse the host's own default pool/database.
+      // No override: reuse the host's own default pool/database, which the host closes.
       artifactStoreDataSource = dataSource;
     } else {
       ConnectionPoolProperties pool = resolvePool(properties, sqlProperties);
       artifactStoreDataSource = dataSourceFactory.build("artifact-store-" + poolName, pool);
+      ownedDataSource = artifactStoreDataSource;
     }
 
     migrate(properties, sqlProperties, artifactStoreMigrationProperties, sqlReadOnly);
-    return artifactStoreDataSource;
+    return new ArtifactStoreDatabase(
+        newJooq(artifactStoreDataSource, resolvePool(properties, sqlProperties)), ownedDataSource);
   }
 
   private static ConnectionPoolProperties resolvePool(
@@ -212,16 +243,9 @@ public class SqlArtifactStoreConfiguration {
     return migrationDataSource;
   }
 
-  @Bean(name = "artifactStoreJooq")
-  public DSLContext artifactStoreJooq(
-      @Qualifier("artifactStoreDataSource") DataSource artifactStoreDataSource,
-      ArtifactStoreConfigurationProperties properties,
-      SqlProperties sqlProperties) {
-    ConnectionPoolProperties pool = resolvePool(properties, sqlProperties);
-
+  private static DSLContext newJooq(DataSource dataSource, ConnectionPoolProperties pool) {
     DataSourceConnectionProvider connectionProvider =
-        new DataSourceConnectionProvider(
-            new TransactionAwareDataSourceProxy(artifactStoreDataSource));
+        new DataSourceConnectionProvider(new TransactionAwareDataSourceProxy(dataSource));
     DefaultConfiguration configuration = new DefaultConfiguration();
     configuration.set(
         DefaultExecuteListenerProvider.providers(
@@ -235,17 +259,18 @@ public class SqlArtifactStoreConfiguration {
 
   @Bean
   public ArtifactStoreStorer artifactStoreStorer(
-      @Qualifier("artifactStoreJooq") DSLContext artifactStoreJooq,
+      ArtifactStoreDatabase artifactStoreDatabase,
       ArtifactStoreURIBuilder artifactStoreURIBuilder,
       ArtifactStoreConfigurationProperties properties) {
     return new SqlArtifactStoreStorer(
-        artifactStoreJooq, artifactStoreURIBuilder, properties.getApplicationsRegex());
+        artifactStoreDatabase.jooq(), artifactStoreURIBuilder, properties.getApplicationsRegex());
   }
 
   @Bean
   public ArtifactStoreGetter artifactStoreGetter(
-      @Qualifier("artifactStoreJooq") DSLContext artifactStoreJooq,
+      ArtifactStoreDatabase artifactStoreDatabase,
       Optional<UserPermissionEvaluator> userPermissionEvaluator) {
-    return new SqlArtifactStoreGetter(artifactStoreJooq, userPermissionEvaluator.orElse(null));
+    return new SqlArtifactStoreGetter(
+        artifactStoreDatabase.jooq(), userPermissionEvaluator.orElse(null));
   }
 }
