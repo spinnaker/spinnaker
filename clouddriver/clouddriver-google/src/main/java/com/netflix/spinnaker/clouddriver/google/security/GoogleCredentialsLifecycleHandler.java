@@ -18,6 +18,7 @@ package com.netflix.spinnaker.clouddriver.google.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spectator.api.Registry;
+import com.netflix.spinnaker.cats.agent.Agent;
 import com.netflix.spinnaker.clouddriver.google.compute.GoogleComputeApiFactory;
 import com.netflix.spinnaker.clouddriver.google.config.GoogleConfigurationProperties;
 import com.netflix.spinnaker.clouddriver.google.provider.GoogleInfrastructureProvider;
@@ -43,14 +44,13 @@ public class GoogleCredentialsLifecycleHandler
 
   @Override
   public void credentialsAdded(GoogleNamedAccountCredentials credentials) {
-    addAgentFor(credentials);
+    googleInfrastructureProvider.addAgents(buildAgentsFor(credentials));
   }
 
   @Override
   public void credentialsUpdated(GoogleNamedAccountCredentials credentials) {
-    googleInfrastructureProvider.removeAgentsForAccounts(
-        Collections.singleton(credentials.getName()));
-    addAgentFor(credentials);
+    googleInfrastructureProvider.replaceAgentsForAccounts(
+        Collections.singleton(credentials.getName()), buildAgentsFor(credentials));
   }
 
   @Override
@@ -59,7 +59,7 @@ public class GoogleCredentialsLifecycleHandler
         Collections.singleton(credentials.getName()));
   }
 
-  private void addAgentFor(GoogleNamedAccountCredentials credentials) {
+  private List<Agent> buildAgentsFor(GoogleNamedAccountCredentials credentials) {
 
     List<Map> regionZonesMap = credentials.getRegions();
 
@@ -161,7 +161,8 @@ public class GoogleCredentialsLifecycleHandler
               serviceClientProvider));
     }
 
-    googleInfrastructureProvider.addAgents(googleCachingAgents);
-    googleInfrastructureProvider.addAgents(googleServerGroupAgents);
+    List<Agent> agents = new ArrayList<>(googleCachingAgents);
+    agents.addAll(googleServerGroupAgents);
+    return agents;
   }
 }
