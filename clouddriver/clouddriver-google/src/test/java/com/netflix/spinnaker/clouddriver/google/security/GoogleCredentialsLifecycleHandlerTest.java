@@ -18,10 +18,9 @@ package com.netflix.spinnaker.clouddriver.google.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.Mockito.inOrder;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,7 +38,6 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InOrder;
 
 class GoogleCredentialsLifecycleHandlerTest {
   @Test
@@ -50,21 +48,24 @@ class GoogleCredentialsLifecycleHandlerTest {
 
     handler.credentialsAdded(credentials);
 
-    assertRegionalExternalAgentsRegistered(provider);
+    ArgumentCaptor<Collection> agentsCaptor = ArgumentCaptor.forClass(Collection.class);
+    verify(provider).addAgents(agentsCaptor.capture());
+    assertRegionalExternalAgents(agentsCaptor.getValue());
   }
 
   @Test
-  void credentialsUpdated_removesExistingAccountAgentsBeforeRegisteringRegionalExternalAgents() {
+  void credentialsUpdated_replacesExistingAccountAgentsInOneStep() {
     GoogleInfrastructureProvider provider = mock(GoogleInfrastructureProvider.class);
     GoogleCredentialsLifecycleHandler handler = createHandler(provider);
     GoogleNamedAccountCredentials credentials = createCredentials();
 
     handler.credentialsUpdated(credentials);
 
-    InOrder inOrder = inOrder(provider);
-    inOrder.verify(provider).removeAgentsForAccounts(Set.of("auto"));
-    inOrder.verify(provider, times(2)).addAgents(anyCollection());
-    assertRegionalExternalAgentsRegistered(provider);
+    ArgumentCaptor<Collection> agentsCaptor = ArgumentCaptor.forClass(Collection.class);
+    verify(provider).replaceAgentsForAccounts(eq(Set.of("auto")), agentsCaptor.capture());
+    verify(provider, never()).removeAgentsForAccounts(anyCollection());
+    verify(provider, never()).addAgents(anyCollection());
+    assertRegionalExternalAgents(agentsCaptor.getValue());
   }
 
   @Test
@@ -104,11 +105,7 @@ class GoogleCredentialsLifecycleHandlerTest {
         .build();
   }
 
-  private static void assertRegionalExternalAgentsRegistered(
-      GoogleInfrastructureProvider provider) {
-    ArgumentCaptor<Collection> agentsCaptor = ArgumentCaptor.forClass(Collection.class);
-    verify(provider, times(2)).addAgents(agentsCaptor.capture());
-    Collection<?> cachingAgents = agentsCaptor.getAllValues().get(0);
+  private static void assertRegionalExternalAgents(Collection<?> cachingAgents) {
     assertThat(cachingAgents.stream())
         .filteredOn(agent -> agent instanceof GoogleExternalHttpLoadBalancerCachingAgent)
         .hasSize(2);
