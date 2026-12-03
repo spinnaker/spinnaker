@@ -78,8 +78,11 @@ public class EcsCredentialsLifeCycleHandler
   @Override
   public void credentialsUpdated(@NotNull NetflixECSCredentials credentials) {
     log.info("ECS account, {}, was updated. Updating caching agents", credentials.getName());
-    ecsProvider.removeAgentsForAccounts(Collections.singleton(credentials.getName()));
-    scheduleAgents(credentials);
+    // Build the new agents before touching the old ones, and swap them in a single step, so the
+    // account is never without agents while it is updated.
+    List<Agent> newAgents = buildAgents(credentials, Collections.emptySet());
+    ecsProvider.replaceAgentsForAccounts(Collections.singleton(credentials.getName()), newAgents);
+    ecsProvider.synchronizeHealthAgents();
     log.debug("Caching agents rescheduled for ECS account {}", credentials.getName());
   }
 
@@ -93,7 +96,13 @@ public class EcsCredentialsLifeCycleHandler
   }
 
   private void scheduleAgents(NetflixECSCredentials credentials) {
-    Set<String> scheduledAccounts = ProviderUtils.getScheduledAccounts(ecsProvider);
+    ecsProvider.addAgents(
+        buildAgents(credentials, ProviderUtils.getScheduledAccounts(ecsProvider)));
+    ecsProvider.synchronizeHealthAgents();
+  }
+
+  private List<Agent> buildAgents(
+      NetflixECSCredentials credentials, Set<String> scheduledAccounts) {
     List<Agent> newAgents = new LinkedList<>();
     newAgents.add(new IamRoleCachingAgent(credentials, amazonClientProvider, iamPolicyReader));
     newAgents.add(
@@ -163,8 +172,6 @@ public class EcsCredentialsLifeCycleHandler
                 objectMapper));
       }
     }
-
-    ecsProvider.addAgents(newAgents);
-    ecsProvider.synchronizeHealthAgents();
+    return newAgents;
   }
 }
