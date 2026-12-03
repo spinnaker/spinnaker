@@ -18,7 +18,6 @@ package com.netflix.spinnaker.orca.testconfig;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.netflix.spinnaker.config.SqlConfiguration;
-import com.netflix.spinnaker.config.SqlMigrationConfiguration;
 import com.netflix.spinnaker.kork.artifacts.artifactstore.ArtifactStore;
 import com.netflix.spinnaker.kork.artifacts.artifactstore.ArtifactStoreConfiguration;
 import com.netflix.spinnaker.kork.sql.test.SqlTestUtil;
@@ -54,7 +53,6 @@ class SqlConfigurationArtifactStoreTest {
           .withConfiguration(
               UserConfigurations.of(
                   SqlConfiguration.class,
-                  SqlMigrationConfiguration.class,
                   ArtifactStoreConfiguration.class,
                   Retrofit2TestConfig.class));
 
