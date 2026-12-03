@@ -23,6 +23,7 @@ import com.netflix.spinnaker.kork.artifacts.artifactstore.ArtifactStoreURIBuilde
 import com.netflix.spinnaker.kork.artifacts.artifactstore.NoopArtifactStoreGetter;
 import com.netflix.spinnaker.kork.artifacts.artifactstore.NoopArtifactStoreStorer;
 import java.util.UUID;
+import javax.sql.DataSource;
 import liquibase.integration.spring.SpringLiquibase;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
@@ -75,15 +76,20 @@ class SqlArtifactStoreConfigurationTest {
               assertThat(ctx).hasSingleBean(SqlArtifactStoreStorer.class);
               assertThat(ctx).doesNotHaveBean(NoopArtifactStoreGetter.class);
               assertThat(ctx).doesNotHaveBean(NoopArtifactStoreStorer.class);
-              assertThat(ctx).hasBean("artifactStoreDataSource");
-              assertThat(ctx).hasBean("artifactStoreJooq");
+              assertThat(ctx)
+                  .hasSingleBean(SqlArtifactStoreConfiguration.ArtifactStoreDatabase.class);
+
+              // The host's own DSLContext and DataSource must stay the only beans of their type,
+              // or any host injecting them under a different parameter name becomes ambiguous.
+              assertThat(ctx).hasSingleBean(DSLContext.class);
+              assertThat(ctx).hasSingleBean(DataSource.class);
 
               // The host's own default SpringLiquibase bean must still exist: this is exactly
               // the collision this class's own migration approach (see its javadoc) has to avoid.
               assertThat(ctx).hasSingleBean(SpringLiquibase.class);
 
               // The migration actually ran: the table this module owns should be queryable.
-              DSLContext jooq = ctx.getBean("artifactStoreJooq", DSLContext.class);
+              DSLContext jooq = ctx.getBean(DSLContext.class);
               assertThat(jooq.fetchExists(jooq.select().from(DSL.table("artifact_store"))))
                   .isFalse();
             });
