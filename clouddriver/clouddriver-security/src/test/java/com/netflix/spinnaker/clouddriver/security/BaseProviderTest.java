@@ -17,20 +17,29 @@
 package com.netflix.spinnaker.clouddriver.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import com.netflix.spinnaker.cats.agent.AccountAware;
 import com.netflix.spinnaker.cats.agent.Agent;
 import com.netflix.spinnaker.cats.agent.AgentExecution;
+import com.netflix.spinnaker.cats.agent.AgentScheduler;
+import com.netflix.spinnaker.cats.agent.ExecutionInstrumentation;
+import com.netflix.spinnaker.cats.module.CatsModule;
+import com.netflix.spinnaker.cats.module.CatsModuleAware;
 import com.netflix.spinnaker.cats.provider.ProviderRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
@@ -208,10 +217,157 @@ class BaseProviderTest {
     assertThat(provider.getScheduledAccounts()).isEqualTo(accountsOfRemainingAgents);
   }
 
+  @Test
+  void replacingAnAccountSwapsItsAgentsAndLeavesOthersAlone() {
+    AccountAgent oldA = new AccountAgent("type-1", "account-a");
+    AccountAgent otherB = new AccountAgent("type-2", "account-b");
+    PlainAgent plain = new PlainAgent("type-3");
+    provider.addAgents(List.of(oldA, otherB, plain));
+    AccountAgent newA = new AccountAgent("type-1", "account-a");
+
+    provider.replaceAgentsForAccounts(List.of("account-a"), List.of(newA));
+
+    assertThat(provider.getAgents()).containsExactlyInAnyOrder(newA, otherB, plain);
+    assertThat(provider.getScheduledAccounts()).containsExactlyInAnyOrder("account-a", "account-b");
+  }
+
+  @Test
+  void replacingWithNoAgentsRemovesTheAccount() {
+    provider.addAgents(List.of(new AccountAgent("type-1", "account-a")));
+
+    provider.replaceAgentsForAccounts(List.of("account-a"), List.of());
+
+    assertThat(provider.getAgents()).isEmpty();
+    assertThat(provider.getScheduledAccounts()).isEmpty();
+  }
+
+  @Test
+  void replacingAnAccountThatHasNoAgentsJustAddsTheNewOnes() {
+    AccountAgent newA = new AccountAgent("type-1", "account-a");
+
+    provider.replaceAgentsForAccounts(List.of("account-a"), List.of(newA));
+
+    assertThat(provider.getAgents()).containsExactly(newA);
+    assertThat(provider.getScheduledAccounts()).containsExactly("account-a");
+  }
+
+  @Test
+  void aReplacementEqualToTheOldAgentTakesItsPlace() {
+    SameTypeAgent oldAgent = new SameTypeAgent("type-1", "account-a");
+    provider.addAgents(List.of(oldAgent));
+    SameTypeAgent newAgent = new SameTypeAgent("type-1", "account-a");
+
+    provider.replaceAgentsForAccounts(List.of("account-a"), List.of(newAgent));
+
+    assertThat(provider.getAgents()).hasSize(1);
+    assertThat(provider.getAgents().iterator().next()).isSameAs(newAgent);
+    assertThat(provider.getScheduledAccounts()).containsExactly("account-a");
+  }
+
+  @Test
+  void replacingSchedulesTheNewAgentsAndOnlyUnschedulesTypesWithoutAReplacement() {
+    RecordingScheduler scheduler = new RecordingScheduler();
+    provider.setAgentScheduler(scheduler);
+    AccountAgent kept = new AccountAgent("type-kept", "account-a");
+    AccountAgent dropped = new AccountAgent("type-dropped", "account-a");
+    provider.addAgents(List.of(kept, dropped));
+    scheduler.events.clear();
+    AccountAgent replacement = new AccountAgent("type-kept", "account-a");
+    AccountAgent added = new AccountAgent("type-added", "account-a");
+
+    provider.replaceAgentsForAccounts(List.of("account-a"), List.of(replacement, added));
+
+    // A scheduler identifies agents by type, so unscheduling the old "type-kept" agent after
+    // scheduling its replacement would unschedule the replacement.
+    assertThat(scheduler.events)
+        .containsExactly("schedule type-kept", "schedule type-added", "unschedule type-dropped");
+  }
+
+  @Test
+  void nothingIsSwappedOrScheduledWhenTheCallerFailsToBuildTheNewAgents() {
+    RecordingScheduler scheduler = new RecordingScheduler();
+    provider.setAgentScheduler(scheduler);
+    AccountAgent existing = new AccountAgent("type-1", "account-a");
+    provider.addAgents(List.of(existing));
+    scheduler.events.clear();
+
+    // Agents are built before replaceAgentsForAccounts is called, so a failure to build them
+    // never reaches the provider.
+    assertThatThrownBy(
+            () ->
+                provider.replaceAgentsForAccounts(
+                    List.of("account-a"), buildAgents(() -> new IllegalStateException("boom"))))
+        .isInstanceOf(IllegalStateException.class);
+
+    assertThat(provider.getAgents()).containsExactly(existing);
+    assertThat(scheduler.events).isEmpty();
+  }
+
+  @Test
+  void anAccountIsNeverObservedWithoutAgentsWhileItsAgentsAreReplaced() throws Exception {
+    provider.addAgents(List.of(new AccountAgent("type-1", "account-a")));
+    AtomicBoolean done = new AtomicBoolean();
+    AtomicInteger observedWithoutAgents = new AtomicInteger();
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+    try {
+      Future<?> reader =
+          executor.submit(
+              () -> {
+                while (!done.get()) {
+                  if (!provider.getScheduledAccounts().contains("account-a")
+                      || provider.getAgents().isEmpty()) {
+                    observedWithoutAgents.incrementAndGet();
+                  }
+                }
+              });
+      Future<?> writer =
+          executor.submit(
+              () -> {
+                for (int i = 0; i < 20_000; i++) {
+                  provider.replaceAgentsForAccounts(
+                      List.of("account-a"), List.of(new AccountAgent("type-1", "account-a")));
+                }
+                done.set(true);
+              });
+      writer.get(1, TimeUnit.MINUTES);
+      reader.get(1, TimeUnit.MINUTES);
+    } finally {
+      done.set(true);
+      executor.shutdownNow();
+    }
+
+    assertThat(observedWithoutAgents).hasValue(0);
+  }
+
+  private static List<Agent> buildAgents(Supplier<RuntimeException> failure) {
+    throw failure.get();
+  }
+
   private static class TestProvider extends BaseProvider {
     @Override
     public String getProviderName() {
       return "test";
+    }
+  }
+
+  /** Records the scheduling calls it receives; like the real ones it is aware of a cats module. */
+  private static class RecordingScheduler extends CatsModuleAware implements AgentScheduler {
+    final List<String> events = new CopyOnWriteArrayList<>();
+
+    RecordingScheduler() {
+      CatsModule catsModule = mock(CatsModule.class);
+      setCatsModule(catsModule);
+    }
+
+    @Override
+    public void schedule(
+        Agent agent, AgentExecution agentExecution, ExecutionInstrumentation instrumentation) {
+      events.add("schedule " + agent.getAgentType());
+    }
+
+    @Override
+    public void unschedule(Agent agent) {
+      events.add("unschedule " + agent.getAgentType());
     }
   }
 
