@@ -46,8 +46,8 @@ public class DockerRegistryCredentialsLifecycleHandler
   @Override
   public void credentialsUpdated(DockerRegistryNamedAccountCredentials credentials) {
     log.info("Updating agents for docker account {}", credentials.getName());
-    provider.removeAgentsForAccounts(List.of(credentials.getName()));
-    provider.addAgents(agentsForCredentials(credentials));
+    provider.replaceAgentsForAccounts(
+        List.of(credentials.getName()), agentsForCredentials(credentials));
   }
 
   @Override
