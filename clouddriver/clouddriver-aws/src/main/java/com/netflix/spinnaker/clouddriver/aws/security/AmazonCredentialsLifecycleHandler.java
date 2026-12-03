@@ -27,6 +27,7 @@ import com.netflix.spinnaker.clouddriver.aws.provider.AwsCleanupProvider;
 import com.netflix.spinnaker.clouddriver.aws.provider.AwsInfrastructureProvider;
 import com.netflix.spinnaker.clouddriver.aws.provider.AwsProvider;
 import com.netflix.spinnaker.clouddriver.aws.provider.agent.AmazonCachingAgentFilter;
+import com.netflix.spinnaker.clouddriver.aws.provider.agent.AmazonInstanceTypeCachingAgent;
 import com.netflix.spinnaker.clouddriver.aws.provider.agent.ImageCachingAgent;
 import com.netflix.spinnaker.clouddriver.aws.provider.agent.ReservationReportCachingAgent;
 import com.netflix.spinnaker.clouddriver.aws.provider.config.ProviderHelpers;
@@ -89,8 +90,7 @@ public class AmazonCredentialsLifecycleHandler
 
   @Override
   public void credentialsUpdated(@NotNull NetflixAmazonCredentials credentials) {
-    unscheduleAgents(credentials);
-    scheduleAgents(credentials);
+    replaceAgents(credentials);
   }
 
   @Override
@@ -143,6 +143,80 @@ public class AmazonCredentialsLifecycleHandler
     awsInfrastructureProvider.removeAgentsForAccounts(Collections.singleton(credentials.getName()));
     awsCleanupProvider.removeAgentsForAccounts(Collections.singleton(credentials.getName()));
     awsProvider.removeAgentsForAccounts(Collections.singleton(credentials.getName()));
+  }
+
+  /**
+   * Builds the account's new agents first and then swaps them in for the old ones, so the account
+   * is never left without agents. If building fails, the old agents are left in place.
+   */
+  private void replaceAgents(NetflixAmazonCredentials credentials) {
+    String name = credentials.getName();
+    Set<String> noScheduledAccounts = Collections.emptySet();
+
+    // Public image and instance type agents exist once per region, whichever account owns them. The
+    // regions held by this account's agents are free to be taken again by its replacement agents.
+    Set<String> newPublicRegions = new HashSet<>(publicRegions);
+    awsProvider.getAgents().stream()
+        .filter(
+            agent ->
+                agent.handlesAccount(name)
+                    && agent instanceof ImageCachingAgent
+                    && ((ImageCachingAgent) agent).getIncludePublicImages())
+        .forEach(agent -> newPublicRegions.remove(((ImageCachingAgent) agent).getRegion()));
+    Set<String> newInfraRegions = new HashSet<>(awsInfraRegions);
+    awsInfrastructureProvider.getAgents().stream()
+        .filter(
+            agent -> agent.handlesAccount(name) && agent instanceof AmazonInstanceTypeCachingAgent)
+        .forEach(
+            agent -> newInfraRegions.remove(((AmazonInstanceTypeCachingAgent) agent).getRegion()));
+
+    ProviderHelpers.BuildResult providerResult =
+        ProviderHelpers.buildAwsProviderAgents(
+            credentials,
+            credentialsRepository,
+            amazonClientProvider,
+            objectMapper,
+            registry,
+            amazonCachingAgentFilter,
+            awsProvider,
+            amazonCloudProvider,
+            dynamicConfigService,
+            reservationReportPool,
+            agentProviders,
+            ctx,
+            amazonS3DataProvider,
+            newPublicRegions,
+            noScheduledAccounts);
+    ProviderHelpers.BuildResult infrastructureResult =
+        ProviderHelpers.buildAwsInfrastructureAgents(
+            credentials,
+            awsInfrastructureProvider,
+            credentialsRepository,
+            amazonClientProvider,
+            amazonObjectMapper,
+            registry,
+            newInfraRegions,
+            noScheduledAccounts);
+    List<Agent> cleanupAgents =
+        ProviderHelpers.buildAwsCleanupAgents(
+            credentials,
+            credentialsRepository,
+            amazonClientProvider,
+            awsCleanupProvider,
+            deployDefaults,
+            awsConfigurationProperties,
+            hasPreviouslyScheduledCleanupAgents,
+            noScheduledAccounts);
+
+    awsProvider.replaceAgentsForAccounts(Collections.singleton(name), providerResult.getAgents());
+    awsInfrastructureProvider.replaceAgentsForAccounts(
+        Collections.singleton(name), infrastructureResult.getAgents());
+    awsCleanupProvider.replaceAgentsForAccounts(Collections.singleton(name), cleanupAgents);
+
+    this.publicRegions = newPublicRegions;
+    this.awsInfraRegions = newInfraRegions;
+    awsProvider.synchronizeHealthAgents();
+    hasPreviouslyScheduledCleanupAgents = true;
   }
 
   private void scheduleAgents(NetflixAmazonCredentials credentials) {
