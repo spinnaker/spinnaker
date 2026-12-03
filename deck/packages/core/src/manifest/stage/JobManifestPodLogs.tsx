@@ -52,7 +52,8 @@ export class JobManifestPodLogs extends React.Component<IJobManifestPodLogsProps
 
   private canShow(): boolean {
     const { podNamesProviders } = this.props;
-    return podNamesProviders.every((pod) => pod.getPodName() !== '') && !this.state.loadingLogs;
+    // Don't gate on loadingLogs: unmounting the modal during a refresh would close and reopen it.
+    return podNamesProviders.every((pod) => pod.getPodName() !== '');
   }
 
   private resourceRegion(): string {
@@ -151,12 +152,12 @@ export class JobManifestPodLogs extends React.Component<IJobManifestPodLogsProps
               <Modal.Title>Console Output</Modal.Title>
             </Modal.Header>
             <Modal.Body className="flex-fill">
-              {loadingLogs && (
+              {loadingLogs && containerLogs.length === 0 && (
                 <div className="horizontal center middle" style={{ padding: '10px' }}>
                   <span className="glyphicon glyphicon-refresh glyphicon-spin" /> Loading logs...
                 </div>
               )}
-              {!loadingLogs && containerLogs.length > 0 && (
+              {containerLogs.length > 0 && selectedContainerLog && (
                 <>
                   <ul className="tabs-basic console-output-tabs">
                     {containerLogs.map((log, i) => (
