@@ -67,7 +67,30 @@ public class ProviderHelpers {
       Registry registry,
       EddaTimeoutConfig eddaTimeoutConfig,
       Set<String> regions) {
-    Set<String> scheduledAccounts = ProviderUtils.getScheduledAccounts(awsInfrastructureProvider);
+    return buildAwsInfrastructureAgents(
+        credentials,
+        awsInfrastructureProvider,
+        credentialsRepository,
+        amazonClientProvider,
+        amazonObjectMapper,
+        registry,
+        regions,
+        ProviderUtils.getScheduledAccounts(awsInfrastructureProvider));
+  }
+
+  /**
+   * @param scheduledAccounts the accounts to treat as already having agents; no agents are built
+   *     for them. Pass an empty set to build the agents that replace an account's existing ones.
+   */
+  public static BuildResult buildAwsInfrastructureAgents(
+      NetflixAmazonCredentials credentials,
+      AwsInfrastructureProvider awsInfrastructureProvider,
+      CredentialsRepository<NetflixAmazonCredentials> credentialsRepository,
+      AmazonClientProvider amazonClientProvider,
+      ObjectMapper amazonObjectMapper,
+      Registry registry,
+      Set<String> regions,
+      Set<String> scheduledAccounts) {
     List<Agent> newlyAddedAgents = new ArrayList<>();
     for (NetflixAmazonCredentials.AWSRegion region : credentials.getRegions()) {
       if (!scheduledAccounts.contains(credentials.getName())) {
@@ -116,7 +139,44 @@ public class ProviderHelpers {
       ApplicationContext ctx,
       AmazonS3DataProvider amazonS3DataProvider,
       Set<String> publicRegions) {
-    Set<String> scheduledAccounts = ProviderUtils.getScheduledAccounts(awsProvider);
+    return buildAwsProviderAgents(
+        credentials,
+        credentialsRepository,
+        amazonClientProvider,
+        objectMapper,
+        registry,
+        amazonCachingAgentFilter,
+        awsProvider,
+        amazonCloudProvider,
+        dynamicConfigService,
+        reservationReportPool,
+        agentProviders,
+        ctx,
+        amazonS3DataProvider,
+        publicRegions,
+        ProviderUtils.getScheduledAccounts(awsProvider));
+  }
+
+  /**
+   * @param scheduledAccounts the accounts to treat as already having agents; no agents are built
+   *     for them. Pass an empty set to build the agents that replace an account's existing ones.
+   */
+  public static BuildResult buildAwsProviderAgents(
+      NetflixAmazonCredentials credentials,
+      CredentialsRepository<NetflixAmazonCredentials> credentialsRepository,
+      AmazonClientProvider amazonClientProvider,
+      ObjectMapper objectMapper,
+      Registry registry,
+      AmazonCachingAgentFilter amazonCachingAgentFilter,
+      AwsProvider awsProvider,
+      AmazonCloudProvider amazonCloudProvider,
+      DynamicConfigService dynamicConfigService,
+      Optional<ExecutorService> reservationReportPool,
+      Optional<Collection<AgentProvider>> agentProviders,
+      ApplicationContext ctx,
+      AmazonS3DataProvider amazonS3DataProvider,
+      Set<String> publicRegions,
+      Set<String> scheduledAccounts) {
     List<Agent> newlyAddedAgents = new ArrayList<>();
     newlyAddedAgents.add(new ClusterCleanupAgent());
     for (NetflixAmazonCredentials.AWSRegion region : credentials.getRegions()) {
@@ -232,7 +292,30 @@ public class ProviderHelpers {
       AwsConfiguration.DeployDefaults deployDefaults,
       AwsConfigurationProperties awsConfigurationProperties,
       boolean hasPreviouslyScheduledCleanupAgents) {
-    Set<String> scheduledAccounts = ProviderUtils.getScheduledAccounts(awsCleanupProvider);
+    return buildAwsCleanupAgents(
+        credentials,
+        credentialsRepository,
+        amazonClientProvider,
+        awsCleanupProvider,
+        deployDefaults,
+        awsConfigurationProperties,
+        hasPreviouslyScheduledCleanupAgents,
+        ProviderUtils.getScheduledAccounts(awsCleanupProvider));
+  }
+
+  /**
+   * @param scheduledAccounts the accounts to treat as already having agents; no agents are built
+   *     for them. Pass an empty set to build the agents that replace an account's existing ones.
+   */
+  public static List<Agent> buildAwsCleanupAgents(
+      NetflixAmazonCredentials credentials,
+      CredentialsRepository<NetflixAmazonCredentials> credentialsRepository,
+      AmazonClientProvider amazonClientProvider,
+      AwsCleanupProvider awsCleanupProvider,
+      AwsConfiguration.DeployDefaults deployDefaults,
+      AwsConfigurationProperties awsConfigurationProperties,
+      boolean hasPreviouslyScheduledCleanupAgents,
+      Set<String> scheduledAccounts) {
     List<Agent> newlyAddedAgents = new ArrayList<>();
     if (!scheduledAccounts.contains(credentials.getName())) {
       for (NetflixAmazonCredentials.AWSRegion region : credentials.getRegions()) {

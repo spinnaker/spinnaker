@@ -48,13 +48,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+<<<<<<< HEAD
+=======
+import lombok.Getter;
+import software.amazon.awssdk.services.ec2.Ec2Client;
+import software.amazon.awssdk.services.ec2.model.DescribeInstanceTypesRequest;
+import software.amazon.awssdk.services.ec2.model.DescribeInstanceTypesResponse;
+import software.amazon.awssdk.services.ec2.model.GpuInfo;
+import software.amazon.awssdk.services.ec2.model.InstanceStorageInfo;
+import software.amazon.awssdk.services.ec2.model.InstanceTypeInfo;
+>>>>>>> 8011b16 (fix(clouddriver): replace an account's agents atomically on credentials update (#8556))
 
 public class AmazonInstanceTypeCachingAgent implements CachingAgent, AccountAware {
 
   private static final TypeReference<Map<String, Object>> ATTRIBUTES =
       new TypeReference<Map<String, Object>>() {};
 
-  private final String region;
+  @Getter private final String region;
   private final AmazonClientProvider amazonClientProvider;
   private final NetflixAmazonCredentials account;
   private final ObjectMapper objectMapper;
