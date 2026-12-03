@@ -66,7 +66,8 @@ export class JobManifestPodLogs extends React.Component<IJobManifestPodLogsProps
 
   public close() {
     this.clearAutoRefreshTimer();
-    this.setState({ showModal: false, autoRefresh: false });
+    // Drop the old logs so the next open shows the loading message instead of stale output.
+    this.setState({ showModal: false, autoRefresh: false, containerLogs: [], selectedContainerLog: null });
   }
 
   public open() {
@@ -130,6 +131,7 @@ export class JobManifestPodLogs extends React.Component<IJobManifestPodLogsProps
   }
 
   public onClick() {
+    this.setState({ containerLogs: [], selectedContainerLog: null });
     this.refresh();
     this.open();
   }

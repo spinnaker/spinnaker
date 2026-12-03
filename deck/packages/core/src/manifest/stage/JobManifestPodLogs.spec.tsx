@@ -131,6 +131,18 @@ describe('JobManifestPodLogs', () => {
       expect(footerButton('Refresh')).toBeEnabled();
     });
 
+    it('does not show the previous logs when the modal is closed and opened again', async () => {
+      const { user } = await renderAndOpenLogs();
+      expect(screen.getByText('log line 1')).toBeInTheDocument();
+      await user.click(footerButton('Close'));
+
+      getConsoleOutputSpy.mockReturnValue(new Promise(() => {}));
+      await user.click(screen.getByText('Console Output', { selector: 'a.clickable' }));
+
+      expect(await screen.findByText(/Loading logs/)).toBeInTheDocument();
+      expect(screen.queryByText('log line 1')).not.toBeInTheDocument();
+    });
+
     it('opens the modal with a loading message on the first load', async () => {
       getConsoleOutputSpy.mockReturnValue(new Promise(() => {}));
       const user = setupUser();
