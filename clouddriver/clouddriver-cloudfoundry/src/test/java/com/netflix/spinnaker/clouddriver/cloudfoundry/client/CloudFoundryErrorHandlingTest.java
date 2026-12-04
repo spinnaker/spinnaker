@@ -30,6 +30,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.netflix.spinnaker.clouddriver.cloudfoundry.client.model.ErrorDescription;
 import com.netflix.spinnaker.clouddriver.cloudfoundry.client.model.RouteId;
+import com.netflix.spinnaker.clouddriver.cloudfoundry.client.model.v2.CreateServiceBinding;
 import com.netflix.spinnaker.clouddriver.cloudfoundry.client.model.v3.Process;
 import com.netflix.spinnaker.clouddriver.cloudfoundry.config.CloudFoundryConfigurationProperties;
 import com.netflix.spinnaker.clouddriver.cloudfoundry.model.CloudFoundryLoadBalancer;
@@ -63,6 +64,10 @@ class CloudFoundryErrorHandlingTest {
   private static final String V2_ROUTE_HOST_TAKEN =
       "{\"description\":\"The host is taken: myhost\","
           + "\"error_code\":\"CF-RouteHostTaken\",\"code\":210003}";
+
+  private static final String V2_ALREADY_BOUND =
+      "{\"description\":\"The app is already bound to the service instance\","
+          + "\"error_code\":\"CF-ServiceBindingAppServiceTaken\",\"code\":90003}";
 
   private WireMockServer server;
 
@@ -224,27 +229,25 @@ class CloudFoundryErrorHandlingTest {
   @Test
   void createServiceBindingIgnoresAnAlreadyBoundServiceInstance() {
     server.stubFor(
-        post(urlPathEqualTo("/v3/service_credential_bindings"))
-            .willReturn(
-                jsonResponse(
-                    422,
-                    "{\"errors\":[{\"code\":90003,\"title\":\"CF-ServiceBindingAppServiceTaken\","
-                        + "\"detail\":\"The app is already bound to the service instance\"}]}")));
+        post(urlPathEqualTo("/v2/service_bindings"))
+            .willReturn(jsonResponse(422, V2_ALREADY_BOUND)));
 
-    createClient().getServiceInstances().createServiceBinding("si-guid", "app-guid", "name", null);
+    createClient()
+        .getServiceInstances()
+        .createServiceBinding(new CreateServiceBinding("si-guid", "app-guid", "name", null));
 
-    server.verify(1, postRequestedFor(urlPathEqualTo("/v3/service_credential_bindings")));
+    server.verify(1, postRequestedFor(urlPathEqualTo("/v2/service_bindings")));
   }
 
   @Test
   void createServiceBindingFailsForOtherErrors() {
     server.stubFor(
-        post(urlPathEqualTo("/v3/service_credential_bindings"))
+        post(urlPathEqualTo("/v2/service_bindings"))
             .willReturn(
                 jsonResponse(
                     422,
-                    "{\"errors\":[{\"code\":10008,\"title\":\"CF-UnprocessableEntity\","
-                        + "\"detail\":\"Binding is invalid\"}]}")));
+                    "{\"description\":\"Binding is invalid\","
+                        + "\"error_code\":\"CF-UnprocessableEntity\",\"code\":10008}")));
 
     CloudFoundryApiException thrown =
         assertThrows(
@@ -252,7 +255,8 @@ class CloudFoundryErrorHandlingTest {
             () ->
                 createClient()
                     .getServiceInstances()
-                    .createServiceBinding("si-guid", "app-guid", "name", null));
+                    .createServiceBinding(
+                        new CreateServiceBinding("si-guid", "app-guid", "name", null)));
 
     assertThat(thrown.getMessage()).contains("Status: 422").contains("Binding is invalid");
   }
@@ -260,14 +264,14 @@ class CloudFoundryErrorHandlingTest {
   @Test
   void createRouteReturnsTheNewRoute() {
     stubSpaceAndDomain();
-    server.stubFor(post(urlPathEqualTo("/v3/routes")).willReturn(jsonResponse(201, routeJson())));
+    server.stubFor(post(urlPathEqualTo("/v2/routes")).willReturn(jsonResponse(201, routeJson())));
 
     CloudFoundryLoadBalancer created =
         createClient().getRoutes().createRoute(routeId(), SPACE_GUID);
 
     assertThat(created.getId()).isEqualTo(ROUTE_GUID);
     assertThat(created.getHost()).isEqualTo("myhost");
-    server.verify(1, postRequestedFor(urlPathEqualTo("/v3/routes")));
+    server.verify(1, postRequestedFor(urlPathEqualTo("/v2/routes")));
   }
 
   @Test
@@ -283,27 +287,27 @@ class CloudFoundryErrorHandlingTest {
   @Test
   void createRouteFindsTheExistingRouteWhenThePathIsTaken() {
     assertExistingRouteIsFoundAfterCreateFails(
-        "{\"errors\":[{\"code\":210004,\"title\":\"CF-RoutePathTaken\","
-            + "\"detail\":\"The path is taken\"}]}");
+        "{\"description\":\"The path is taken\","
+            + "\"error_code\":\"CF-RoutePathTaken\",\"code\":210004}");
   }
 
   @Test
   void createRouteFindsTheExistingRouteWhenThePortIsTaken() {
     assertExistingRouteIsFoundAfterCreateFails(
-        "{\"errors\":[{\"code\":210005,\"title\":\"CF-RoutePortTaken\","
-            + "\"detail\":\"The port is taken\"}]}");
+        "{\"description\":\"The port is taken\","
+            + "\"error_code\":\"CF-RoutePortTaken\",\"code\":210005}");
   }
 
   @Test
   void createRouteFailsWithTheCloudFoundryDescriptionForOtherErrors() {
     stubSpaceAndDomain();
     server.stubFor(
-        post(urlPathEqualTo("/v3/routes"))
+        post(urlPathEqualTo("/v2/routes"))
             .willReturn(
                 jsonResponse(
                     422,
-                    "{\"errors\":[{\"code\":10008,\"title\":\"CF-UnprocessableEntity\","
-                        + "\"detail\":\"Host is required for shared-domains\"}]}")));
+                    "{\"description\":\"Host is required for shared-domains\","
+                        + "\"error_code\":\"CF-UnprocessableEntity\",\"code\":10008}")));
 
     CloudFoundryApiException thrown =
         assertThrows(
@@ -313,17 +317,17 @@ class CloudFoundryErrorHandlingTest {
     assertThat(thrown.getMessage())
         .contains("Status: 422")
         .contains("Method: POST")
-        .contains("/v3/routes")
+        .contains("/v2/routes")
         .contains("Host is required for shared-domains");
     // Only a taken route is looked up again.
-    server.verify(0, getRequestedFor(urlPathEqualTo("/v3/routes")));
+    server.verify(0, getRequestedFor(urlPathEqualTo("/v2/routes")));
   }
 
   @Test
   void createRouteFailsWhenTheErrorBodyIsNotJson() {
     stubSpaceAndDomain();
     server.stubFor(
-        post(urlPathEqualTo("/v3/routes"))
+        post(urlPathEqualTo("/v2/routes"))
             .willReturn(
                 aResponse()
                     .withStatus(400)
@@ -336,19 +340,21 @@ class CloudFoundryErrorHandlingTest {
             () -> createClient().getRoutes().createRoute(routeId(), SPACE_GUID));
 
     assertThat(thrown.getMessage()).contains("Status: 400").contains("Method: POST");
-    server.verify(0, getRequestedFor(urlPathEqualTo("/v3/routes")));
+    server.verify(0, getRequestedFor(urlPathEqualTo("/v2/routes")));
   }
 
   private void assertExistingRouteIsFoundAfterCreateFails(String createErrorBody) {
     stubSpaceAndDomain();
     server.stubFor(
-        post(urlPathEqualTo("/v3/routes")).willReturn(jsonResponse(400, createErrorBody)));
+        post(urlPathEqualTo("/v2/routes")).willReturn(jsonResponse(400, createErrorBody)));
     server.stubFor(
-        get(urlPathEqualTo("/v3/routes"))
+        get(urlPathEqualTo("/v2/routes"))
             .willReturn(
                 jsonResponse(
                     200,
-                    "{\"pagination\":{\"total_pages\":1},\"resources\":[" + routeJson() + "]}")));
+                    "{\"total_results\":1,\"total_pages\":1,\"resources\":["
+                        + routeJson()
+                        + "]}")));
 
     CloudFoundryLoadBalancer found = createClient().getRoutes().createRoute(routeId(), SPACE_GUID);
 
@@ -357,8 +363,8 @@ class CloudFoundryErrorHandlingTest {
     assertThat(found.getHost()).isEqualTo("myhost");
     CloudFoundrySpace space = found.getSpace();
     assertThat(space.getId()).isEqualTo(SPACE_GUID);
-    server.verify(1, postRequestedFor(urlPathEqualTo("/v3/routes")));
-    server.verify(1, getRequestedFor(urlPathEqualTo("/v3/routes")));
+    server.verify(1, postRequestedFor(urlPathEqualTo("/v2/routes")));
+    server.verify(1, getRequestedFor(urlPathEqualTo("/v2/routes")));
   }
 
   private void stubSpaceAndDomain() {
@@ -377,24 +383,28 @@ class CloudFoundryErrorHandlingTest {
         get(urlEqualTo("/v3/organizations/" + ORG_GUID))
             .willReturn(jsonResponse(200, "{\"guid\":\"" + ORG_GUID + "\",\"name\":\"org\"}")));
     server.stubFor(
-        get(urlEqualTo("/v3/domains/" + DOMAIN_GUID))
+        get(urlEqualTo("/v2/shared_domains/" + DOMAIN_GUID))
             .willReturn(
                 jsonResponse(
                     200,
-                    "{\"guid\":\""
+                    "{\"metadata\":{\"guid\":\""
                         + DOMAIN_GUID
-                        + "\",\"name\":\"example.com\",\"relationships\":{}}")));
+                        + "\"},\"entity\":{\"name\":\"example.com\"}}")));
+    server.stubFor(
+        get(urlPathEqualTo("/v2/routes/" + ROUTE_GUID + "/route_mappings"))
+            .willReturn(
+                jsonResponse(200, "{\"total_results\":0,\"total_pages\":1,\"resources\":[]}")));
   }
 
   private static String routeJson() {
-    return "{\"guid\":\""
+    return "{\"metadata\":{\"guid\":\""
         + ROUTE_GUID
-        + "\",\"host\":\"myhost\",\"path\":\"\",\"relationships\":{"
-        + "\"space\":{\"data\":{\"guid\":\""
+        + "\"},\"entity\":{\"host\":\"myhost\",\"path\":\"\",\"port\":null,"
+        + "\"space_guid\":\""
         + SPACE_GUID
-        + "\"}},\"domain\":{\"data\":{\"guid\":\""
+        + "\",\"domain_guid\":\""
         + DOMAIN_GUID
-        + "\"}}}}";
+        + "\"}}";
   }
 
   private static RouteId routeId() {
