@@ -85,7 +85,6 @@ class BakeControllerWiremockTest {
   @MockitoBean DownstreamServicesHealthIndicator downstreamServicesHealthIndicator;
 
   private static final String USERNAME = "some user";
-  private static final String ACCOUNT = "my-account";
 
   @DynamicPropertySource
   static void registerUrls(DynamicPropertyRegistry registry) {
@@ -183,10 +182,7 @@ class BakeControllerWiremockTest {
                     .withBody("{\"logsContent\":\"<script>alert(1)</script> & more\"}")));
 
     webAppMockMvc
-        .perform(
-            get("/bakery/logs/us-east-1/some-status-id")
-                .header(USER.getHeader(), USERNAME)
-                .header(ACCOUNTS.getHeader(), ACCOUNT))
+        .perform(get("/bakery/logs/us-east-1/some-status-id").header(USER.getHeader(), USERNAME))
         .andExpect(status().isOk())
         .andExpect(content().string("<pre>&lt;script&gt;alert(1)&lt;/script&gt; &amp; more</pre>"));
   }
