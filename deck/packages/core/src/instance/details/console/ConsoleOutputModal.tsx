@@ -25,10 +25,13 @@ export const ConsoleOutputModal = ({ dismissModal, instance, usesMultiOutput }: 
   const { result: consoleOutputResponse, status, error, refresh: refreshLogs } = useData(getConsoleOutput, null, []);
 
   const consoleOutput = consoleOutputResponse?.output;
-  const [selectedLog, setSelectedLog] = React.useState<IInstanceMultiOutputLog>(
-    (consoleOutputResponse?.output || [])[0] as IInstanceMultiOutputLog,
-  );
-  const loading = status === 'PENDING';
+  // Track the selected tab by name so it survives a refresh; fall back to the first container.
+  const [selectedLogName, setSelectedLogName] = React.useState<string>();
+  const multiOutputLogs = usesMultiOutput ? (consoleOutput as IInstanceMultiOutputLog[]) ?? [] : [];
+  const selectedLog = multiOutputLogs.find((log) => log.name === selectedLogName) ?? multiOutputLogs[0];
+  // Only show the spinner until the first result arrives; refreshes keep the current content visible.
+  const loading = status === 'PENDING' && !consoleOutputResponse;
+  const refreshing = status === 'PENDING' && !loading;
 
   const refreshInterval = SETTINGS.consoleLogRefreshIntervalMs ?? 30000;
 
@@ -56,11 +59,11 @@ export const ConsoleOutputModal = ({ dismissModal, instance, usesMultiOutput }: 
               )}
               {usesMultiOutput && !loading && Boolean(consoleOutput?.length) && (
                 <div>
-                  {((consoleOutput as IInstanceMultiOutputLog[]) || []).map((log: IInstanceMultiOutputLog) => (
+                  {multiOutputLogs.map((log: IInstanceMultiOutputLog) => (
                     <ul key={log.name} className="tabs-basic console-output-tabs">
                       <li
                         className={`console-output-tab ${log?.name === selectedLog?.name ? 'selected' : ''}`}
-                        onClick={() => setSelectedLog(log)}
+                        onClick={() => setSelectedLogName(log.name)}
                       >
                         {log.name}
                       </li>
@@ -90,7 +93,7 @@ export const ConsoleOutputModal = ({ dismissModal, instance, usesMultiOutput }: 
         primaryActions={
           <>
             {consoleOutput && (
-              <button className="btn btn-link" onClick={refreshLogs}>
+              <button className="btn btn-link" onClick={refreshLogs} disabled={refreshing}>
                 Refresh
               </button>
             )}
