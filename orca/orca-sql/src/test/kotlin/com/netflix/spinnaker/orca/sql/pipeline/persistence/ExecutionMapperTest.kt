@@ -16,15 +16,18 @@
 package com.netflix.spinnaker.orca.sql.pipeline.persistence
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.exc.MismatchedInputException
 import com.netflix.spinnaker.config.CompressionType
 import com.netflix.spinnaker.config.ExecutionCompressionProperties
 import com.netflix.spinnaker.kork.artifacts.model.Artifact
 import com.netflix.spinnaker.kork.artifacts.model.ExpectedArtifact
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType
 import com.netflix.spinnaker.orca.api.pipeline.models.PipelineExecution
+import com.netflix.spinnaker.orca.jackson.OrcaObjectMapper
 import com.netflix.spinnaker.orca.pipeline.model.DefaultTrigger
 import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl
 import com.netflix.spinnaker.orca.pipeline.model.PipelineTrigger
+import com.netflix.spinnaker.orca.pipeline.model.StageExecutionImpl
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.verify
@@ -33,7 +36,13 @@ import org.mockito.kotlin.times
 import dev.minutest.junit.JUnit5Minutests
 import dev.minutest.rootContext
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.jooq.DSLContext
+import org.jooq.SQLDialect
+import org.jooq.impl.DSL
+import org.jooq.impl.DSL.field
+import org.jooq.tools.jdbc.MockConnection
+import org.jooq.tools.jdbc.MockResult
 import org.mockito.Mockito
 import strikt.api.expectThat
 import strikt.assertions.isA
@@ -76,6 +85,37 @@ class ExecutionMapperTest : JUnit5Minutests {
           .`when`(mockedResultSet).getString("compression_type")
         assertThat(mapper.getDecompressedBody(mockedResultSet)).isEqualTo("12345")
       }
+    }
+
+    test("omits an execution with an empty stage body when requested") {
+      val objectMapper = OrcaObjectMapper.newInstance()
+      val mapper = ExecutionMapper(objectMapper, 200, ExecutionCompressionProperties(), false)
+      val sql = DSL.using(SQLDialect.MYSQL)
+      val id = field("id", String::class.java)
+      val body = field("body", String::class.java)
+      val partition = field(DSL.name("partition"), String::class.java)
+      val executionId = field("execution_id", String::class.java)
+
+      val readable = PipelineExecutionImpl(ExecutionType.PIPELINE, "readable", "test-app")
+      val unreadable = PipelineExecutionImpl(ExecutionType.PIPELINE, "unreadable", "test-app")
+      val stage = StageExecutionImpl(readable, "test").apply { refId = "1" }
+
+      val executions = sql.newResult(id, body, partition).apply {
+        add(sql.newRecord(id, body, partition).values(unreadable.id, objectMapper.writeValueAsString(unreadable), null))
+        add(sql.newRecord(id, body, partition).values(readable.id, objectMapper.writeValueAsString(readable), null))
+      }
+      val stages = sql.newResult(executionId, body).apply {
+        add(sql.newRecord(executionId, body).values(unreadable.id, ""))
+        add(sql.newRecord(executionId, body).values(readable.id, objectMapper.writeValueAsString(stage)))
+      }
+      val database = DSL.using(MockConnection { arrayOf(MockResult(stages.size, stages)) }, SQLDialect.MYSQL)
+
+      assertThatThrownBy { mapper.map(executions.intoResultSet(), database) }
+        .isInstanceOf(MismatchedInputException::class.java)
+
+      val result = mapper.map(executions.intoResultSet(), database, skipUnreadableExecutions = true).single()
+      assertThat(result.id).isEqualTo(readable.id)
+      assertThat(result.stages.single().id).isEqualTo(stage.id)
     }
 
     context("handle PipelineRef conversion") {
