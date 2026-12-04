@@ -23,6 +23,7 @@ import com.netflix.spinnaker.clouddriver.cloudfoundry.client.model.ErrorDescript
 import com.netflix.spinnaker.clouddriver.cloudfoundry.client.model.v2.Page;
 import com.netflix.spinnaker.clouddriver.cloudfoundry.client.model.v2.Resource;
 import com.netflix.spinnaker.clouddriver.cloudfoundry.client.model.v3.Pagination;
+import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerHttpException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +47,10 @@ public final class CloudFoundryClientUtils {
     Response<T> response = null;
     try {
       response = r.get().execute();
+    } catch (SpinnakerHttpException e) {
+      // The retrofit client is built with ErrorHandlingExecutorCallAdapterFactory, which throws on
+      // any non-2xx response instead of returning an unsuccessful Response.
+      return handleHttpError(e);
     } catch (Exception e) {
       throw new CloudFoundryApiException(e);
     } finally {
@@ -66,6 +71,29 @@ public final class CloudFoundryClientUtils {
       }
     }
     return Optional.ofNullable(response.body());
+  }
+
+  private static <T> Optional<T> handleHttpError(SpinnakerHttpException e) {
+    if (e.getResponseCode() == 401) {
+      throw new CloudFoundryApiException("Unauthorized");
+    }
+    if (e.getResponseCode() == 404) {
+      return Optional.empty();
+    }
+
+    // Callers rely on the error code (e.g. CF-RouteHostTaken) in the CF error body, so recover it
+    // from the body the adapter already parsed. Fall back to the HTTP exception if there's no
+    // usable body, e.g. an HTML error page from a load balancer.
+    if (e.getResponseBody() != null) {
+      try {
+        ErrorDescription errorDescription =
+            mapper.convertValue(e.getResponseBody(), ErrorDescription.class);
+        throw new CloudFoundryApiException(errorDescription, e);
+      } catch (IllegalArgumentException ignored) {
+        // unparseable as a CF error; use the HTTP exception below
+      }
+    }
+    throw new CloudFoundryApiException(e);
   }
 
   static <R> List<R> collectPages(

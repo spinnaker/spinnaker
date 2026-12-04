@@ -23,6 +23,7 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.annotation.Nullable;
 import lombok.Getter;
 
@@ -39,6 +40,19 @@ public class CloudFoundryApiException extends RuntimeException {
     if (errorCause != null) {
       this.errorCode = errorCause.getCode();
     }
+  }
+
+  /**
+   * Keeps the details of the underlying HTTP failure (status, method, URL) in the message alongside
+   * the description Cloud Foundry gave, and still exposes the CF error code.
+   */
+  public CloudFoundryApiException(ErrorDescription errorCause, Throwable cause) {
+    super(
+        getMessage(
+            Stream.concat(Stream.of(cause.getMessage()), errorCause.getErrors().stream())
+                .toArray(String[]::new)),
+        cause);
+    this.errorCode = errorCause.getCode();
   }
 
   public CloudFoundryApiException(Throwable t, String... errors) {
