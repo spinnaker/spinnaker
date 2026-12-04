@@ -269,6 +269,7 @@ public interface ExecutionRepository {
     private int page;
     private Instant startTimeCutoff;
     private ExecutionComparator sortType;
+    private boolean skipUnreadableExecutions;
 
     public int getPageSize() {
       return pageSize;
@@ -323,6 +324,20 @@ public interface ExecutionRepository {
       return this;
     }
 
+    public boolean getSkipUnreadableExecutions() {
+      return skipUnreadableExecutions;
+    }
+
+    /**
+     * Allow the SQL repository's type-and-criteria retrieval to omit executions whose execution or
+     * stage JSON cannot be deserialized. Disabled by default.
+     */
+    public @Nonnull ExecutionCriteria setSkipUnreadableExecutions(
+        boolean skipUnreadableExecutions) {
+      this.skipUnreadableExecutions = skipUnreadableExecutions;
+      return this;
+    }
+
     @Override
     public boolean equals(Object o) {
       if (this == o) return true;
@@ -330,12 +345,13 @@ public interface ExecutionRepository {
       ExecutionCriteria that = (ExecutionCriteria) o;
       return pageSize == that.pageSize
           && Objects.equals(statuses, that.statuses)
-          && page == that.page;
+          && page == that.page
+          && skipUnreadableExecutions == that.skipUnreadableExecutions;
     }
 
     @Override
     public int hashCode() {
-      return Objects.hash(pageSize, statuses, page);
+      return Objects.hash(pageSize, statuses, page, skipUnreadableExecutions);
     }
   }
 
