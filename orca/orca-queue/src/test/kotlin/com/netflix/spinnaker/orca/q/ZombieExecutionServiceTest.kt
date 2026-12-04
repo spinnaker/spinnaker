@@ -116,6 +116,7 @@ object ZombieExecutionServiceTest : SubjectSpek<ZombieExecutionService>({
         whenever(repository.retrieve(ExecutionType.PIPELINE, criteria)) doReturn Observable.just(pipeline)
         whenever(repository.retrieve(ExecutionType.ORCHESTRATION, criteria)) doReturn Observable.empty()
         whenever(queue.containsMessage(any())) doReturn false
+        whenever(repository.retrieve(pipeline.type, pipeline.id, true)) doReturn pipeline
       }
 
       afterGroup(::resetMocks)
