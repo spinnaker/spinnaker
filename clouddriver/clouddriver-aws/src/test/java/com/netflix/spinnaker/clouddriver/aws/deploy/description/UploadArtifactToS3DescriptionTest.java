@@ -24,6 +24,11 @@ import org.junit.jupiter.api.Test;
 class UploadArtifactToS3DescriptionTest {
 
   @Test
+  void shouldUseAccountRestrictions() {
+    assertFalse(new UploadArtifactToS3Description().requiresApplicationRestriction());
+  }
+
+  @Test
   void shouldStoreAllRequiredFields() {
     UploadArtifactToS3Description description = new UploadArtifactToS3Description();
     description.setRegion("us-west-2");
@@ -57,5 +62,35 @@ class UploadArtifactToS3DescriptionTest {
     description.setDeleteStaleFiles(true);
 
     assertTrue(description.isDeleteStaleFiles());
+  }
+
+  @Test
+  void shouldHaveDefaultCacheControlNull() {
+    UploadArtifactToS3Description description = new UploadArtifactToS3Description();
+
+    assertNull(description.getCacheControl());
+  }
+
+  @Test
+  void shouldSetCacheControl() {
+    UploadArtifactToS3Description description = new UploadArtifactToS3Description();
+    description.setCacheControl("max-age=31536000, public");
+
+    assertEquals("max-age=31536000, public", description.getCacheControl());
+  }
+
+  @Test
+  void shouldHaveDefaultContentTypeNull() {
+    UploadArtifactToS3Description description = new UploadArtifactToS3Description();
+
+    assertNull(description.getContentType());
+  }
+
+  @Test
+  void shouldSetContentType() {
+    UploadArtifactToS3Description description = new UploadArtifactToS3Description();
+    description.setContentType("text/plain");
+
+    assertEquals("text/plain", description.getContentType());
   }
 }
