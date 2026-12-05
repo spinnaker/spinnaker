@@ -31,6 +31,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -224,6 +225,265 @@ class UploadArtifactToS3IT {
 
   private String getObjectAsString(String key) {
     return amazonS3.getObjectAsBytes(b -> b.bucket(BUCKET_NAME).key(key)).asUtf8String();
+  }
+
+  @Test
+  void shouldDeleteStaleFilesWhenDeleteStaleFilesIsTrue() throws Exception {
+    // Pre-populate S3 with stale files
+    putObject("releases/v1/old-file.txt", "stale content");
+    putObject("releases/v1/another-old.txt", "stale content 2");
+
+    byte[] zipContent =
+        createTestZip(new String[] {"file1.txt", "dir/file2.txt"}, new String[] {"new1", "new2"});
+
+    Artifact artifact =
+        Artifact.builder().type("embedded/base64").name("test.zip").reference("test.zip").build();
+
+    ArtifactDownloader artifactDownloader = Mockito.mock(ArtifactDownloader.class);
+    Mockito.when(artifactDownloader.download(Mockito.any(Artifact.class)))
+        .thenReturn(new ByteArrayInputStream(zipContent));
+
+    AmazonClientProvider amazonClientProvider = Mockito.mock(AmazonClientProvider.class);
+    Mockito.when(
+            amazonClientProvider.getAmazonS3V2(
+                Mockito.any(NetflixAmazonCredentials.class), Mockito.anyString()))
+        .thenReturn(amazonS3);
+
+    UploadArtifactToS3Description description = new UploadArtifactToS3Description();
+    description.setRegion("us-east-1");
+    description.setBucket(BUCKET_NAME);
+    description.setObjectKeyPrefix("releases/v1");
+    description.setArtifact(artifact);
+    description.setDeleteStaleFiles(true);
+    description.setCredentials(TestCredential.named("test"));
+
+    UploadArtifactToS3AtomicOperation operation =
+        new UploadArtifactToS3AtomicOperation(
+            description, amazonClientProvider, artifactDownloader);
+
+    Map<String, Object> result = operation.operate(Collections.emptyList());
+
+    assertEquals(true, result.get("deleteStaleFiles"));
+    assertEquals(2, result.get("deletedCount"));
+
+    List<String> remainingKeys =
+        amazonS3.listObjectsV2(b -> b.bucket(BUCKET_NAME)).contents().stream()
+            .map(S3Object::key)
+            .sorted()
+            .toList();
+
+    assertEquals(2, remainingKeys.size());
+    assertTrue(remainingKeys.contains("releases/v1/file1.txt"));
+    assertTrue(remainingKeys.contains("releases/v1/dir/file2.txt"));
+    assertFalse(remainingKeys.contains("releases/v1/old-file.txt"));
+    assertFalse(remainingKeys.contains("releases/v1/another-old.txt"));
+  }
+
+  @Test
+  void shouldPreserveStaleFilesWhenDeleteStaleFilesIsFalse() throws Exception {
+    // Pre-populate S3 with stale files
+    putObject("releases/v1/old-file.txt", "stale content");
+
+    byte[] zipContent = createTestZip(new String[] {"file1.txt"}, new String[] {"new content"});
+
+    Artifact artifact =
+        Artifact.builder().type("embedded/base64").name("test.zip").reference("test.zip").build();
+
+    ArtifactDownloader artifactDownloader = Mockito.mock(ArtifactDownloader.class);
+    Mockito.when(artifactDownloader.download(Mockito.any(Artifact.class)))
+        .thenReturn(new ByteArrayInputStream(zipContent));
+
+    AmazonClientProvider amazonClientProvider = Mockito.mock(AmazonClientProvider.class);
+    Mockito.when(
+            amazonClientProvider.getAmazonS3V2(
+                Mockito.any(NetflixAmazonCredentials.class), Mockito.anyString()))
+        .thenReturn(amazonS3);
+
+    UploadArtifactToS3Description description = new UploadArtifactToS3Description();
+    description.setRegion("us-east-1");
+    description.setBucket(BUCKET_NAME);
+    description.setObjectKeyPrefix("releases/v1");
+    description.setArtifact(artifact);
+    description.setDeleteStaleFiles(false);
+    description.setCredentials(TestCredential.named("test"));
+
+    UploadArtifactToS3AtomicOperation operation =
+        new UploadArtifactToS3AtomicOperation(
+            description, amazonClientProvider, artifactDownloader);
+
+    Map<String, Object> result = operation.operate(Collections.emptyList());
+
+    assertEquals(false, result.get("deleteStaleFiles"));
+    assertEquals(0, result.get("deletedCount"));
+
+    List<String> remainingKeys =
+        amazonS3.listObjectsV2(b -> b.bucket(BUCKET_NAME)).contents().stream()
+            .map(S3Object::key)
+            .sorted()
+            .toList();
+
+    // Both the new file and the stale file should still exist
+    assertTrue(remainingKeys.contains("releases/v1/file1.txt"));
+    assertTrue(remainingKeys.contains("releases/v1/old-file.txt"));
+  }
+
+  @Test
+  void shouldDeleteStaleDirectoryTreeWhenDeleteStaleFilesIsTrue() throws Exception {
+    // Pre-populate S3 with a stale directory tree
+    putObject("releases/v1/old-module/css/style.css", "old css");
+    putObject("releases/v1/old-module/js/app.js", "old js");
+    putObject("releases/v1/old-module/index.html", "old html");
+    // Also put a file that will be in the new artifact
+    putObject("releases/v1/index.html", "will be overwritten");
+
+    byte[] zipContent =
+        createTestZip(
+            new String[] {"index.html", "css/main.css"}, new String[] {"new html", "new css"});
+
+    Artifact artifact =
+        Artifact.builder().type("embedded/base64").name("test.zip").reference("test.zip").build();
+
+    ArtifactDownloader artifactDownloader = Mockito.mock(ArtifactDownloader.class);
+    Mockito.when(artifactDownloader.download(Mockito.any(Artifact.class)))
+        .thenReturn(new ByteArrayInputStream(zipContent));
+
+    AmazonClientProvider amazonClientProvider = Mockito.mock(AmazonClientProvider.class);
+    Mockito.when(
+            amazonClientProvider.getAmazonS3V2(
+                Mockito.any(NetflixAmazonCredentials.class), Mockito.anyString()))
+        .thenReturn(amazonS3);
+
+    UploadArtifactToS3Description description = new UploadArtifactToS3Description();
+    description.setRegion("us-east-1");
+    description.setBucket(BUCKET_NAME);
+    description.setObjectKeyPrefix("releases/v1");
+    description.setArtifact(artifact);
+    description.setDeleteStaleFiles(true);
+    description.setCredentials(TestCredential.named("test"));
+
+    UploadArtifactToS3AtomicOperation operation =
+        new UploadArtifactToS3AtomicOperation(
+            description, amazonClientProvider, artifactDownloader);
+
+    Map<String, Object> result = operation.operate(Collections.emptyList());
+
+    assertEquals(true, result.get("deleteStaleFiles"));
+    assertEquals(3, result.get("deletedCount"));
+
+    List<String> remainingKeys =
+        amazonS3.listObjectsV2(b -> b.bucket(BUCKET_NAME)).contents().stream()
+            .map(S3Object::key)
+            .sorted()
+            .toList();
+
+    // Only the new artifact files should remain
+    assertEquals(2, remainingKeys.size());
+    assertTrue(remainingKeys.contains("releases/v1/index.html"));
+    assertTrue(remainingKeys.contains("releases/v1/css/main.css"));
+
+    // Stale directory tree should be gone
+    assertFalse(remainingKeys.contains("releases/v1/old-module/css/style.css"));
+    assertFalse(remainingKeys.contains("releases/v1/old-module/js/app.js"));
+    assertFalse(remainingKeys.contains("releases/v1/old-module/index.html"));
+
+    // Verify content of remaining files
+    assertEquals("new html", getObjectAsString("releases/v1/index.html"));
+    assertEquals("new css", getObjectAsString("releases/v1/css/main.css"));
+  }
+
+  private void putObject(String key, String content) {
+    amazonS3.putObject(b -> b.bucket(BUCKET_NAME).key(key), RequestBody.fromString(content));
+  }
+
+  @Test
+  void shouldUploadSingleFileWithoutExtraction() throws Exception {
+    String fileContent = "{\"config\": \"value\", \"version\": 42}";
+
+    Artifact artifact =
+        Artifact.builder()
+            .type("embedded/base64")
+            .name("config.json")
+            .reference("config.json")
+            .build();
+
+    ArtifactDownloader artifactDownloader = Mockito.mock(ArtifactDownloader.class);
+    Mockito.when(artifactDownloader.download(Mockito.any(Artifact.class)))
+        .thenReturn(new ByteArrayInputStream(fileContent.getBytes(StandardCharsets.UTF_8)));
+
+    AmazonClientProvider amazonClientProvider = Mockito.mock(AmazonClientProvider.class);
+    Mockito.when(
+            amazonClientProvider.getAmazonS3V2(
+                Mockito.any(NetflixAmazonCredentials.class), Mockito.anyString()))
+        .thenReturn(amazonS3);
+
+    UploadArtifactToS3Description description = new UploadArtifactToS3Description();
+    description.setRegion("us-east-1");
+    description.setBucket(BUCKET_NAME);
+    description.setObjectKeyPrefix("configs/production");
+    description.setArtifact(artifact);
+    description.setExtractArchive(false);
+    description.setCredentials(TestCredential.named("test"));
+
+    UploadArtifactToS3AtomicOperation operation =
+        new UploadArtifactToS3AtomicOperation(
+            description, amazonClientProvider, artifactDownloader);
+
+    Map<String, Object> result = operation.operate(Collections.emptyList());
+
+    assertEquals(
+        "s3://test-upload-bucket/configs/production/config.json", result.get("destinationUri"));
+    assertEquals(1, result.get("fileCount"));
+    assertEquals(false, result.get("deleteStaleFiles"));
+    assertEquals(0, result.get("deletedCount"));
+
+    List<String> uploadedKeys =
+        amazonS3.listObjectsV2(b -> b.bucket(BUCKET_NAME)).contents().stream()
+            .map(S3Object::key)
+            .toList();
+
+    assertEquals(1, uploadedKeys.size());
+    assertTrue(uploadedKeys.contains("configs/production/config.json"));
+
+    String actualContent = getObjectAsString("configs/production/config.json");
+    assertEquals(fileContent, actualContent);
+  }
+
+  @Test
+  void shouldUploadSingleFileToRootWhenNoPrefixSpecified() throws Exception {
+    String fileContent = "key: value";
+
+    Artifact artifact =
+        Artifact.builder().type("embedded/base64").name("data.yaml").reference("data.yaml").build();
+
+    ArtifactDownloader artifactDownloader = Mockito.mock(ArtifactDownloader.class);
+    Mockito.when(artifactDownloader.download(Mockito.any(Artifact.class)))
+        .thenReturn(new ByteArrayInputStream(fileContent.getBytes(StandardCharsets.UTF_8)));
+
+    AmazonClientProvider amazonClientProvider = Mockito.mock(AmazonClientProvider.class);
+    Mockito.when(
+            amazonClientProvider.getAmazonS3V2(
+                Mockito.any(NetflixAmazonCredentials.class), Mockito.anyString()))
+        .thenReturn(amazonS3);
+
+    UploadArtifactToS3Description description = new UploadArtifactToS3Description();
+    description.setRegion("us-east-1");
+    description.setBucket(BUCKET_NAME);
+    description.setObjectKeyPrefix("");
+    description.setArtifact(artifact);
+    description.setExtractArchive(false);
+    description.setCredentials(TestCredential.named("test"));
+
+    UploadArtifactToS3AtomicOperation operation =
+        new UploadArtifactToS3AtomicOperation(
+            description, amazonClientProvider, artifactDownloader);
+
+    Map<String, Object> result = operation.operate(Collections.emptyList());
+
+    assertEquals("s3://test-upload-bucket/data.yaml", result.get("destinationUri"));
+    assertEquals(1, result.get("fileCount"));
+
+    String actualContent = getObjectAsString("data.yaml");
+    assertEquals(fileContent, actualContent);
   }
 
   private byte[] createTestZip(String[] paths, String[] contents) throws IOException {
