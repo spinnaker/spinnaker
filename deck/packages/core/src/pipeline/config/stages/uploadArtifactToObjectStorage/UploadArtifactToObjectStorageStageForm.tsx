@@ -11,6 +11,7 @@ import type { IArtifact, IExpectedArtifact } from '../../../../domain';
 import { HelpField } from '../../../../help';
 import type { IFormInputProps } from '../../../../presentation';
 import {
+  CheckboxInput,
   FormikFormField,
   FormikSpelContextProvider,
   ReactSelectInput,
@@ -145,6 +146,39 @@ export function UploadArtifactToObjectStorageStageForm(props: IFormikStageConfig
           help={<HelpField content="The key prefix (path) for uploaded files. SpEL expressions are supported." />}
           input={(inputProps: IFormInputProps) => <TextInput {...inputProps} placeholder="releases/latest" />}
         />
+
+        <FormikFormField
+          name="extractArchive"
+          label="Extract Archive"
+          help={
+            <HelpField content="Enable if the artifact is an archive that should be extracted before uploading its contents. Disable for single-file artifacts." />
+          }
+          input={(inputProps: IFormInputProps) => (
+            <CheckboxInput
+              {...inputProps}
+              text="Artifact is an archive (ZIP, TAR, TAR.GZ) — extract before upload"
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                inputProps.onChange(e);
+                if (!e.target.checked) {
+                  props.formik.setFieldValue('deleteStaleFiles', false);
+                }
+              }}
+            />
+          )}
+        />
+
+        {stage.extractArchive !== false && (
+          <FormikFormField
+            name="deleteStaleFiles"
+            label="Delete Stale Files"
+            help={
+              <HelpField content="When enabled, files in the destination that are not present in the uploaded artifact will be deleted." />
+            }
+            input={(inputProps: IFormInputProps) => (
+              <CheckboxInput {...inputProps} text="Delete stale files from destination" />
+            )}
+          />
+        )}
 
         <h4>Source Artifact</h4>
         <StageConfigField label="Artifact">
