@@ -100,7 +100,9 @@ public class UploadArtifactToObjectStorageTask implements CloudProviderAware, Ta
                 Optional.ofNullable(context.get("objectKeyPrefix"))
                     .map(Object::toString)
                     .orElse(""),
-            "artifact", artifact);
+            "artifact", artifact,
+            "deleteStaleFiles", Boolean.TRUE.equals(context.get("deleteStaleFiles")),
+            "extractArchive", Boolean.TRUE.equals(context.getOrDefault("extractArchive", true)));
 
     return List.of(Map.of(OPERATION_NAME, operationPayload));
   }
