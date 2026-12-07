@@ -209,7 +209,7 @@ class ApiTokenAuthenticationFilterTest {
 
   @Test
   @DisplayName(
-      "valid token — MUST NOT call permissionService.login(): doing so re-resolves the principal"
+      "valid token — MUST NOT log in to Fiat (AuthenticationService): doing so re-resolves the principal"
           + " via Fiat's role providers and wipes the live session's roles for users whose roles"
           + " were loaded via loginWithRoles (e.g. OIDC users)")
   void validTokenDoesNotCallFiatLogin() throws Exception {
@@ -221,8 +221,8 @@ class ApiTokenAuthenticationFilterTest {
     filter.doFilterInternal(
         requestWithBearer(PLAINTEXT), new MockHttpServletResponse(), new MockFilterChain());
 
-    verify(permissionService, never()).login(any());
-    verify(permissionService, never()).loginWithRoles(any(), any());
+    // A Fiat login always invalidates the cached permission; the filter must only read it.
+    verify(permissionEvaluator, never()).invalidatePermission(any());
   }
 
   // ---------------------------------------------------------------------------
