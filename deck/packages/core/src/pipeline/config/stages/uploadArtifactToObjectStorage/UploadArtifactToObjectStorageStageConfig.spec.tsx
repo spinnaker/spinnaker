@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 import { ApplicationModelBuilder } from '../../../../application';
@@ -81,16 +81,23 @@ describe('<UploadArtifactToObjectStorageStageConfig />', () => {
     expect(await screen.findByText('us-east-1')).toBeVisible();
   });
 
-  it('should render expires when configured', () => {
+  it('should render expires when configured', async () => {
     const props = createProps({
       cloudProvider: 'aws',
       credentials: 'my-aws-account',
       region: 'us-east-1',
+      bucket: 'my-bucket',
+      objectKeyPrefix: 'releases/latest',
       expires: 'P1Y',
     });
-    render(<UploadArtifactToObjectStorageStageConfig {...props} />);
-    const expiresInput = screen.getByDisplayValue('P1Y');
+    const { container } = render(<UploadArtifactToObjectStorageStageConfig {...props} />);
+
+    expect(await screen.findByText('Expires')).toBeVisible();
+    const expiresInput = container.querySelector('input[name="expires"]');
+    expect(expiresInput).toHaveValue('P1Y');
+
     fireEvent.change(expiresInput, { target: { value: 'PT6H' } });
-    expect(expiresInput).toHaveValue('PT6H');
+
+    await waitFor(() => expect(container.querySelector('input[name="expires"]')).toHaveValue('PT6H'));
   });
 });
