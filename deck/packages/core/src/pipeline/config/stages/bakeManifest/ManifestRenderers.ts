@@ -1,10 +1,10 @@
 export enum ManifestRenderers {
-  HELM2 = 'HELM2',
   HELM3 = 'HELM3',
+  HELM4 = 'HELM4',
   HELMFILE = 'HELMFILE',
   KUSTOMIZE4 = 'KUSTOMIZE4',
 }
 
-export const HELM_RENDERERS: readonly ManifestRenderers[] = [ManifestRenderers.HELM2, ManifestRenderers.HELM3];
+export const HELM_RENDERERS: readonly ManifestRenderers[] = [ManifestRenderers.HELM3, ManifestRenderers.HELM4];
 export const HELMFILE_RENDERER: Readonly<ManifestRenderers> = ManifestRenderers.HELMFILE;
 export const KUSTOMIZE_RENDERERS: readonly ManifestRenderers[] = [ManifestRenderers.KUSTOMIZE4];

@@ -1,7 +1,7 @@
 import React from 'react';
 
 import type { IFormikStageConfigInjectedProps } from '../../FormikStageConfig';
-import { ManifestRenderers } from '../ManifestRenderers';
+import { HELM_RENDERERS, ManifestRenderers } from '../ManifestRenderers';
 import { AccountService } from '../../../../../account';
 import {
   ArtifactTypePatterns,
@@ -162,6 +162,11 @@ export class BakeHelmConfigForm extends React.Component<IFormikStageConfigInject
     return (
       <>
         <h4>Helm Options</h4>
+        {stage.templateRenderer === ManifestRenderers.HELM3 && (
+          <div className="alert alert-warning">
+            Helm 3 is deprecated and will be removed in a future release. Select HELM4 as the Render Engine.
+          </div>
+        )}
         {enableApiVersions && ( // Only render if enableApiVersions is true
           <>
             <StageConfigField fieldColumns={3} label={'ApiVersions'}>
@@ -286,7 +291,7 @@ export class BakeHelmConfigForm extends React.Component<IFormikStageConfigInject
             onChange={() => this.props.formik.setFieldValue('rawOverrides', !stage.rawOverrides)}
           />
         </StageConfigField>
-        {stage.templateRenderer === ManifestRenderers.HELM3 && (
+        {HELM_RENDERERS.includes(stage.templateRenderer) && (
           <StageConfigField
             fieldColumns={6}
             helpKey={'pipeline.config.bake.manifest.helm.includeCRDs'}
