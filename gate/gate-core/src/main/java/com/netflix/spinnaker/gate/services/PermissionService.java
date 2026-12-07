@@ -33,7 +33,6 @@ import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerHttpException;
 import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerServerException;
 import com.netflix.spinnaker.security.AuthenticatedRequest;
 import java.time.Duration;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -71,47 +70,6 @@ public class PermissionService {
 
   private FiatService getFiatServiceForLogin() {
     return fiatLoginService != null ? fiatLoginService : fiatService;
-  }
-
-  public void login(final String userId) {
-    if (fiatStatus.isEnabled()) {
-      try {
-        AuthenticatedRequest.allowAnonymous(
-            () -> {
-              Retrofit2SyncCall.execute(getFiatServiceForLogin().loginUser(userId));
-              permissionEvaluator.invalidatePermission(userId);
-              return null;
-            });
-      } catch (SpinnakerServerException e) {
-        throw UpstreamBadRequest.classifyError(e);
-      }
-    }
-  }
-
-  public void loginWithRoles(final String userId, final Collection<String> roles) {
-    if (fiatStatus.isEnabled()) {
-      try {
-        AuthenticatedRequest.allowAnonymous(
-            () -> {
-              Retrofit2SyncCall.execute(getFiatServiceForLogin().loginWithRoles(userId, roles));
-              permissionEvaluator.invalidatePermission(userId);
-              return null;
-            });
-      } catch (SpinnakerServerException e) {
-        throw UpstreamBadRequest.classifyError(e);
-      }
-    }
-  }
-
-  public void logout(String userId) {
-    if (fiatStatus.isEnabled()) {
-      try {
-        Retrofit2SyncCall.execute(getFiatServiceForLogin().logoutUser(userId));
-        permissionEvaluator.invalidatePermission(userId);
-      } catch (SpinnakerServerException e) {
-        throw UpstreamBadRequest.classifyError(e);
-      }
-    }
   }
 
   public void sync() {

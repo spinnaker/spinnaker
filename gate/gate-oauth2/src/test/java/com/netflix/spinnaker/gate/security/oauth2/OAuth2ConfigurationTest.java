@@ -25,7 +25,7 @@ import com.netflix.spinnaker.fiat.shared.FiatStatus;
 import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.config.PermissionRevokingLogoutSuccessHandler;
 import com.netflix.spinnaker.gate.config.RequestMatcherProvider;
-import com.netflix.spinnaker.gate.services.PermissionService;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import com.netflix.spinnaker.kork.dynamicconfig.DynamicConfigService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -68,8 +68,8 @@ class OAuth2ConfigurationTest {
 
   private static class TestConfiguration {
     @Bean
-    PermissionService permissionService() {
-      return mock(PermissionService.class);
+    AuthenticationService authenticationService() {
+      return mock(AuthenticationService.class);
     }
 
     @Bean

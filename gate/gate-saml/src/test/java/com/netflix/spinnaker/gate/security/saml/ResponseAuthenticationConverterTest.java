@@ -75,9 +75,7 @@ class ResponseAuthenticationConverterTest {
 
     AuthenticationService authenticationService = Mockito.mock(AuthenticationService.class);
     Collection<GrantedAuthority> authorities = List.of(new SimpleGrantedAuthority("ROLE_USER"));
-    Mockito.doReturn(authorities)
-        .when(authenticationService)
-        .loginWithRoles(eq("extractedUserId"), any());
+    Mockito.doReturn(authorities).when(authenticationService).resolveAuthorities("extractedUserId");
 
     ResponseAuthenticationConverter converter =
         new TestableResponseAuthenticationConverter(
@@ -103,7 +101,7 @@ class ResponseAuthenticationConverterTest {
 
     verify(allowedAccountsSupport)
         .filterAllowedAccounts("extractedUserId", Set.of("roleA", "roleB"));
-    verify(authenticationService).loginWithRoles(eq("extractedUserId"), any());
+    verify(authenticationService).loginWithRoles(eq("saml"), eq("extractedUserId"), any());
   }
 
   @Test
