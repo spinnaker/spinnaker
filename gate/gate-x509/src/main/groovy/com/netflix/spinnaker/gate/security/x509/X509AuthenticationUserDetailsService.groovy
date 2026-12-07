@@ -19,13 +19,11 @@ package com.netflix.spinnaker.gate.security.x509
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 
-import com.netflix.spectator.api.Registry
 import com.netflix.spinnaker.fiat.model.UserPermission
 import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator
 import com.netflix.spinnaker.fiat.shared.FiatStatus
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport
-import com.netflix.spinnaker.gate.services.PermissionService
-import com.netflix.spinnaker.kork.core.RetrySupport
+import com.netflix.spinnaker.gate.services.AuthenticationService
 import com.netflix.spinnaker.kork.dynamicconfig.DynamicConfigService
 import com.netflix.spinnaker.security.AuthenticatedRequest
 import com.netflix.spinnaker.security.SpinnakerAuthorities
@@ -60,7 +58,7 @@ class X509AuthenticationUserDetailsService implements AuthenticationUserDetailsS
   private static final String RFC822_NAME_ID = "1"
 
   @Autowired
-  PermissionService permissionService
+  AuthenticationService authenticationService
 
   @Autowired
   AllowedAccountsSupport allowedAccountsSupport
@@ -79,11 +77,6 @@ class X509AuthenticationUserDetailsService implements AuthenticationUserDetailsS
 
   @Autowired
   FiatStatus fiatStatus
-
-  @Autowired
-  Registry registry
-
-  RetrySupport retrySupport = new RetrySupport()
 
   @Value('${x509.required-roles:}#{T(java.util.Collections).emptyList()}')
   List<String> requiredRoles = []
@@ -161,35 +154,10 @@ class X509AuthenticationUserDetailsService implements AuthenticationUserDetailsS
       }
 
       if (shouldLogin) {
-        def id = registry
-          .createId("fiat.login")
-          .withTag("type", "x509")
-
-        try {
-          retrySupport.retry({ ->
-            if (rolesExtractor) {
-              permissionService.loginWithRoles(email, roles)
-              log.debug("Successful X509 authentication (user: {}, roleCount: {}, roles: {})", email, roles.size(), roles)
-            } else {
-              permissionService.login(email)
-              log.debug("Successful X509 authentication (user: {})", email)
-            }
-          }, 5, Duration.ofSeconds(2), false)
-
-          id = id.withTag("success", true).withTag("fallback", "none")
-        } catch (Exception e) {
-          log.debug(
-            "Unsuccessful X509 authentication (user: {}, roleCount: {}, roles: {})",
-            email,
-            roles.size(),
-            roles,
-            e
-          )
-          id = id.withTag("success", false).withTag("fallback", "none")
-
-          throw e
-        } finally {
-          registry.counter(id).increment()
+        if (rolesExtractor) {
+          authenticationService.loginWithRoles("x509", email, roles)
+        } else {
+          authenticationService.login("x509", email)
         }
 
         if (loginDebounceEnabled) {
