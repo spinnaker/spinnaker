@@ -22,10 +22,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
-import com.netflix.spinnaker.fiat.model.resources.ServiceAccount;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
-import com.netflix.spinnaker.gate.services.PermissionService;
-import com.netflix.spinnaker.gate.services.internal.Front50Service;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -42,7 +40,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
 import org.springframework.security.oauth2.core.user.OAuth2User;
-import retrofit2.mock.Calls;
 
 @ExtendWith(MockitoExtension.class)
 public class OAuthUserInfoServiceHelperTest {
@@ -51,9 +48,7 @@ public class OAuthUserInfoServiceHelperTest {
 
   @Mock private OAuth2SsoConfig.UserInfoRequirements userInfoRequirements;
 
-  @Mock private PermissionService permissionService;
-
-  @Mock private Front50Service front50Service;
+  @Mock private AuthenticationService authenticationService;
 
   private OAuthUserInfoServiceHelper userInfoService;
 
@@ -62,13 +57,7 @@ public class OAuthUserInfoServiceHelperTest {
     // Manually instantiate the class to ensure correct injection
     userInfoService =
         new OAuthUserInfoServiceHelper(
-            userInfoMapping,
-            userInfoRequirements,
-            permissionService,
-            front50Service,
-            null,
-            null,
-            Optional.empty());
+            userInfoMapping, userInfoRequirements, authenticationService, null, Optional.empty());
   }
 
   @Test
@@ -152,10 +141,7 @@ public class OAuthUserInfoServiceHelperTest {
     details.put("email", "service@example.com");
 
     when(userInfoMapping.getServiceAccountEmail()).thenReturn("email");
-    when(permissionService.isEnabled()).thenReturn(true);
-    ServiceAccount serviceAccount = new ServiceAccount();
-    serviceAccount = serviceAccount.setName("service@example.com");
-    when(front50Service.getServiceAccounts()).thenReturn(Calls.response(List.of(serviceAccount)));
+    when(authenticationService.isServiceAccount("service@example.com")).thenReturn(true);
 
     assertThat(userInfoService.isServiceAccount(details)).isTrue();
   }
@@ -166,10 +152,7 @@ public class OAuthUserInfoServiceHelperTest {
     details.put("email", "user@example.com");
 
     when(userInfoMapping.getServiceAccountEmail()).thenReturn("email");
-    when(permissionService.isEnabled()).thenReturn(true);
-    ServiceAccount serviceAccount = new ServiceAccount();
-    serviceAccount = serviceAccount.setName("service@example.com");
-    when(front50Service.getServiceAccounts()).thenReturn(Calls.response(List.of(serviceAccount)));
+    when(authenticationService.isServiceAccount("user@example.com")).thenReturn(false);
 
     assertThat(userInfoService.isServiceAccount(details)).isFalse();
   }
@@ -191,10 +174,8 @@ public class OAuthUserInfoServiceHelperTest {
             new OAuthUserInfoServiceHelper(
                 userInfoMapping,
                 userInfoRequirements,
-                permissionService,
-                front50Service,
+                authenticationService,
                 allowedAccountsSupport,
-                null,
                 Optional.empty()));
     String userName = "userName";
     List<String> roles = Collections.singletonList("ROLE_USER");
@@ -222,10 +203,8 @@ public class OAuthUserInfoServiceHelperTest {
             new OAuthUserInfoServiceHelper(
                 mapping,
                 userInfoRequirements,
-                permissionService,
-                front50Service,
+                authenticationService,
                 allowedAccountsSupport,
-                null,
                 Optional.empty()));
     Map<String, Object> details =
         Map.of("login", "jdoe", "mail", "jdoe@example.com", "first", "Jane", "last", "Doe");
