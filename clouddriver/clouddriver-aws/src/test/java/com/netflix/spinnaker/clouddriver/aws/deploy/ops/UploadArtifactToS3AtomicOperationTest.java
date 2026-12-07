@@ -31,6 +31,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
@@ -38,10 +40,12 @@ import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -54,6 +58,8 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 class UploadArtifactToS3AtomicOperationTest {
+
+  @TempDir Path tempDir;
 
   private S3Client amazonS3;
   private AmazonClientProvider amazonClientProvider;
@@ -75,6 +81,64 @@ class UploadArtifactToS3AtomicOperationTest {
     lenient()
         .when(amazonS3.listObjectsV2(any(ListObjectsV2Request.class)))
         .thenReturn(ListObjectsV2Response.builder().isTruncated(false).build());
+  }
+
+  @Test
+  void shouldNotWriteArtifactToAnAbsoluteFilename() throws Exception {
+    Path outside = tempDir.resolve("outside.zip");
+    Artifact artifact =
+        Artifact.builder()
+            .type("http/file")
+            .name(outside.toString())
+            .reference("https://example.com/file.zip")
+            .build();
+    UploadArtifactToS3Description description = new UploadArtifactToS3Description();
+    description.setRegion("us-west-2");
+    description.setBucket("my-bucket");
+    description.setArtifact(artifact);
+    description.setCredentials(TestCredential.named("test"));
+    when(artifactDownloader.download(artifact))
+        .thenReturn(
+            new ByteArrayInputStream(
+                createTestZip(new String[] {"file.txt"}, new String[] {"content"})));
+
+    UploadArtifactToS3AtomicOperation operation =
+        new UploadArtifactToS3AtomicOperation(
+            description, amazonClientProvider, artifactDownloader);
+    operation.operate(Collections.emptyList());
+
+    assertFalse(Files.exists(outside));
+    verify(amazonS3).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+  }
+
+  @Test
+  void shouldNotWriteArtifactOutsideTempDirectoryForRelativeFilename() throws Exception {
+    String basename = "s3-traversal-" + UUID.randomUUID() + ".zip";
+    Path outside = Path.of(System.getProperty("java.io.tmpdir")).resolve(basename);
+    Artifact artifact =
+        Artifact.builder()
+            .type("http/file")
+            .name("../" + basename)
+            .reference("https://example.com/file.zip")
+            .build();
+    UploadArtifactToS3Description description = new UploadArtifactToS3Description();
+    description.setRegion("us-west-2");
+    description.setBucket("my-bucket");
+    description.setArtifact(artifact);
+    description.setCredentials(TestCredential.named("test"));
+    when(artifactDownloader.download(artifact))
+        .thenReturn(
+            new ByteArrayInputStream(
+                createTestZip(new String[] {"file.txt"}, new String[] {"content"})));
+    UploadArtifactToS3AtomicOperation operation =
+        new UploadArtifactToS3AtomicOperation(
+            description, amazonClientProvider, artifactDownloader);
+    try {
+      operation.operate(Collections.emptyList());
+      assertFalse(Files.exists(outside));
+    } finally {
+      Files.deleteIfExists(outside);
+    }
   }
 
   @Test

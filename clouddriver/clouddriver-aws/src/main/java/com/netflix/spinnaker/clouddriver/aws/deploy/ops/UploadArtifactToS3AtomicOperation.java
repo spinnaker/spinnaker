@@ -132,7 +132,7 @@ public class UploadArtifactToS3AtomicOperation implements AtomicOperation<Map<St
 
       // Determine filename for format detection
       String filename = determineFilename(artifact);
-      Path archiveFile = tempDir.resolve(filename);
+      Path archiveFile = tempDir.resolve("download");
 
       // Download artifact
       try (InputStream inputStream = artifactDownloader.download(artifact)) {
@@ -175,7 +175,11 @@ public class UploadArtifactToS3AtomicOperation implements AtomicOperation<Map<St
       throws IOException, InterruptedException {
     getTask().updateStatus(BASE_PHASE, "Extracting archive: " + filename);
     Path extractDir = tempDir.resolve("extracted");
-    List<Path> extractedFiles = ArchiveExtractor.extract(archiveFile, extractDir);
+    List<Path> extractedFiles;
+    try (InputStream input = Files.newInputStream(archiveFile)) {
+      extractedFiles =
+          ArchiveExtractor.extract(input, ArchiveExtractor.detectFormat(filename), extractDir);
+    }
 
     boolean forceUpload = description.isForceUpload();
     Map<String, String> remoteEtags =
