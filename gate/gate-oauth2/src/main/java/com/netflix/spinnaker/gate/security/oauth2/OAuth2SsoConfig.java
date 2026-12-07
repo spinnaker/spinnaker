@@ -37,11 +37,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
@@ -57,6 +60,8 @@ import org.springframework.security.oauth2.jwt.JwtDecoderInitializationException
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
 import org.springframework.security.oauth2.server.resource.authentication.OpaqueTokenAuthenticationProvider;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.stereotype.Component;
@@ -137,11 +142,30 @@ public class OAuth2SsoConfig {
       BearerTokenSessions.oauth2ResourceServer(
           httpSecurity,
           resourceServer ->
-              resourceServer.authenticationManagerResolver(
-                  request -> bearerTokenAuthenticationManager));
+              resourceServer
+                  .bearerTokenResolver(
+                      ignoringBearerTokenOfAuthenticatedSession(new DefaultBearerTokenResolver()))
+                  .authenticationManagerResolver(request -> bearerTokenAuthenticationManager));
       httpSecurity.addFilterAfter(
           new AuthenticatedLoginRedirectFilter(), BearerTokenAuthenticationFilter.class);
     }
+  }
+
+  /**
+   * A request that already carries an authenticated session is not authenticated again from its
+   * bearer token, which would repeat the user-info call or the Fiat login on every request of a
+   * client that keeps both its session cookie and its token.
+   */
+  private static BearerTokenResolver ignoringBearerTokenOfAuthenticatedSession(
+      BearerTokenResolver delegate) {
+    return request -> {
+      Authentication current = SecurityContextHolder.getContext().getAuthentication();
+      boolean authenticated =
+          current != null
+              && current.isAuthenticated()
+              && !(current instanceof AnonymousAuthenticationToken);
+      return authenticated ? null : delegate.resolve(request);
+    };
   }
 
   /**

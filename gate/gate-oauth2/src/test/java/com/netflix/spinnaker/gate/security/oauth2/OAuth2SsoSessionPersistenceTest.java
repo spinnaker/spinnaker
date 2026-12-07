@@ -186,6 +186,37 @@ class OAuth2SsoSessionPersistenceTest {
   }
 
   @Test
+  void bearerTokenIsIgnoredWhenTheSessionIsAlreadyAuthenticated() {
+    sessionPersistenceRunner()
+        .run(
+            ctx -> {
+              FilterChainProxy proxy = new FilterChainProxy(ctx.getBean(SecurityFilterChain.class));
+
+              OAuthUserInfoServiceHelper helper = ctx.getBean(OAuthUserInfoServiceHelper.class);
+              when(helper.toOAuth2User(any(), any()))
+                  .thenAnswer(
+                      invocation ->
+                          new SimpleOAuth2User(
+                              ((OAuth2User) invocation.getArgument(0)).getAttributes()));
+
+              MockHttpSession session = new MockHttpSession();
+              for (int i = 0; i < 3; i++) {
+                MockHttpServletRequest request = new MockHttpServletRequest("GET", "/applications");
+                request.addHeader("Authorization", "Bearer same-token");
+                request.setSession(session);
+                MockHttpServletResponse response = new MockHttpServletResponse();
+                proxy.doFilter(
+                    request, response, (req, res) -> ((HttpServletResponse) res).setStatus(200));
+                assertThat(response.getStatus()).isEqualTo(200);
+              }
+
+              assertThat(USER_INFO_HITS.get())
+                  .as("only the request that starts the session authenticates the token")
+                  .isEqualTo(1);
+            });
+  }
+
+  @Test
   void requestWithoutBearerTokenOrSessionIsStillRejected() {
     sessionPersistenceRunner()
         .run(
