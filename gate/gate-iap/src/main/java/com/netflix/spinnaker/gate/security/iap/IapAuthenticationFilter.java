@@ -18,12 +18,8 @@ package com.netflix.spinnaker.gate.security.iap;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
-import com.netflix.spinnaker.fiat.model.resources.ServiceAccount;
 import com.netflix.spinnaker.gate.security.iap.IapSsoConfig.IapSecurityConfigProperties;
-import com.netflix.spinnaker.gate.services.PermissionService;
-import com.netflix.spinnaker.gate.services.internal.Front50Service;
-import com.netflix.spinnaker.kork.retrofit.Retrofit2SyncCall;
-import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerServerException;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.JWSVerifier;
 import com.nimbusds.jose.crypto.ECDSAVerifier;
@@ -67,19 +63,14 @@ public class IapAuthenticationFilter extends OncePerRequestFilter {
 
   private IapSecurityConfigProperties configProperties;
 
-  private PermissionService permissionService;
-
-  private Front50Service front50Service;
+  private AuthenticationService authenticationService;
 
   @VisibleForTesting final Map<String, JWK> keyCache = new HashMap<>();
 
   public IapAuthenticationFilter(
-      IapSecurityConfigProperties configProperties,
-      PermissionService permissionService,
-      Front50Service front50Service) {
+      IapSecurityConfigProperties configProperties, AuthenticationService authenticationService) {
     this.configProperties = configProperties;
-    this.permissionService = permissionService;
-    this.front50Service = front50Service;
+    this.authenticationService = authenticationService;
   }
 
   @Override
@@ -122,8 +113,8 @@ public class IapAuthenticationFilter extends OncePerRequestFilter {
 
       // Service accounts are already logged in.
       // Only call login on new authentication to avoid redundant calls
-      if (isNewAuthentication && !isServiceAccount(verifiedEmail)) {
-        permissionService.login(verifiedEmail);
+      if (isNewAuthentication && !authenticationService.isServiceAccount(verifiedEmail)) {
+        authenticationService.login("iap", verifiedEmail);
       }
 
       SecurityContextHolder.getContext().setAuthentication(authentication);
@@ -137,26 +128,6 @@ public class IapAuthenticationFilter extends OncePerRequestFilter {
       log.error("Could not verify JWT Token for request {}", request.getPathInfo(), e);
     }
     chain.doFilter(request, response);
-  }
-
-  private boolean isServiceAccount(String email) {
-    if (email == null || !permissionService.isEnabled()) {
-      return false;
-    }
-    try {
-      List<ServiceAccount> serviceAccounts =
-          Retrofit2SyncCall.execute(front50Service.getServiceAccounts());
-      for (ServiceAccount serviceAccount : serviceAccounts) {
-
-        if (email.equalsIgnoreCase(serviceAccount.getName())) {
-          return true;
-        }
-      }
-      return false;
-    } catch (SpinnakerServerException e) {
-      log.warn("Could not get list of service accounts.", e);
-    }
-    return false;
   }
 
   private String verifyJWTAndGetEmail(SignedJWT jwt) throws Exception {
