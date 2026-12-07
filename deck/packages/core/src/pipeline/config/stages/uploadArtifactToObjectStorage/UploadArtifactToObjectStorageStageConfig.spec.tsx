@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 import { ApplicationModelBuilder } from '../../../../application';
@@ -90,28 +90,14 @@ describe('<UploadArtifactToObjectStorageStageConfig />', () => {
       objectKeyPrefix: 'releases/latest',
       expires: 'P1Y',
     });
-    const component = mount(<UploadArtifactToObjectStorageStageConfig {...props} />);
+    const { container } = render(<UploadArtifactToObjectStorageStageConfig {...props} />);
 
-    await new Promise((resolve) => setTimeout(resolve));
-    component.update();
+    expect(await screen.findByText('Expires')).toBeVisible();
+    const expiresInput = container.querySelector('input[name="expires"]');
+    expect(expiresInput).toHaveValue('P1Y');
 
-    const expiresField = component.find('StageConfigField').filterWhere((field) => field.prop('label') === 'Expires');
-    expect(expiresField.length).toBe(1);
-    expect(expiresField.find('TextInput').prop('value')).toBe('P1Y');
+    fireEvent.change(expiresInput, { target: { value: 'PT6H' } });
 
-    const expiresInput = expiresField.find('TextInput');
-    expiresInput.prop('onChange')({
-      target: { value: 'PT6H' },
-    } as React.ChangeEvent<HTMLInputElement>);
-
-    await new Promise((resolve) => setTimeout(resolve));
-    component.update();
-
-    expect(
-      component
-        .find('TextInput')
-        .filterWhere((input) => input.prop('name') === 'expires')
-        .prop('value'),
-    ).toBe('PT6H');
+    await waitFor(() => expect(container.querySelector('input[name="expires"]')).toHaveValue('PT6H'));
   });
 });
