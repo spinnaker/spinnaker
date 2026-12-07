@@ -28,7 +28,7 @@ import static org.mockito.Mockito.when;
 
 import com.netflix.spinnaker.gate.model.front50.ServiceAccountPojo;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
-import com.netflix.spinnaker.gate.services.PermissionService;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import com.netflix.spinnaker.gate.services.internal.Front50Service;
 import java.util.Collections;
 import java.util.List;
@@ -40,13 +40,13 @@ import org.springframework.security.web.authentication.preauth.PreAuthenticatedA
 
 class HeaderAuthenticationUserDetailsServiceTest {
 
-  private PermissionService permissionService = mock(PermissionService.class);
+  private AuthenticationService authenticationService = mock(AuthenticationService.class);
   private AllowedAccountsSupport allowedAccountsSupport = mock(AllowedAccountsSupport.class);
   private Front50Service front50Service = mock(Front50Service.class);
   private HeaderAuthProperties headerAuthProperties = new HeaderAuthProperties();
   private HeaderAuthenticationUserDetailsService userDetailsService =
       new HeaderAuthenticationUserDetailsService(
-          permissionService, allowedAccountsSupport, front50Service, headerAuthProperties);
+          authenticationService, allowedAccountsSupport, front50Service, headerAuthProperties);
 
   @BeforeEach
   void setUp() {
@@ -65,8 +65,8 @@ class HeaderAuthenticationUserDetailsServiceTest {
 
     userDetailsService.createUserDetails(token, Collections.emptyList());
 
-    // Verify permissionService.login() is NOT called for service accounts
-    verify(permissionService, never()).login(anyString());
+    // Verify authenticationService.login() is NOT called for service accounts
+    verify(authenticationService, never()).login(anyString(), anyString());
   }
 
   @Test
@@ -79,8 +79,8 @@ class HeaderAuthenticationUserDetailsServiceTest {
 
     userDetailsService.createUserDetails(token, Collections.emptyList());
 
-    // Verify permissionService.login() IS called for regular users
-    verify(permissionService).login(regularUserEmail);
+    // Verify authenticationService.login() IS called for regular users
+    verify(authenticationService).login("header", regularUserEmail);
   }
 
   @Test
@@ -217,7 +217,7 @@ class HeaderAuthenticationUserDetailsServiceTest {
     headerAuthProperties.setServiceAccountCacheTimeoutMinutes(0);
     HeaderAuthenticationUserDetailsService userDetailsServiceWithShortTimeout =
         new HeaderAuthenticationUserDetailsService(
-            permissionService, allowedAccountsSupport, front50Service, headerAuthProperties);
+            authenticationService, allowedAccountsSupport, front50Service, headerAuthProperties);
 
     when(front50Service.getServiceAccountsPojo()).thenReturn(List.of(serviceAccount));
 
