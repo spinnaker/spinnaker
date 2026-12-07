@@ -2,7 +2,9 @@
 
 **Status**: Proposed - for discussion. Nothing implemented. The new APIs are alpha, additive, and behind flags (off by default).
 
-This plan is the first step of a broader redo of the execution UI **and** of where execution data is stored. The target is four layers (section 1.1): a limited summary, a per-execution details page, a separate on-demand store for triggers/artifacts/large data, and a persisted per-execution/stage operation log for troubleshooting. Phases 0-6 deliver layers 1 and 2; phases 7 and 8 (layers 3 and 4) are designed in a separate plan, [execution-detail-and-operation-log.md](execution-detail-and-operation-log.md).
+**Scope of this plan: layers 1 and 2 (summary and execution details), phases 0-6.** Layers 3 (on-demand detail store) and 4 (operation log), phases 7 and 8, are designed in a separate draft plan, [execution-detail-and-operation-log.md](execution-detail-and-operation-log.md) (PR #8590), and are not part of this PR's delivery. They appear below only as context and as links, and nothing in phases 0-6 depends on them.
+
+This plan is the first step of a broader redo of the execution UI **and** of where execution data is stored. The target is four layers (section 1.1): a limited summary, a per-execution details page, on-demand detail for triggers/artifacts/large data, and a persisted per-execution/stage operation log for troubleshooting.
 
 | Phase | Layer | Description | Status |
 |---|---|---|---|
@@ -14,8 +16,8 @@ This plan is the first step of a broader redo of the execution UI **and** of whe
 | 4 | 1, 2 | Deck consumption behind flag (list + execution details page) | Not started |
 | 5 | 1-2 (3-4 later) | MCP tools | Not started |
 | 6 | 1, 2 | Pipelines UI redesign (long-term target: section 8 option E) | Open - see section 8 |
-| 7 | 3 | Detail store (separate plan, section 4.2) | Discussion |
-| 8 | 4 | Operation log (separate plan, section 3.8) | Design, not scheduled |
+| 7 | 3 | (Separate plan, PR #8590) Detail store | Discussion |
+| 8 | 4 | (Separate plan, PR #8590) Operation log | Design, not scheduled |
 
 Update the status table and the relevant phase section as each phase lands.
 
