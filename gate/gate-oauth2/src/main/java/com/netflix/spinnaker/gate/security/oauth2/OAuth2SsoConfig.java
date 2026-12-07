@@ -16,8 +16,9 @@
 
 package com.netflix.spinnaker.gate.security.oauth2;
 
-import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.config.BearerTokenSessions;
+import com.netflix.spinnaker.gate.security.LoginMechanism;
+import com.netflix.spinnaker.gate.security.LoginSecurityConfig;
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig;
 import com.netflix.spinnaker.gate.security.UserProfileMapping;
 import java.time.Duration;
@@ -35,7 +36,7 @@ import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.annotation.Order;
+import org.springframework.context.annotation.Import;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.ProviderManager;
@@ -57,7 +58,6 @@ import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
 import org.springframework.security.oauth2.server.resource.authentication.OpaqueTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
-import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
@@ -68,9 +68,9 @@ import org.springframework.web.client.RestTemplate;
 @SpinnakerAuthConfig
 @Conditional(OAuthConfigEnabled.class)
 @EnableConfigurationProperties(BearerTokenProperties.class)
+@Import(LoginSecurityConfig.class)
 public class OAuth2SsoConfig {
 
-  @Autowired private AuthConfig authConfig;
   @Autowired private SpinnakerOAuth2UserInfoService customOAuth2UserService;
   @Autowired private SpinnakerOIDCUserInfoService oidcUserInfoService;
   @Autowired private ClientRegistrationRepository clientRegistrationRepository;
@@ -93,10 +93,11 @@ public class OAuth2SsoConfig {
   }
 
   @Bean
-  // ManagedDeliverySchemaEndpointConfiguration#schemaSecurityFilterChain should go first
-  @Order(3)
-  SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception {
-    authConfig.configure(httpSecurity);
+  LoginMechanism oauth2LoginMechanism() {
+    return LoginMechanism.of("oauth2", this::configure);
+  }
+
+  private void configure(HttpSecurity httpSecurity) throws Exception {
     String registrationId = getFirstRegistrationId();
     HttpSessionRequestCache requestCache = new HttpSessionRequestCache();
     requestCache.setMatchingRequestParameterName(null);
@@ -141,8 +142,6 @@ public class OAuth2SsoConfig {
       httpSecurity.addFilterAfter(
           new AuthenticatedLoginRedirectFilter(), BearerTokenAuthenticationFilter.class);
     }
-
-    return httpSecurity.build();
   }
 
   /**

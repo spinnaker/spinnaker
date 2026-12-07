@@ -56,9 +56,9 @@ public class X509Config {
 
   @Bean
   // ManagedDeliverySchemaEndpointConfiguration#schemaSecurityFilterChain and
-  // SAMLConfiguration#securityFilterChain
-  // have more priority in case of they are enabled.
-  @Order(3)
+  // LoginSecurityConfig#loginSecurityFilterChain (@Order(3)) have more priority in case of they are
+  // enabled.
+  @Order(4)
   public SecurityFilterChain x509SecurityFilterChain(HttpSecurity http) throws Exception {
     authConfig.configure(http);
     return http.securityContext(

@@ -17,8 +17,9 @@
 
 package com.netflix.spinnaker.gate.security.saml;
 
-import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
+import com.netflix.spinnaker.gate.security.LoginMechanism;
+import com.netflix.spinnaker.gate.security.LoginSecurityConfig;
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig;
 import com.netflix.spinnaker.gate.services.AuthenticationService;
 import lombok.RequiredArgsConstructor;
@@ -28,13 +29,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.annotation.Order;
+import org.springframework.context.annotation.Import;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.saml2.provider.service.authentication.OpenSaml5AuthenticationProvider;
 import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrationRepository;
-import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.util.StringUtils;
 
@@ -54,12 +54,12 @@ import org.springframework.util.StringUtils;
 public class SAMLConfiguration {
 
   @EnableWebSecurity
+  @Import(LoginSecurityConfig.class)
   @SpinnakerAuthConfig
   @RequiredArgsConstructor
   @ConditionalOnProperty("saml.enabled")
   public static class WebSecurityConfig {
     private final SecuritySamlProperties properties;
-    private final AuthConfig authConfig;
     private final ObjectProvider<UserIdentifierExtractor> userIdentifierExtractorProvider;
     private final ObjectProvider<UserRolesExtractor> userRolesExtractorProvider;
     private final ObjectFactory<AuthenticationService> authenticationServiceFactory;
@@ -80,11 +80,12 @@ public class SAMLConfiguration {
     }
 
     @Bean
-    // ManagedDeliverySchemaEndpointConfiguration#schemaSecurityFilterChain should go first
-    @Order(3)
-    public SecurityFilterChain securityFilterChain(
-        HttpSecurity http, RelyingPartyRegistrationRepository registrations) throws Exception {
-      authConfig.configure(http);
+    LoginMechanism samlLoginMechanism(RelyingPartyRegistrationRepository registrations) {
+      return LoginMechanism.of("saml", http -> configure(http, registrations));
+    }
+
+    private void configure(HttpSecurity http, RelyingPartyRegistrationRepository registrations)
+        throws Exception {
       // Handles redirect in newer spring systems
       HttpSessionRequestCache requestCache = new HttpSessionRequestCache();
       requestCache.setMatchingRequestParameterName(null);
@@ -101,7 +102,6 @@ public class SAMLConfiguration {
               saml.loginProcessingUrl(properties.getLoginProcessingUrl());
             }
           });
-      return http.build();
     }
   }
 }

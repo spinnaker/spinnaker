@@ -16,8 +16,9 @@
 
 package com.netflix.spinnaker.gate.security.ldap
 
-import com.netflix.spinnaker.gate.config.AuthConfig
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport
+import com.netflix.spinnaker.gate.security.LoginMechanism
+import com.netflix.spinnaker.gate.security.LoginSecurityConfig
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig
 import com.netflix.spinnaker.gate.services.AuthenticationService
 import com.netflix.spinnaker.security.SpinnakerAuthorities
@@ -27,7 +28,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.core.annotation.Order
+import org.springframework.context.annotation.Import
 import org.springframework.ldap.core.DirContextAdapter
 import org.springframework.ldap.core.DirContextOperations
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder
@@ -38,7 +39,6 @@ import org.springframework.security.core.GrantedAuthority
 import org.springframework.security.core.userdetails.UserDetails
 import org.springframework.security.ldap.userdetails.InetOrgPerson
 import org.springframework.security.ldap.userdetails.UserDetailsContextMapper
-import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache
@@ -48,10 +48,8 @@ import org.springframework.stereotype.Component
 @Configuration
 @SpinnakerAuthConfig
 @EnableWebSecurity
+@Import(LoginSecurityConfig)
 class LdapSsoConfig {
-
-  @Autowired
-  AuthConfig authConfig
 
   @Autowired
   LdapConfigProps ldapConfigProps
@@ -87,9 +85,11 @@ class LdapSsoConfig {
   }
 
   @Bean
-  // ManagedDeliverySchemaEndpointConfiguration#schemaSecurityFilterChain should go first
-  @Order(3)
-  SecurityFilterChain securityFilterChain(HttpSecurity http, AuthenticationConfiguration authConfiguration) throws Exception {
+  LoginMechanism ldapLoginMechanism(AuthenticationConfiguration authConfiguration) {
+    LoginMechanism.of("ldap") { HttpSecurity http -> LdapSsoConfig.configureHttp(http, authConfiguration) }
+  }
+
+  private static void configureHttp(HttpSecurity http, AuthenticationConfiguration authConfiguration) throws Exception {
     def authenticationManager = authConfiguration.getAuthenticationManager()
     HttpSessionRequestCache requestCache = new HttpSessionRequestCache();
     requestCache.setMatchingRequestParameterName(null);
@@ -104,9 +104,7 @@ class LdapSsoConfig {
       .requestCache(cache -> cache
         .requestCache(requestCache)
       )
-    authConfig.configure(http)
     http.addFilterBefore(new BasicAuthenticationFilter(authenticationManager), UsernamePasswordAuthenticationFilter)
-    return http.build()
   }
 
   @Component
