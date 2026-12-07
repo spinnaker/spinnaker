@@ -165,8 +165,7 @@ public class OAuth2IntegrationWithWireMockTest {
   /**
    * Verifies that a Bearer token provided directly in the Authorization header (e.g. from spin-cli)
    * authenticates the user by calling the OAuth2 provider's user-info endpoint with the token. This
-   * is handled by {@link com.netflix.spinnaker.gate.security.oauth2.ExternalAuthTokenFilter
-   * ExternalAuthTokenFilter}.
+   * is handled by Spring Security's {@code BearerTokenAuthenticationFilter}.
    */
   @Test
   void bearerTokenAuthenticatesViaUserInfoEndpoint() {
@@ -206,7 +205,7 @@ public class OAuth2IntegrationWithWireMockTest {
 
   /**
    * Verifies that a Bearer token authentication survives the async dispatch of an asynchronously
-   * answered request (for example a streaming /mcp response). ExternalAuthTokenFilter only runs on
+   * answered request (for example a streaming /mcp response). The bearer token filter only runs on
    * the initial dispatch, while Spring Security authorizes the async dispatch again.
    */
   @Test
