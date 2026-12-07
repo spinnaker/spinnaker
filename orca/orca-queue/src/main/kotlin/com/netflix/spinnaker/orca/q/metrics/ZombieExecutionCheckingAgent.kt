@@ -75,7 +75,10 @@ class ZombieExecutionCheckingAgent(
     try {
       MDC.put(AGENT_MDC_KEY, this.javaClass.simpleName)
       val startedAt = clock.instant()
-      val zombies = zombieExecutionService.findAllZombies(Duration.ofMinutes(zombieCheckCutoffMinutes))
+      val zombies = zombieExecutionService.findAllZombies(
+        Duration.ofMinutes(zombieCheckCutoffMinutes),
+        skipUnreadableExecutions = true
+      )
       log.info("Completed zombie check in ${Duration.between(startedAt, clock.instant())}")
       zombies.forEach {
         log.error(
