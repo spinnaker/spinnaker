@@ -58,7 +58,7 @@ public class ResponseAuthenticationConverter
   public PreAuthenticatedAuthenticationToken convert(ResponseToken source) {
     UserIdentifierExtractor userIdentifierExtractor = userIdentifierExtractorFactory.getObject();
     UserRolesExtractor userRolesExtractor = userRolesExtractorFactory.getObject();
-    AuthenticationService loginService = authenticationServiceFactory.getObject();
+    AuthenticationService authenticationService = authenticationServiceFactory.getObject();
     AllowedAccountsSupport allowedAccountsSupport = allowedAccountsSupportFactory.getObject();
     log.debug("Decoding SAML response: {}", source.getToken());
 
@@ -85,7 +85,8 @@ public class ResponseAuthenticationConverter
     }
 
     Set<GrantedAuthority> authorities = new LinkedHashSet<>();
-    authorities.addAll(loginService.loginWithRoles(userid, roles));
+    authenticationService.loginWithRoles("saml", userid, roles);
+    authorities.addAll(authenticationService.resolveAuthorities(userid));
     authorities.addAll(
         SpinnakerAuthorities.forRolesAndAccounts(
             roles, allowedAccountsSupport.filterAllowedAccounts(userid, roles)));
