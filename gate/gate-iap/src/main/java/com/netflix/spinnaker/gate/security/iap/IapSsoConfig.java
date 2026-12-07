@@ -17,9 +17,8 @@
 package com.netflix.spinnaker.gate.security.iap;
 
 import com.google.common.base.Preconditions;
+import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.config.BearerTokenSessions;
-import com.netflix.spinnaker.gate.security.LoginMechanism;
-import com.netflix.spinnaker.gate.security.LoginSecurityConfig;
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig;
 import com.netflix.spinnaker.gate.security.iap.IapSsoConfig.IapSecurityConfigProperties;
 import com.netflix.spinnaker.gate.services.AuthenticationService;
@@ -31,9 +30,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Import;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.web.SecurityFilterChain;
 
 /**
  * This Web Security configuration supports the Google Cloud Identity-Aware Proxy authentication
@@ -45,8 +45,9 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 @EnableWebSecurity
 @ConditionalOnExpression("${google.iap.enabled:false}")
 @EnableConfigurationProperties(IapSecurityConfigProperties.class)
-@Import(LoginSecurityConfig.class)
 public class IapSsoConfig {
+
+  @Autowired AuthConfig authConfig;
 
   @Autowired AuthenticationService authenticationService;
 
@@ -65,11 +66,9 @@ public class IapSsoConfig {
   }
 
   @Bean
-  LoginMechanism iapLoginMechanism() {
-    return LoginMechanism.of("iap", this::configure);
-  }
-
-  private void configure(HttpSecurity http) throws Exception {
+  // ManagedDeliverySchemaEndpointConfiguration#schemaSecurityFilterChain should go first
+  @Order(3)
+  public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
     log.info("IAP JWT token verification is enabled.");
 
     Preconditions.checkNotNull(
@@ -85,6 +84,7 @@ public class IapSsoConfig {
         configProperties.getExpirationTimeAllowedSkew() >= 0,
         "IAP security expirationTimeAllowedSkew value must be >= 0.");
 
+    authConfig.configure(http);
     BearerTokenSessions.oauth2ResourceServer(
         http,
         resourceServer ->
@@ -96,5 +96,6 @@ public class IapSsoConfig {
                         jwt.decoder(IapJwtDecoderFactory.create(configProperties))
                             .jwtAuthenticationConverter(
                                 new IapJwtAuthenticationConverter(authenticationService))));
+    return http.build();
   }
 }

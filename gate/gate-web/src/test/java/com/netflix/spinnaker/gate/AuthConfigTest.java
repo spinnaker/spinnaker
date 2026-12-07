@@ -18,8 +18,8 @@ package com.netflix.spinnaker.gate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.health.DownstreamServicesHealthIndicator;
-import com.netflix.spinnaker.gate.security.LoginMechanism;
 import com.netflix.spinnaker.gate.security.basic.BasicAuthConfig;
 import com.netflix.spinnaker.gate.services.ApplicationService;
 import com.netflix.spinnaker.gate.services.DefaultProviderLookupService;
@@ -46,6 +46,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -174,21 +176,21 @@ class AuthConfigTest {
   }
 
   static class TestAuthConfig extends BasicAuthConfig {
-    public TestAuthConfig(SecurityProperties securityProperties) {
-      super(securityProperties);
+    public TestAuthConfig(AuthConfig authConfig, SecurityProperties securityProperties) {
+      super(authConfig, securityProperties);
     }
 
     @Override
     @Bean
-    public LoginMechanism basicLoginMechanism() {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
       // This is the same as BasicAuthConfig except for
       //
       // authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint("/login"));
       //
       // Leaving that out makes it easier to test some behavior of AuthConfig.
-      return LoginMechanism.of(
-          "basic",
-          http -> http.formLogin(Customizer.withDefaults()).httpBasic(Customizer.withDefaults()));
+      http.formLogin(Customizer.withDefaults()).httpBasic(Customizer.withDefaults());
+      authConfig.configure(http);
+      return http.build();
     }
   }
 
@@ -214,8 +216,8 @@ class AuthConfigTest {
 
     @Bean
     @Primary
-    BasicAuthConfig basicAuthConfig(SecurityProperties securityProperties) {
-      return new TestAuthConfig(securityProperties);
+    BasicAuthConfig basicAuthConfig(AuthConfig autoConfig, SecurityProperties securityProperties) {
+      return new TestAuthConfig(autoConfig, securityProperties);
     }
   }
 }

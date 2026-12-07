@@ -55,7 +55,7 @@ class SAMLAndX509ConfigurationIntegrationTest extends AbstractSAMLConfigurationI
 
     assertThat(securityFilterChains)
         .containsKeys(
-            "schemaSecurityFilterChain", "loginSecurityFilterChain", "x509SecurityFilterChain");
+            "schemaSecurityFilterChain", "securityFilterChain", "x509SecurityFilterChain");
 
     Map<SecurityFilterChain, String> beanNameByInstance = new IdentityHashMap<>();
     securityFilterChains.forEach((beanName, chain) -> beanNameByInstance.put(chain, beanName));
@@ -69,7 +69,7 @@ class SAMLAndX509ConfigurationIntegrationTest extends AbstractSAMLConfigurationI
 
     assertThat(orderedChainNames)
         .containsSubsequence(
-            "schemaSecurityFilterChain", "loginSecurityFilterChain", "x509SecurityFilterChain");
+            "schemaSecurityFilterChain", "securityFilterChain", "x509SecurityFilterChain");
   }
 
   @Test
