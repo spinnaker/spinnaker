@@ -74,6 +74,7 @@ public class ProviderHelpers {
         amazonClientProvider,
         amazonObjectMapper,
         registry,
+        eddaTimeoutConfig,
         regions,
         ProviderUtils.getScheduledAccounts(awsInfrastructureProvider));
   }
@@ -89,6 +90,7 @@ public class ProviderHelpers {
       AmazonClientProvider amazonClientProvider,
       ObjectMapper amazonObjectMapper,
       Registry registry,
+      EddaTimeoutConfig eddaTimeoutConfig,
       Set<String> regions,
       Set<String> scheduledAccounts) {
     List<Agent> newlyAddedAgents = new ArrayList<>();
@@ -145,10 +147,12 @@ public class ProviderHelpers {
         amazonClientProvider,
         objectMapper,
         registry,
+        eddaTimeoutConfig,
         amazonCachingAgentFilter,
         awsProvider,
         amazonCloudProvider,
         dynamicConfigService,
+        eddaApiFactory,
         reservationReportPool,
         agentProviders,
         ctx,
@@ -167,10 +171,12 @@ public class ProviderHelpers {
       AmazonClientProvider amazonClientProvider,
       ObjectMapper objectMapper,
       Registry registry,
+      EddaTimeoutConfig eddaTimeoutConfig,
       AmazonCachingAgentFilter amazonCachingAgentFilter,
       AwsProvider awsProvider,
       AmazonCloudProvider amazonCloudProvider,
       DynamicConfigService dynamicConfigService,
+      EddaApiFactory eddaApiFactory,
       Optional<ExecutorService> reservationReportPool,
       Optional<Collection<AgentProvider>> agentProviders,
       ApplicationContext ctx,

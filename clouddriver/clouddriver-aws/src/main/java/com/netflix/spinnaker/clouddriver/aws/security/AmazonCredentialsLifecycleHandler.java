@@ -180,10 +180,12 @@ public class AmazonCredentialsLifecycleHandler
             amazonClientProvider,
             objectMapper,
             registry,
+            eddaTimeoutConfig,
             amazonCachingAgentFilter,
             awsProvider,
             amazonCloudProvider,
             dynamicConfigService,
+            eddaApiFactory,
             reservationReportPool,
             agentProviders,
             ctx,
@@ -198,6 +200,7 @@ public class AmazonCredentialsLifecycleHandler
             amazonClientProvider,
             amazonObjectMapper,
             registry,
+            eddaTimeoutConfig,
             newInfraRegions,
             noScheduledAccounts);
     List<Agent> cleanupAgents =

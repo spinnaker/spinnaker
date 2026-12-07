@@ -18,6 +18,7 @@
 package com.netflix.spinnaker.clouddriver.security;
 
 import com.google.common.collect.ImmutableList;
+import com.netflix.spinnaker.cats.agent.AccountAware;
 import com.netflix.spinnaker.cats.agent.Agent;
 import com.netflix.spinnaker.cats.agent.AgentScheduler;
 import com.netflix.spinnaker.cats.agent.AgentSchedulerAware;
@@ -27,15 +28,21 @@ import com.netflix.spinnaker.cats.provider.Provider;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public abstract class BaseProvider extends AgentSchedulerAware implements Provider {
+  private static final Logger log = LoggerFactory.getLogger(BaseProvider.class);
+
   private final Collection<Agent> agents = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
-<<<<<<< HEAD
-=======
   // `agents`, `accountByAgent` and `agentCountByAccount` are only changed together while holding
   // this lock, so the account index always describes exactly the agents in `agents`. Readers that
   // need a consistent view (getAgents, getScheduledAccounts) take it too, so that they never
@@ -49,19 +56,12 @@ public abstract class BaseProvider extends AgentSchedulerAware implements Provid
 
   private final Map<String, Integer> agentCountByAccount = new ConcurrentHashMap<>();
 
->>>>>>> 8011b16 (fix(clouddriver): replace an account's agents atomically on credentials update (#8556))
   public final Collection<Agent> getAgents() {
     synchronized (agentsLock) {
       return ImmutableList.copyOf(agents);
     }
   }
 
-<<<<<<< HEAD
-  public final void addAgents(Collection<? extends Agent> agentsToSchedule) {
-    agents.addAll(agentsToSchedule);
-
-    AgentScheduler<?> agentScheduler = getAgentScheduler();
-=======
   /**
    * @return a snapshot of the names of the accounts that have at least one {@link AccountAware}
    *     agent in this provider
@@ -125,7 +125,7 @@ public abstract class BaseProvider extends AgentSchedulerAware implements Provid
 
     scheduleAgents(newAgents);
 
-    AgentScheduler scheduler = getAgentScheduler();
+    AgentScheduler<?> scheduler = getAgentScheduler();
     if (scheduler != null) {
       Set<String> replacedTypes =
           newAgents.stream().map(Agent::getAgentType).collect(Collectors.toSet());
@@ -136,8 +136,7 @@ public abstract class BaseProvider extends AgentSchedulerAware implements Provid
   }
 
   private void scheduleAgents(Collection<? extends Agent> agentsToSchedule) {
-    AgentScheduler agentScheduler = getAgentScheduler();
->>>>>>> 8011b16 (fix(clouddriver): replace an account's agents atomically on credentials update (#8556))
+    AgentScheduler<?> agentScheduler = getAgentScheduler();
     if (agentScheduler instanceof CatsModuleAware) {
       CatsModule catsModule = ((CatsModuleAware) agentScheduler).getCatsModule();
       agentsToSchedule.forEach(
@@ -178,7 +177,39 @@ public abstract class BaseProvider extends AgentSchedulerAware implements Provid
           if (scheduler != null) {
             agentsToDelete.forEach(scheduler::unschedule);
           }
-          agents.removeAll(agentsToDelete);
+          synchronized (agentsLock) {
+            agentsToDelete.forEach(
+                agent -> {
+                  if (agents.remove(agent)) {
+                    unindexAgent(agent);
+                  }
+                });
+          }
         });
+  }
+
+  private static String accountNameOf(Agent agent) {
+    if (!(agent instanceof AccountAware)) {
+      return null;
+    }
+    try {
+      return ((AccountAware) agent).getAccountName();
+    } catch (RuntimeException e) {
+      // A failing getAccountName must not stop the agent from being added and scheduled.
+      log.warn(
+          "Unable to read the account name of agent {}; it won't count as scheduled for any account",
+          agent.getAgentType(),
+          e);
+      return null;
+    }
+  }
+
+  private void unindexAgent(Agent agent) {
+    String accountName = accountByAgent.remove(agent);
+    if (accountName == null) {
+      return;
+    }
+    agentCountByAccount.computeIfPresent(
+        accountName, (name, count) -> count == 1 ? null : count - 1);
   }
 }
