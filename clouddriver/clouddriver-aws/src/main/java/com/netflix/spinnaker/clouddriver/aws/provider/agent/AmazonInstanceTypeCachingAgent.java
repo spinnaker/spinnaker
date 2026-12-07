@@ -48,13 +48,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.Getter;
 
 public class AmazonInstanceTypeCachingAgent implements CachingAgent, AccountAware {
 
   private static final TypeReference<Map<String, Object>> ATTRIBUTES =
       new TypeReference<Map<String, Object>>() {};
 
-  private final String region;
+  @Getter private final String region;
   private final AmazonClientProvider amazonClientProvider;
   private final NetflixAmazonCredentials account;
   private final ObjectMapper objectMapper;
