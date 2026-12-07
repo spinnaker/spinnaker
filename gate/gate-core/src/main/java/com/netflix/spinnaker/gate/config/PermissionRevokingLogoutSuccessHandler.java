@@ -16,7 +16,7 @@
 
 package com.netflix.spinnaker.gate.config;
 
-import com.netflix.spinnaker.gate.services.PermissionService;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -35,7 +35,7 @@ public class PermissionRevokingLogoutSuccessHandler
     implements LogoutSuccessHandler, InitializingBean {
   public static final String LOGGED_OUT_URL = "/auth/loggedOut";
 
-  private final PermissionService permissionService;
+  private final AuthenticationService authenticationService;
   private final SimpleUrlLogoutSuccessHandler delegate = new SimpleUrlLogoutSuccessHandler();
 
   @Override
@@ -51,7 +51,7 @@ public class PermissionRevokingLogoutSuccessHandler
       var principal = authentication.getPrincipal();
       if (principal instanceof UserDetails) {
         var username = ((UserDetails) principal).getUsername();
-        permissionService.logout(username);
+        authenticationService.logout(username);
       }
     }
     delegate.onLogoutSuccess(request, response, authentication);
