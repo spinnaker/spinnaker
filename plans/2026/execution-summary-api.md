@@ -2,7 +2,7 @@
 
 **Status**: Proposed - for discussion. Nothing implemented. The new APIs are alpha, additive, and behind flags (off by default).
 
-This plan is the first step of a broader redo of the execution UI **and** of where execution data is stored. The target is four layers (section 1.1): a limited summary, a per-execution details page, a separate on-demand store for triggers/artifacts/large data, and a persisted per-execution/stage operation log for troubleshooting. Phases 0-6 deliver layers 1 and 2; phases 7 and 8 are the design work for layers 3 and 4.
+This plan is the first step of a broader redo of the execution UI **and** of where execution data is stored. The target is four layers (section 1.1): a limited summary, a per-execution details page, a separate on-demand store for triggers/artifacts/large data, and a persisted per-execution/stage operation log for troubleshooting. Phases 0-6 deliver layers 1 and 2; phases 7 and 8 (layers 3 and 4) are designed in a separate plan, [execution-detail-and-operation-log.md](execution-detail-and-operation-log.md).
 
 | Phase | Layer | Description | Status |
 |---|---|---|---|
@@ -14,8 +14,8 @@ This plan is the first step of a broader redo of the execution UI **and** of whe
 | 4 | 1, 2 | Deck consumption behind flag (list + execution details page) | Not started |
 | 5 | 1-2 (3-4 later) | MCP tools | Not started |
 | 6 | 1, 2 | Pipelines UI redesign (long-term target: section 8 option E) | Open - see section 8 |
-| 7 | 3 | Detail store: metadata in the execution, detail on demand via handles (section 4.2) | Discussion |
-| 8 | 4 | Operation log: persisted troubleshooting log per execution/stage/operation (section 3.8) | Design, not scheduled |
+| 7 | 3 | Detail store (separate plan, section 4.2) | Discussion |
+| 8 | 4 | Operation log (separate plan, section 3.8) | Design, not scheduled |
 
 Update the status table and the relevant phase section as each phase lands.
 
@@ -244,45 +244,9 @@ Rules:
 - Because it reads the stage body only for the failed stages, the cost scales with failures, not stage count. With the entity store on, the contributor sees resolved values for the fields it extracts (it resolves references itself, bounded by the same budget), so a failure is not reduced to an opaque `ref://`.
 - Same Fiat application-read authorization as `GET /pipelines/{id}`.
 
-### 3.8 Operation log (layer 4, design - not yet scheduled)
+### 3.8 Operation log (layer 4) - separate plan
 
-A persisted, scoped log of what happened during each operation of each stage, written as the execution runs and read on demand. It holds the *troubleshooting* detail that today is either lost, squeezed into stage `context` (`kato.tasks[].history`), or only visible by opening Clouddriver: for a Kubernetes deploy, the apply result and resource events; for AWS, the response message or error code; for any stage, the decisions Spinnaker made (precondition and expression evaluations, retries, skips, why a branch ran). The goal is much more granular feedback for consumers of the UI, API and MCP that does not pollute the execution or an LLM's context.
-
-Entry model (alpha, to validate):
-
-```json
-{ "executionId": "01J...", "stageId": "s4", "operationId": "01K...", "seq": 118,
-  "ts": 1760000100000, "source": "clouddriver", "kind": "event",
-  "level": "WARN", "phase": "rollout",
-  "message": "Deployment/nginx: 1 of 3 replicas updated",
-  "data": { }, "dataRef": null }
-```
-
-- `kind`: `state` (task/operation status change), `decision` (Spinnaker chose X because Y), `request`/`response` (a cloud call, bounded), `event` (provider event, for example Kubernetes), `log` (free text). `data` is small and bounded; anything larger is stored in the layer 3 store and referenced by `dataRef`.
-- `seq` is per operation and monotonic, so readers page and tail by cursor and writers append idempotently.
-
-API (list first, then paged detail):
-- `GET /pipelines/{id}/stages/{stageId}/operations` -> `[{ "operationId", "source", "kind", "status", "startTime", "endTime", "entryCount", "failure?" }]`. Metadata only.
-- `GET /pipelines/{id}/stages/{stageId}/operations/{operationId}/log?cursor=&limit=&level=&kind=&phase=&order=asc|desc` -> a page of entries with `nextCursor`; `order=desc` or `sinceCursor` tails a running operation.
-- `GET /pipelines/{id}/log?level=WARN,ERROR&limit=` -> the same entries across the whole execution, for "what went wrong anywhere".
-- The failures endpoint (section 3.7) embeds the tail of the relevant operations' logs, so classification usually needs no second call.
-
-Write path:
-- Orca appends entries as tasks run. For Clouddriver operations, `MonitorKatoTask` already polls the task; it appends only the *new* history entries (by position) to the log rather than rewriting the whole history into the stage context on every poll. Provider-specific enrichment (Kubernetes events, cloud responses) is added by Clouddriver in the task history or pushed through the same append API; the choice is a Phase 8 design item.
-- Decisions are recorded by Orca itself (preconditions, conditional stages, retries), through a small `OperationLogger` available to tasks.
-- Entries are capped (per entry, per operation, per execution) with an explicit `truncated` marker; the cap is a safety limit, not a UX rule.
-
-Storage and lifecycle (to decide):
-- Candidate: an Orca-owned append-only table (in Orca's own database; no database shared across services) keyed `(execution_id, stage_id, operation_id, seq)` with `data` as a small JSON column and `dataRef` into the layer 3 store. Indexed for the two read patterns (per operation by `seq`, per execution by level). A Redis-only install needs an equivalent or a documented "not available".
-- Lifetime follows the execution: deleted when the execution is deleted or ages out, by the same cleanup job. A missing or expired log reads as "unavailable", never as an error.
-- **Secrets and PII**: operation output can contain credentials, tokens and personal data. Entries pass through a redaction step before persistence (reuse existing secret-masking where it exists), and `data`/`dataRef` honor the same authorization as the stage.
-- **Authorization**: each operation is checked against the stage's application, not only the caller's token.
-- **Cost**: write volume is one small insert per new entry (an append, not a rewrite), batched per poll. Reads never touch the stage body.
-
-Relationship to other work:
-- It **supersedes** the parked `kato.tasks[].history` offload (section 4.1): once history lives in the log, the stage keeps only status, the exception and the last status line, and the per-poll rewrite problem disappears because the log is append-only. During migration Orca can keep writing `history` to the stage behind a flag until Deck and plugins stop reading it.
-- It depends on Clouddriver's task retention and read path (see `plans/2026/clouddriver-task-repository.md`): a log persisted in Orca decouples execution troubleshooting from Clouddriver task cleanup; reading live from Clouddriver cannot serve old executions.
-- Other sources (Rosco bake logs, Igor/CI console output) are later providers of the same entry model, not a different mechanism.
+The persisted, scoped troubleshooting log per execution/stage/operation is designed in [execution-detail-and-operation-log.md](execution-detail-and-operation-log.md) (Phase 8, not scheduled). This plan depends on it only through the optional `log`/`entryCount`/`lastEntries` fields of the failures endpoint (section 3.7), which degrade to the `kato.tasks[].history` tail until it exists.
 
 ### 3.9 Execution graph (parent/child pipelines)
 
@@ -351,27 +315,9 @@ How this plan relates to it:
 - **Hint ordering.** The hints builder runs on the in-memory stage before the serializer hooks replace values with references. A hint that read manifest fields after offload would only see the reference's small `metadata` (kind, name, namespace). A contract test covers a stage with the entity store on and off producing the same hints.
 - **Verify before relying on it.** Confirm in `ArtifactDeserializer` and the Orca wiring that serving a stage does not re-expand references (the demo instance returns references from `GET /applications/{app}/pipelines?expand=true`, but that is one observation).
 
-### 4.2 On-demand detail (layer 3) - for discussion
+### 4.2 On-demand detail (layer 3) - separate plan
 
-**Principle: store metadata, not detail.** The execution and its API responses carry *metadata about* triggers, parameters, artifacts and manifests: name, type, kind, size, a short preview, and a handle. The detail is fetched on demand through the handle. The entity store's `ref://` references approximate this, but a reference alone has no size, type or preview, so the metadata has to be recorded next to it; section 3.6 (sizes, `preview`, `previewComplete`) depends on that.
-
-**Constraint: no new shared-storage coupling.** The entity store's backends both require every participating service to share one store: the S3 backend a bucket, the SQL backend one physical database (`SqlArtifactStoreConfiguration`: every participating service must point at the same one). Services sharing a database is an architectural pattern to reconsider long term, in favour of each service owning its data and exposing it through an API. This plan therefore does not require the entity store, and layers 3 and 4 are designed so they do not add a shared database or bucket.
-
-**Stance: service-owned data, reached by handle.**
-- Orca owns what Orca produced: trigger, parameters, expected-artifact definitions and evaluations, and the operation log (section 3.8). These can move out of the execution body into Orca-owned tables in Orca's own database, keyed by execution, with the metadata staying inline.
-- Clouddriver owns manifests and operation data it produced, Rosco its bake logs, Igor CI build info. Each exposes a read API; a handle names the owner (for example `ref://<owner>/<id>`) and Gate/Orca proxy the read, applying Fiat.
-- Shared blob storage (the S3 or SQL artifact store) stays an **optional** backend for operators who have and want it. It is not a requirement of any layer.
-
-| Option | Idea | For | Against |
-|---|---|---|---|
-| A. Extend the entity store | More fields offloaded to `ref://` | Exists; S3/SQL backends | Shared bucket or shared database across services; no metadata without a fetch |
-| B. Central detail service | One new service with metadata index and blobs | One place for authz, retention, metrics | A new service and write-path dependency; still centralizes data |
-| C. Service-owned, proxied handles | Handle points at the owner (Clouddriver, Rosco, Igor); Gate/Orca proxy | No copy, no shared storage | Retention and availability differ per owner; N backends to authorize and page |
-| D. Orca-owned detail tables | Orca keeps its own trigger/parameter/operation-log detail in its own database | No cross-service dependency; metadata is an in-database lookup | Larger Orca database; Redis-only installs need an equivalent |
-
-Leaning (a discussion position, not a decision): **D for what Orca produces, C for what other services produce, A as an optional backend.**
-
-Questions to settle: handle format and whether `ref://` is reused; retention of owner data relative to execution retention (an expired handle must read as "unavailable"); authorization for a handle that belongs to another application; whether a trigger is moved out of the execution body or only indexed; migration of existing executions (lazy, on read) and the flag/404 fallback; what a Redis-only install gets.
+Metadata-in-the-execution, detail-by-handle storage (principle, no new shared-storage coupling, service-owned data, options A-D) is designed in [execution-detail-and-operation-log.md](execution-detail-and-operation-log.md) (Phase 7, discussion). Nothing in phases 0-6 depends on it; section 3.6 only needs the parameter metadata (sizes, `preview`, `previewComplete`), which phase 1b/2 can compute without a new store.
 
 ## 5. Deck consumption
 
@@ -408,12 +354,11 @@ Behind `SETTINGS.feature.executionSummary`, falling back to the legacy path on 4
 - **1 Cheap wins:** Deck running poll -> `expand=false` with a non-clobbering merge; `expand=false` on `/executions`; remove the N+1; stop hydrating the full parent execution when loading a child for list reads (`ExecutionMapper.convertPipelineRefTrigger`); `expand` on `GET /pipelines/{id}`; verify compression Orca->Gate->client; MCP `expand` default false; Redis stage-field skipping; benchmark `optimizeExecutionRetrieval`.
 - **1b Prototype on the projection fallback (no storage changes):** build the new API surface and the Deck path before any persistence work, so the experience can be used and iterated on early. Orca implements the `ExecutionRepository` default methods (section 4: full load, then project) and computes summaries, hints, `failures`, trigger detail and the graph inline from the existing data; the graph parses the trigger instead of using the family columns. Gate and Deck use the same typed DTOs, flags and 404 fallback as the final design, with the Deck path disabled by default (`feature.executionSummary`). Because the response contract does not change, Phase 2 later swaps the fallback for the summary column and family columns without touching Gate or Deck.
   - **What it gives:** the new list, details page, failure panel and MCP tools usable on real installs; the response shapes, hint limits and failure budgets tuned from real data; a measured baseline for Phase 0 (fallback vs legacy).
-  - **What it does not give:** Orca still loads the full bodies from the database, so DB and CPU cost per request are no better than today (only wire bytes and Deck work improve), and `parentExecution` hydration stays until the cheap win in phase 1 lands. It must not be sold or flagged as a performance fix.
+  - **What it does not give:** Orca still loads the full bodies from the database and now also computes the projection, so Orca DB and CPU cost per request are no better than today and may be somewhat higher, and `parentExecution` hydration stays until the cheap win in phase 1 lands. The win is the user's: the payload the browser and agents receive, and the Deck work, shrink drastically. That is worth shipping on its own, as long as it is not described as an Orca performance fix and Orca's added cost is measured (Phase 0).
   - **Guardrails:** alpha endpoints, off by default, marked prototype in the response docs; cache nothing that outlives the request so there is nothing to migrate; add a request-level cap (page size and `maxBytes`) so a prototype call cannot load more than the legacy call would; the contract tests written here become the Phase 2 contract suite (summary == projection of full).
 - **Separate workstream (not a phase here): `kato.tasks[].history` offload** (section 4.1). Parked pending investigation; Phase 0 should record the `history` share of stage size on the large fixtures so the decision is based on numbers. If it proceeds it makes stage detail cheaper but nothing in phases 1-5 depends on it.
 - **2-5** (phase 2 Orca model, phase 3 API, phase 4 Deck, phase 5 MCP): Orca model + API (summary, stage detail incl. batch/`status=failed`, trigger detail incl. `parameters.names` and `ancestry`, `failures`, execution graph and the `parent_execution_id`/`root_execution_id` columns), **4** Deck, **5** MCP, as above. The failures endpoint and ancestry can ship before the summary list if the triage use case is the first consumer: they only need `retrieveStage` and the stage `summary` status, not the list query.
-- **7 On-demand detail (layer 3)**: discussion and design of section 4.2 (metadata inline, detail by handle, service-owned data, no shared database). Informed by Phase 0 numbers (entity store on vs off with the summary path in place).
-- **8 Operation log (layer 4)**: design of section 3.8 (entry model, write path from `MonitorKatoTask` and Orca decisions, storage, redaction, retention). Supersedes the parked `history` offload if built.
+- **7 On-demand detail (layer 3)** and **8 Operation log (layer 4)**: designed in [execution-detail-and-operation-log.md](execution-detail-and-operation-log.md); not part of this plan's delivery.
 - **Tests:** SQL (MySQL/Postgres testcontainers) + Redis contract suite (summary == projection of full, `since`, cursor stability, NULL-summary fallback, compressed tables, hint limits enforced centrally (first-line clamp, ellipsis, entry counts) with no hint exceeding its limit, hints identical with the entity store on and off, summary size independent of trigger parameter/artifact volume, trigger detail paging, preview/previewComplete behavior and on-demand value fetch; failure fixtures: a long `context.exception` (truncation flags set, full text via `failures`), failures only in `kato.tasks` and only in `preconditions`, a `FAILED_CONTINUE` stage, `failedStageIds` ordering, `failures` response never exceeding `maxBytes`; ancestry: nested parents across applications, a hop the caller cannot read, a cycle, depth cap; graph: a parent with fan-out hitting `maxNodes`, a deleted parent, `stage` versus `trigger` relation, `rootOnly` and `rootExecutionId` filters, a three-level family with a failure in the grandchild and `follow=children` returning it as `rootCause`, NULL family columns on old rows; `parameters.names` with missing names; entity store on/off equivalence for stage detail with `resolveReferences`); Gate authz (403, 304, headers); Deck merge/Profiler tests; payload-size regression tests with large fixtures; end-to-end flag on/off comparison against Phase 0.
 - **Risks:** plugin and unknown stage types have no hints (lazy hydration; the plugin SPI is deferred until needed); write amplification; online DDL on big stage tables; clock skew for `since` (DB-assigned time + overlap); authz regressions on new endpoints (ancestry crosses applications, so each hop is its own check); Deck/Gate/Orca version skew (flag + 404 fallback); failure contributors that drift from the real failure shapes of plugin stages (generic `exception` + `details` fallback); an expired entity-store reference or a cleaned-up Clouddriver task must read as "unavailable", not an error; offloading `history` while a task is still running would write a blob per poll (offload only terminal tasks).
 
@@ -529,8 +474,6 @@ Proposed next step: prototype A+B+C against the summary API with the flag on, co
 - Ancestry (section 3.6): is a depth of 5 enough, and should a parent in another application the caller cannot read stop the walk (proposed) or be skipped?
 - Entity store retention: what is the lifecycle of offloaded references relative to execution retention, and does anything delete a reference while its execution is still viewable?
 - `kato.tasks[].history` offload (section 4.1): does any plugin or Deck component other than the failure-message fallback read `history`? Offload only terminal operations (proposed) or also long-running ones?
-- Operation log (section 3.8): persist as an Orca-owned append-only table in Orca's own database (proposed), or elsewhere? What does a Redis-only install get? Which producers write first (Orca decisions and `MonitorKatoTask`, then Clouddriver events, then Rosco/Igor)? What redaction is required before persistence, and what are the per-entry/operation/execution caps?
-- On-demand detail (section 4.2): is the service-owned stance (Orca-owned tables for what Orca produces, owner-proxied handles for the rest, S3/SQL artifact store optional) acceptable, and what does a Redis-only install get? Is the trigger moved out of the execution body or only indexed? What is the long-term position on services sharing a database?
 - Execution graph (section 3.9): are `depth` 3 and `maxNodes` 100 right for real fan-out? Should `rootOnly` be the default in the redesigned list? How should a parent in an application the caller cannot read appear (proposed: `denied`, not traversed)? Is a backfill of `root_execution_id` worth it or is lazy fallback enough?
 - Prototype first (phase 1b)? Ship the new API and Deck path on the projection fallback before the summary column, accepting that Orca still loads full bodies, to get usable UX and tune shapes early. What is the exit criterion for replacing the fallback with Phase 2?
 - Delta polling in the first cut, or ETag only?
