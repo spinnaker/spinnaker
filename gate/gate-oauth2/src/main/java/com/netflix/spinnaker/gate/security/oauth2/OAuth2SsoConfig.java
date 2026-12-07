@@ -17,6 +17,7 @@
 package com.netflix.spinnaker.gate.security.oauth2;
 
 import com.netflix.spinnaker.gate.config.AuthConfig;
+import com.netflix.spinnaker.gate.config.BearerTokenSessions;
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig;
 import com.netflix.spinnaker.gate.security.UserProfileMapping;
 import java.time.Duration;
@@ -38,7 +39,6 @@ import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.ProviderManager;
-import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
@@ -58,10 +58,6 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.OpaqueTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.context.DelegatingSecurityContextRepository;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
-import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
@@ -105,18 +101,7 @@ public class OAuth2SsoConfig {
     HttpSessionRequestCache requestCache = new HttpSessionRequestCache();
     requestCache.setMatchingRequestParameterName(null);
 
-    // Keep the authentication of a bearer request for the rest of the request, including async and
-    // error dispatches, which Spring Security authorizes again (a streaming /mcp response is
-    // denied halfway through otherwise), and in the session so a client that sends the session
-    // cookie doesn't repeat the provider round-trip
-    // (https://github.com/spinnaker/spinnaker/issues/7994).
-    SecurityContextRepository securityContextRepository =
-        new DelegatingSecurityContextRepository(
-            new RequestAttributeSecurityContextRepository(),
-            new HttpSessionSecurityContextRepository());
-
     httpSecurity
-        .securityContext(context -> context.securityContextRepository(securityContextRepository))
         .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
         .requestCache(cache -> cache.requestCache(requestCache))
         .oauth2Login(
@@ -148,15 +133,13 @@ public class OAuth2SsoConfig {
           bearerTokenAuthenticationManager(
               ((InMemoryClientRegistrationRepository) clientRegistrationRepository)
                   .findByRegistrationId(registrationId));
-      httpSecurity
-          .oauth2ResourceServer(
-              resourceServer ->
-                  resourceServer
-                      .authenticationManagerResolver(request -> bearerTokenAuthenticationManager)
-                      // The configurer doesn't take the repository of the securityContext() above
-                      .withObjectPostProcessor(saveContextWith(securityContextRepository)))
-          .addFilterAfter(
-              new AuthenticatedLoginRedirectFilter(), BearerTokenAuthenticationFilter.class);
+      BearerTokenSessions.oauth2ResourceServer(
+          httpSecurity,
+          resourceServer ->
+              resourceServer.authenticationManagerResolver(
+                  request -> bearerTokenAuthenticationManager));
+      httpSecurity.addFilterAfter(
+          new AuthenticatedLoginRedirectFilter(), BearerTokenAuthenticationFilter.class);
     }
 
     return httpSecurity.build();
@@ -208,17 +191,6 @@ public class OAuth2SsoConfig {
         return decoder.decode(token);
       } catch (JwtDecoderInitializationException e) {
         throw new JwtException("The JWT decoder could not be initialized: " + e.getMessage(), e);
-      }
-    };
-  }
-
-  private static ObjectPostProcessor<BearerTokenAuthenticationFilter> saveContextWith(
-      SecurityContextRepository securityContextRepository) {
-    return new ObjectPostProcessor<BearerTokenAuthenticationFilter>() {
-      @Override
-      public <O extends BearerTokenAuthenticationFilter> O postProcess(O filter) {
-        filter.setSecurityContextRepository(securityContextRepository);
-        return filter;
       }
     };
   }

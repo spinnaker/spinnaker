@@ -4,7 +4,6 @@ dependencies {
   implementation platform("org.springframework.ai:spring-ai-bom:1.1.8")
   implementation "org.springframework.ai:spring-ai-starter-mcp-server-webmvc"
 
-  implementation "org.springframework.boot:spring-boot-starter-oauth2-resource-server"
   implementation "io.spinnaker.kork:kork-web"
   implementation "io.spinnaker.kork:kork-retrofit"
   implementation "io.spinnaker.kork:kork-retrofit2"
