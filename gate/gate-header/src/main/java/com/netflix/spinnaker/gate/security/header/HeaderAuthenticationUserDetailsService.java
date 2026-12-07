@@ -20,13 +20,11 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.netflix.spinnaker.gate.model.front50.ServiceAccountPojo;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
-import com.netflix.spinnaker.gate.services.PermissionService;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import com.netflix.spinnaker.gate.services.internal.Front50Service;
 import com.netflix.spinnaker.kork.annotations.VisibleForTesting;
-import com.netflix.spinnaker.kork.core.RetrySupport;
 import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerServerException;
 import com.netflix.spinnaker.security.SpinnakerAuthorities;
-import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -51,7 +49,7 @@ public class HeaderAuthenticationUserDetailsService
       LoggerFactory.getLogger(HeaderAuthenticationUserDetailsService.class);
   private static final String SERVICE_ACCOUNTS_CACHE_KEY = "serviceAccounts";
 
-  private final PermissionService permissionService;
+  private final AuthenticationService authenticationService;
 
   private final AllowedAccountsSupport allowedAccountsSupport;
 
@@ -59,15 +57,13 @@ public class HeaderAuthenticationUserDetailsService
 
   private final Cache<String, List<ServiceAccountPojo>> serviceAccountCache;
 
-  private final RetrySupport retrySupport = new RetrySupport();
-
   public HeaderAuthenticationUserDetailsService(
-      PermissionService permissionService,
+      AuthenticationService authenticationService,
       AllowedAccountsSupport allowedAccountsSupport,
       Front50Service front50Service,
       HeaderAuthProperties headerAuthProperties) {
     super();
-    this.permissionService = permissionService;
+    this.authenticationService = authenticationService;
     this.allowedAccountsSupport = allowedAccountsSupport;
     this.front50Service = front50Service;
     this.serviceAccountCache =
@@ -96,7 +92,7 @@ public class HeaderAuthenticationUserDetailsService
 
     String email = token.getName();
 
-    // Service accounts are already logged in, skip permissionService.login()
+    // Service accounts are already logged in, skip authenticationService.login()
     if (!isServiceAccount(email)) {
       // Log the user in.  This invalidates the cache in gate, and logs the user
       // in to fiat.  What this actually means is:
@@ -105,15 +101,8 @@ public class HeaderAuthenticationUserDetailsService
       //
       // This way, subsequent calls to fiat to retrieve permissions for the user
       // are guaranteed to get them.  Without this, there are potentially races
-      // with role syncing in fiat.
-      retrySupport.retry(
-          () -> {
-            permissionService.login(email);
-            return null;
-          },
-          5,
-          Duration.ofMillis(2000),
-          false);
+      // with role syncing in fiat. AuthenticationService retries the login.
+      authenticationService.login("header", email);
     }
 
     // Neither firstName, lastName nor roles are available in header auth (i.e. via

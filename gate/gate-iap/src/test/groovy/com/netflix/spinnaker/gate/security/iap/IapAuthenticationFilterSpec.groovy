@@ -17,8 +17,7 @@
 package com.netflix.spinnaker.gate.security.iap
 
 import com.google.common.io.BaseEncoding
-import com.netflix.spinnaker.gate.services.PermissionService
-import com.netflix.spinnaker.gate.services.internal.Front50Service
+import com.netflix.spinnaker.gate.services.AuthenticationService
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.crypto.ECDSASigner
@@ -55,8 +54,7 @@ class IapAuthenticationFilterSpec extends Specification {
     def request = new MockHttpServletRequest()
     def response = new MockHttpServletResponse()
     def chain = Mock(FilterChain)
-    def permissionService = Mock(PermissionService)
-    def front50Service = Mock(Front50Service)
+    def authenticationService = Mock(AuthenticationService)
     def config = new IapSsoConfig.IapSecurityConfigProperties()
     config.audience = "test_audience"
 
@@ -76,7 +74,7 @@ class IapAuthenticationFilterSpec extends Specification {
     request.addHeader(config.jwtHeader, jwt.serialize())
 
     @Subject IapAuthenticationFilter filter = new IapAuthenticationFilter(
-      config, permissionService, front50Service)
+      config, authenticationService)
 
     // Add public key to key cache
     ECKey key = new ECKey.Builder(Curve.P_256, (ECPublicKey) keyPair.public)
@@ -89,7 +87,7 @@ class IapAuthenticationFilterSpec extends Specification {
 
     then:
     1 * chain.doFilter(request, response)
-    1 * permissionService.login("test-email")
+    1 * authenticationService.login("iap", "test-email")
   }
 
   def "subsequent requests in same session with same valid signature should skip validation"() {
@@ -97,8 +95,7 @@ class IapAuthenticationFilterSpec extends Specification {
     def request = new MockHttpServletRequest()
     def response = new MockHttpServletResponse()
     def chain = Mock(FilterChain)
-    def permissionService = Mock(PermissionService)
-    def front50Service = Mock(Front50Service)
+    def authenticationService = Mock(AuthenticationService)
     def config = new IapSsoConfig.IapSecurityConfigProperties()
     config.audience = "test_audience"
 
@@ -118,7 +115,7 @@ class IapAuthenticationFilterSpec extends Specification {
     request.addHeader(config.jwtHeader, jwt.serialize())
 
     @Subject IapAuthenticationFilter filter = new IapAuthenticationFilter(
-      config, permissionService, front50Service)
+      config, authenticationService)
 
     // Add public key to key cache
     ECKey key = new ECKey.Builder(Curve.P_256, (ECPublicKey) keyPair.public)
@@ -131,8 +128,8 @@ class IapAuthenticationFilterSpec extends Specification {
 
     then:
     1 * chain.doFilter(request, response)
-    1 * permissionService.isEnabled()
-    1 * permissionService.login("test-email")
+    1 * authenticationService.isServiceAccount("test-email")
+    1 * authenticationService.login("iap", "test-email")
     request.getSession(false)
       .getAttribute(IapAuthenticationFilter.SIGNATURE_ATTRIBUTE) == jwt.signature
 
@@ -141,8 +138,8 @@ class IapAuthenticationFilterSpec extends Specification {
 
     then:
     1 * chain.doFilter(request, response)
-    0 * permissionService.isEnabled()
-    0 * permissionService.login("test-email")
+    0 * authenticationService.isServiceAccount("test-email")
+    0 * authenticationService.login("iap", "test-email")
   }
 
   @Unroll
@@ -151,8 +148,7 @@ class IapAuthenticationFilterSpec extends Specification {
     def request = new MockHttpServletRequest()
     def response = new MockHttpServletResponse()
     def chain = Mock(FilterChain)
-    def permissionService = Mock(PermissionService)
-    def front50Service = Mock(Front50Service)
+    def authenticationService = Mock(AuthenticationService)
     def config = new IapSsoConfig.IapSecurityConfigProperties()
     config.audience = "test_audience"
 
@@ -164,7 +160,7 @@ class IapAuthenticationFilterSpec extends Specification {
     def header = new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(publicKey).build()
 
     @Subject IapAuthenticationFilter filter = new IapAuthenticationFilter(
-      config, permissionService, front50Service)
+      config, authenticationService)
 
     // Add public key to key cache
     ECKey key = new ECKey.Builder(Curve.P_256, (ECPublicKey) keyPair.public)
@@ -184,7 +180,7 @@ class IapAuthenticationFilterSpec extends Specification {
 
     then:
     1 * chain.doFilter(request, response)
-    1 * permissionService.login("test-email")
+    1 * authenticationService.login("iap", "test-email")
 
     when:
     def invalidJwt = new SignedJWT(header, invalidClaims)
@@ -195,7 +191,7 @@ class IapAuthenticationFilterSpec extends Specification {
 
     then:
     1 * chain.doFilter(request, response)
-    0 * permissionService.login("test-email")
+    0 * authenticationService.login("iap", "test-email")
 
     where:
     invalidClaims                                                                                 | _
@@ -212,8 +208,7 @@ class IapAuthenticationFilterSpec extends Specification {
     def request = new MockHttpServletRequest()
     def response = new MockHttpServletResponse()
     def chain = Mock(FilterChain)
-    def permissionService = Mock(PermissionService)
-    def front50Service = Mock(Front50Service)
+    def authenticationService = Mock(AuthenticationService)
     def config = new IapSsoConfig.IapSecurityConfigProperties()
     config.audience = "test_audience"
     config.issuedAtTimeAllowedSkew = 30000L
@@ -238,7 +233,7 @@ class IapAuthenticationFilterSpec extends Specification {
     request.addHeader(config.jwtHeader, jwt.serialize())
 
     @Subject IapAuthenticationFilter filter = new IapAuthenticationFilter(
-      config, permissionService, front50Service)
+      config, authenticationService)
 
     // Add public key to key cache
     ECKey key = new ECKey.Builder(Curve.P_256, (ECPublicKey) keyPair.public)
