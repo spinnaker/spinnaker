@@ -74,9 +74,9 @@ describe('<UploadArtifactToObjectStorageStageConfig />', () => {
       bucket: 'my-bucket',
       objectKeyPrefix: 'releases/latest',
     });
-    const { container } = render(<UploadArtifactToObjectStorageStageConfig {...props} />);
-    expect(container.querySelector('input[name="bucket"]')).toHaveValue('my-bucket');
-    expect(container.querySelector('input[name="objectKeyPrefix"]')).toHaveValue('releases/latest');
+    render(<UploadArtifactToObjectStorageStageConfig {...props} />);
+    expect(screen.getByDisplayValue('my-bucket')).toBeVisible();
+    expect(screen.getByDisplayValue('releases/latest')).toBeVisible();
     expect(await screen.findByText('my-aws-account')).toBeVisible();
     expect(await screen.findByText('us-east-1')).toBeVisible();
   });
