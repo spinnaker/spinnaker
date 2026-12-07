@@ -19,7 +19,7 @@ package com.netflix.spinnaker.gate.security.ldap
 import com.netflix.spinnaker.gate.config.AuthConfig
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig
-import com.netflix.spinnaker.gate.services.PermissionService
+import com.netflix.spinnaker.gate.services.AuthenticationService
 import com.netflix.spinnaker.security.SpinnakerAuthorities
 import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
@@ -113,7 +113,7 @@ class LdapSsoConfig {
   static class LdapUserContextMapper implements UserDetailsContextMapper {
 
     @Autowired
-    PermissionService permissionService
+    AuthenticationService authenticationService
 
     @Autowired
     AllowedAccountsSupport allowedAccountsSupport
@@ -121,7 +121,7 @@ class LdapSsoConfig {
     @Override
     UserDetails mapUserFromContext(DirContextOperations ctx, String username, Collection<? extends GrantedAuthority> authorities) {
       def roles = sanitizeRoles(authorities)
-      permissionService.loginWithRoles(username, roles)
+      authenticationService.loginWithRoles("ldap", username, roles)
 
       // InetOrgPerson carries the profile attributes. Its context constructor requires a uid
       // attribute, which not every directory has (e.g. Active Directory), so set the fields here.

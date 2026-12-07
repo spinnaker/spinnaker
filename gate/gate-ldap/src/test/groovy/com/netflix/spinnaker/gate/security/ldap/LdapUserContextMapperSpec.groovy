@@ -1,7 +1,7 @@
 package com.netflix.spinnaker.gate.security.ldap
 
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport
-import com.netflix.spinnaker.gate.services.PermissionService
+import com.netflix.spinnaker.gate.services.AuthenticationService
 import com.netflix.spinnaker.security.AllowedAccountsAuthorities
 import com.netflix.spinnaker.security.SpinnakerAuthorities
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
@@ -15,15 +15,15 @@ import spock.lang.Specification
 
 class LdapUserContextMapperSpec extends Specification {
 
-  def permissionService = Mock(PermissionService)
+  def authenticationService = Mock(AuthenticationService)
   def allowedAccountsSupport = Mock(AllowedAccountsSupport)
 
   def subject = new LdapSsoConfig.LdapUserContextMapper(
-    permissionService: permissionService,
+    authenticationService: authenticationService,
     allowedAccountsSupport: allowedAccountsSupport
   )
 
-  def "mapUserFromContext should map user details, sanitize roles, and call PermissionService and AllowedAccountsSupport"() {
+  def "mapUserFromContext should map user details, sanitize roles, and call AuthenticationService and AllowedAccountsSupport"() {
     given:
     DirContextOperations ctx = new DirContextAdapter()
     ctx.setAttributeValue("mail", "joe.dohn@test.com")
@@ -40,7 +40,7 @@ class LdapUserContextMapperSpec extends Specification {
     def details = subject.mapUserFromContext(ctx, "joe", authorities)
 
     then:
-    1 * permissionService.loginWithRoles("joe", ["admin", "dev", "viewer"] as Set)
+    1 * authenticationService.loginWithRoles("ldap", "joe", ["admin", "dev", "viewer"] as Set)
     1 * allowedAccountsSupport.filterAllowedAccounts("joe", ["admin", "dev", "viewer"] as Set) >> (["acc1", "acc2"] as Set)
 
     and:
@@ -85,7 +85,7 @@ class LdapUserContextMapperSpec extends Specification {
     def details = subject.mapUserFromContext(ctx, "joe", authorities)
 
     then:
-    1 * permissionService.loginWithRoles("joe", ["", "admin"] as Set)
+    1 * authenticationService.loginWithRoles("ldap", "joe", ["", "admin"] as Set)
     (details.authorities*.authority as Set) == (["admin"] as Set)
   }
 
