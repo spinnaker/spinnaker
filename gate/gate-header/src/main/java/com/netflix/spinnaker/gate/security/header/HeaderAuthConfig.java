@@ -17,7 +17,7 @@
 package com.netflix.spinnaker.gate.security.header;
 
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
-import com.netflix.spinnaker.gate.services.PermissionService;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import com.netflix.spinnaker.gate.services.internal.Front50Service;
 import com.netflix.spinnaker.kork.common.Header;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -102,7 +102,7 @@ public class HeaderAuthConfig {
 
   @Bean
   public AuthenticationProvider authenticationProvider(
-      PermissionService permissionService,
+      AuthenticationService authenticationService,
       AllowedAccountsSupport allowedAccountsSupport,
       Front50Service front50Service,
       HeaderAuthProperties headerAuthProperties) {
@@ -126,7 +126,7 @@ public class HeaderAuthConfig {
     // service.
     provider.setPreAuthenticatedUserDetailsService(
         new HeaderAuthenticationUserDetailsService(
-            permissionService, allowedAccountsSupport, front50Service, headerAuthProperties));
+            authenticationService, allowedAccountsSupport, front50Service, headerAuthProperties));
     return provider;
   }
 

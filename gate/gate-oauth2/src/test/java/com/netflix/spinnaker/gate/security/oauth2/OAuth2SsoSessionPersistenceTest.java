@@ -27,7 +27,7 @@ import com.netflix.spinnaker.fiat.shared.FiatStatus;
 import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.config.PermissionRevokingLogoutSuccessHandler;
 import com.netflix.spinnaker.gate.config.RequestMatcherProvider;
-import com.netflix.spinnaker.gate.services.PermissionService;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import com.netflix.spinnaker.kork.dynamicconfig.DynamicConfigService;
 import com.sun.net.httpserver.HttpServer;
 import jakarta.servlet.http.HttpServletResponse;
@@ -217,8 +217,8 @@ class OAuth2SsoSessionPersistenceTest {
   static class SessionPersistenceTestConfiguration {
 
     @Bean
-    PermissionService permissionService() {
-      return mock(PermissionService.class);
+    AuthenticationService authenticationService() {
+      return mock(AuthenticationService.class);
     }
 
     @Bean
