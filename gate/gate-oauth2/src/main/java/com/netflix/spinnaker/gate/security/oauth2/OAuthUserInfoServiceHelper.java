@@ -20,17 +20,11 @@ import static net.logstash.logback.argument.StructuredArguments.entries;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.netflix.spectator.api.Registry;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
 import com.netflix.spinnaker.gate.security.oauth2.provider.SpinnakerProviderTokenServices;
-import com.netflix.spinnaker.gate.services.PermissionService;
-import com.netflix.spinnaker.gate.services.internal.Front50Service;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import com.netflix.spinnaker.kork.annotations.VisibleForTesting;
-import com.netflix.spinnaker.kork.core.RetrySupport;
-import com.netflix.spinnaker.kork.retrofit.Retrofit2SyncCall;
-import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerServerException;
 import com.netflix.spinnaker.security.SpinnakerAuthorities;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -69,33 +63,23 @@ public class OAuthUserInfoServiceHelper {
 
   private final OAuth2SsoConfig.UserInfoRequirements userInfoRequirements;
 
-  private final PermissionService permissionService;
-
-  private final Front50Service front50Service;
+  private final AuthenticationService authenticationService;
 
   private final AllowedAccountsSupport allowedAccountsSupport;
 
-  private final Registry registry;
-
   private SpinnakerProviderTokenServices providerTokenServices;
-
-  private final RetrySupport retrySupport = new RetrySupport();
 
   @Autowired
   public OAuthUserInfoServiceHelper(
       OAuth2SsoConfig.UserInfoMapping userInfoMapping,
       OAuth2SsoConfig.UserInfoRequirements userInfoRequirements,
-      PermissionService permissionService,
-      Front50Service front50Service,
+      AuthenticationService authenticationService,
       AllowedAccountsSupport allowedAccountsSupport,
-      Registry registry,
       Optional<SpinnakerProviderTokenServices> providerTokenServices) {
     this.userInfoMapping = userInfoMapping;
     this.userInfoRequirements = userInfoRequirements;
-    this.permissionService = permissionService;
-    this.front50Service = front50Service;
+    this.authenticationService = authenticationService;
     this.allowedAccountsSupport = allowedAccountsSupport;
-    this.registry = registry;
     this.providerTokenServices = providerTokenServices.orElse(null);
   }
 
@@ -205,40 +189,7 @@ public class OAuthUserInfoServiceHelper {
     List<String> roles = Optional.ofNullable(getRoles(details)).orElse(Collections.emptyList());
     // Service accounts are already logged in.
     if (!isServiceAccount) {
-      var id = registry.createId("fiat.login").withTag("type", "oauth2");
-
-      try {
-        retrySupport.retry(
-            () -> {
-              if (roles.isEmpty()) {
-                permissionService.login(username);
-              } else {
-                permissionService.loginWithRoles(username, roles);
-              }
-              return "Successfully Logged in " + username;
-            },
-            5,
-            Duration.ofSeconds(2),
-            false);
-        log.debug(
-            "Successful oauth2 authentication (user: {}, roleCount: {}, roles: {})",
-            username,
-            roles.size(),
-            roles);
-        id = id.withTag("success", true).withTag("fallback", "none");
-      } catch (Exception e) {
-        log.debug(
-            "Unsuccessful oauth2 authentication (user: {}, roleCount: {}, roles: {})",
-            username,
-            roles.size(),
-            roles,
-            e);
-        id = id.withTag("success", false).withTag("fallback", "none");
-
-        throw e;
-      } finally {
-        registry.counter(id).increment();
-      }
+      authenticationService.loginWithRolesIfPresent("oauth2", username, roles);
     }
 
     return new ResolvedUserInfo(username, roles);
@@ -249,19 +200,8 @@ public class OAuthUserInfoServiceHelper {
   record ResolvedUserInfo(String username, List<String> roles) {}
 
   boolean isServiceAccount(Map<String, Object> details) {
-    String email = (String) details.get(userInfoMapping.getServiceAccountEmail());
-    if (email == null || !permissionService.isEnabled()) {
-      return false;
-    }
-    try {
-      return Optional.ofNullable(Retrofit2SyncCall.execute(front50Service.getServiceAccounts()))
-          .orElse(new ArrayList<>())
-          .stream()
-          .anyMatch(sa -> email.equalsIgnoreCase(sa.getName()));
-    } catch (SpinnakerServerException e) {
-      log.warn("Could not get list of service accounts.", e);
-    }
-    return false;
+    return authenticationService.isServiceAccount(
+        (String) details.get(userInfoMapping.getServiceAccountEmail()));
   }
 
   private static boolean valueMatchesConstraint(Object value, String requiredVal) {
