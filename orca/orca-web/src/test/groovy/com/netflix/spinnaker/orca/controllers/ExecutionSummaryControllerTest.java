@@ -17,6 +17,7 @@
 package com.netflix.spinnaker.orca.controllers;
 
 import static com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType.PIPELINE;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -37,7 +38,9 @@ import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl;
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionNotFoundException;
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository;
 import java.io.Serializable;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -50,12 +53,14 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.access.PermissionEvaluator;
 import org.springframework.security.access.expression.method.DefaultMethodSecurityExpressionHandler;
 import org.springframework.security.access.expression.method.MethodSecurityExpressionHandler;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 @SpringBootTest(
@@ -63,7 +68,7 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
       ExecutionSummaryController.class,
       ExecutionSummaryControllerTest.SecurityConfig.class
     },
-    properties = "orca.execution-summary.enabled=true",
+    properties = "pipelines.execution-summary.enabled=true",
     webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureMockMvc
 @EnableWebMvc
@@ -102,6 +107,21 @@ class ExecutionSummaryControllerTest {
     PipelineExecution execution = new PipelineExecutionImpl(PIPELINE, application);
     execution.setStatus(status);
     return execution;
+  }
+
+  @Test
+  void everyEndpointRequiresApplicationRead() {
+    List<Method> endpoints =
+        Arrays.stream(ExecutionSummaryController.class.getDeclaredMethods())
+            .filter(m -> m.isAnnotationPresent(GetMapping.class))
+            .toList();
+
+    assertThat(endpoints).isNotEmpty();
+    assertThat(endpoints)
+        .allSatisfy(
+            m ->
+                assertThat(m.getAnnotation(PreAuthorize.class).value())
+                    .isEqualTo("hasPermission(#application, 'APPLICATION', 'READ')"));
   }
 
   @Test

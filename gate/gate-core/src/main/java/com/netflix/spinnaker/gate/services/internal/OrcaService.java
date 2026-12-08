@@ -39,6 +39,19 @@ public interface OrcaService {
       @Query("pipelineLimit") Integer pipelineLimit,
       @Query("includeDeletedPipelines") boolean includeDeletedPipelines);
 
+  /** Bounded execution summaries; 404 unless Orca has pipelines.execution-summary.enabled. */
+  @Headers("Accept: application/json")
+  @GET("v2/applications/{application}/pipelines/summary")
+  Call<Map<String, Object>> getExecutionSummaries(
+      @Path("application") String app,
+      @Query("limit") Integer limit,
+      @Query("statuses") String statuses,
+      @Query("pipelineConfigIds") String pipelineConfigIds,
+      @Query("ids") String ids,
+      @Query("since") Long since,
+      @Query("pageSize") Integer pageSize,
+      @Query("cursor") String cursor);
+
   /** Retrieve pipeline executions for a project. Orca returns a list of PipelineExecution. */
   @Headers("Accept: application/json")
   @GET("projects/{projectId}/pipelines")

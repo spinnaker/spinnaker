@@ -51,12 +51,12 @@ import org.springframework.web.server.ResponseStatusException;
  *
  * <p>The summaries are computed on the fly from fully loaded executions, so Orca does not read less
  * than it does for {@code /applications/{application}/pipelines}; what leaves Orca is small and
- * independent of what the pipelines carry. Off unless {@code orca.execution-summary.enabled} is
- * true, in which case the endpoint does not exist (404).
+ * independent of what the pipelines carry. Off unless {@code pipelines.execution-summary.enabled}
+ * is true, in which case the endpoint does not exist (404).
  */
 @Slf4j
 @RestController
-@ConditionalOnProperty(value = "orca.execution-summary.enabled", matchIfMissing = false)
+@ConditionalOnProperty(value = "pipelines.execution-summary.enabled", matchIfMissing = false)
 public class ExecutionSummaryController {
   static final int MAX_IDS = 100;
   static final int MAX_LIMIT = 100;
