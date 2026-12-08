@@ -53,7 +53,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.security.access.PermissionEvaluator;
 import org.springframework.security.access.expression.method.DefaultMethodSecurityExpressionHandler;
 import org.springframework.security.access.expression.method.MethodSecurityExpressionHandler;
@@ -79,8 +78,11 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 @WithMockUser("jane")
 class ExecutionSummaryControllerTest {
 
-  /** Grants READ on "myapp" only, through the same expression the controller uses. */
-  @Configuration
+  /**
+   * Grants READ on "myapp" only, through the same expression the controller uses. Deliberately not
+   * annotated as a configuration: WebConfiguration scans this package without the test type filter,
+   * so a configuration here would leak into every other test's application context.
+   */
   @EnableMethodSecurity
   static class SecurityConfig {
     @Bean
