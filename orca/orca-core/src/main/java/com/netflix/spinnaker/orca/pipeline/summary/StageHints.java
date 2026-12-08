@@ -36,4 +36,14 @@ public class StageHints {
   String childExecutionId;
   int artifactCount;
   int manifestCount;
+
+  /**
+   * {@code region/name} of server groups the stage created or acted on, from deploy.server.groups.
+   */
+  List<String> serverGroups;
+
+  int serverGroupCount;
+
+  /** Configured wait in seconds for a wait stage; the client derives the end from startTime. */
+  Long waitSeconds;
 }

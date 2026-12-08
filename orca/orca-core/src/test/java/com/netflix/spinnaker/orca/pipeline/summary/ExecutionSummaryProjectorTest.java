@@ -134,6 +134,35 @@ class ExecutionSummaryProjectorTest {
   }
 
   @Test
+  void serverGroupsAreFlattenedCappedAndCounted() {
+    PipelineExecution execution = new PipelineExecutionImpl(PIPELINE, "myapp");
+    List<String> names = IntStream.range(0, 25).mapToObj(i -> "app-v" + i).toList();
+    StageExecution stage =
+        stage(
+            execution,
+            "createServerGroup",
+            ExecutionStatus.SUCCEEDED,
+            Map.of("deploy.server.groups", Map.of("us-east-1", names)));
+
+    StageHints hints = ExecutionSummaryProjector.hints(stage);
+
+    assertThat(hints.getServerGroups()).hasSize(ExecutionSummaryProjector.MAX_SERVER_GROUPS);
+    assertThat(hints.getServerGroups().get(0)).isEqualTo("us-east-1/app-v0");
+    assertThat(hints.getServerGroupCount()).isEqualTo(25);
+  }
+
+  @Test
+  void waitStageHintCarriesConfiguredSeconds() {
+    PipelineExecution execution = new PipelineExecutionImpl(PIPELINE, "myapp");
+    StageExecution wait = stage(execution, "wait", ExecutionStatus.RUNNING, Map.of("waitTime", 90));
+    StageExecution other =
+        stage(execution, "deploy", ExecutionStatus.RUNNING, Map.of("waitTime", 90));
+
+    assertThat(ExecutionSummaryProjector.hints(wait).getWaitSeconds()).isEqualTo(90L);
+    assertThat(ExecutionSummaryProjector.hints(other).getWaitSeconds()).isNull();
+  }
+
+  @Test
   void pipelineStageHintNamesTheChildExecution() {
     PipelineExecution execution = new PipelineExecutionImpl(PIPELINE, "myapp");
     StageExecution stage =

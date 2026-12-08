@@ -44,6 +44,7 @@ public final class ExecutionSummaryProjector {
   static final int MAX_LABEL_LINES = 3;
   static final int MAX_LABEL_LINE_CHARS = 120;
   static final int MAX_ACCOUNTS = 10;
+  static final int MAX_SERVER_GROUPS = 10;
   static final int MAX_TRIGGER_TEXT_CHARS = 200;
   static final int MAX_ANCESTOR_HOPS = 10;
   static final String ELLIPSIS = "…";
@@ -142,7 +143,13 @@ public final class ExecutionSummaryProjector {
       failureMessage = clamp(firstLine, MAX_FAILURE_MESSAGE_CHARS);
     }
 
+    List<String> serverGroups = serverGroups(context);
     return StageHints.builder()
+        .serverGroups(
+            new ArrayList<>(
+                serverGroups.subList(0, Math.min(serverGroups.size(), MAX_SERVER_GROUPS))))
+        .serverGroupCount(serverGroups.size())
+        .waitSeconds("wait".equalsIgnoreCase(stage.getType()) ? waitSeconds(context) : null)
         .accounts(new ArrayList<>(accounts.subList(0, Math.min(accounts.size(), MAX_ACCOUNTS))))
         .accountCount(accounts.size())
         .labelLines(labelLines(context))
@@ -153,6 +160,28 @@ public final class ExecutionSummaryProjector {
         .artifactCount(size(context.get("artifacts")))
         .manifestCount(size(context.get("manifests")))
         .build();
+  }
+
+  /** deploy.server.groups is a map of region to server group names. */
+  private static List<String> serverGroups(Map<String, Object> context) {
+    List<String> groups = new ArrayList<>();
+    if (context.get("deploy.server.groups") instanceof Map<?, ?> byRegion) {
+      for (Map.Entry<?, ?> entry : byRegion.entrySet()) {
+        if (entry.getValue() instanceof Collection<?> names) {
+          for (Object name : names) {
+            String text = text(name);
+            if (text != null && !text.isEmpty()) {
+              groups.add(clamp(entry.getKey() + "/" + text, MAX_LABEL_LINE_CHARS));
+            }
+          }
+        }
+      }
+    }
+    return groups;
+  }
+
+  private static Long waitSeconds(Map<String, Object> context) {
+    return context.get("waitTime") instanceof Number number ? number.longValue() : null;
   }
 
   private static List<String> accounts(Map<String, Object> context) {
