@@ -45,6 +45,14 @@ public class ExecutionSummaryController {
   }
 
   @Operation(summary = "Retrieve bounded summaries of an application's pipeline executions")
+  // This READ check duplicates the one Orca makes for the same application, and could be removed
+  // from Gate to leave Orca as the single enforcement point (as the existing
+  // /applications/{application}/pipelines listing does). It is kept deliberately for now:
+  //  - it still protects the endpoint if Orca runs with Fiat disabled while Gate has it enabled,
+  //  - a denied request never costs an Orca round trip, and
+  //  - a summary can carry metadata about other applications (parent and root executions), so a
+  //    second check is cheap insurance. The lookup is a cached in-memory Fiat permission read.
+  // TODO: revisit removing it once the cross-application parent handling in Orca is settled.
   @PreAuthorize("hasPermission(#application, 'APPLICATION', 'READ')")
   @GetMapping("/applications/{application}/pipelines/summary")
   Map<String, Object> getSummaries(
