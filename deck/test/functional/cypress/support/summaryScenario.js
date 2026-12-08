@@ -67,6 +67,20 @@ const IDLE_MESSAGES = [
   'No eligible ready server groups found to scale down',
 ];
 
+// pipelines with four or more stages fan out after the first stage and join before the fourth, like many real ones
+const requisites = (i, count) => {
+  if (i === 0) {
+    return [];
+  }
+  if (count >= 4 && (i === 1 || i === 2)) {
+    return ['1'];
+  }
+  if (count >= 4 && i === 3) {
+    return ['2', '3'];
+  }
+  return [String(i)];
+};
+
 const ulid = (n) => `01SUMMARY${String(n).padStart(8, '0')}`;
 
 export function buildScenario({ now = Date.now(), seed = 42, total = 300 } = {}) {
@@ -85,7 +99,7 @@ export function buildScenario({ now = Date.now(), seed = 42, total = 300 } = {})
     stages: c.stages.map((s, i) => ({
       name: s.split(':')[1],
       refId: String(i + 1),
-      requisiteStageRefIds: i ? [String(i)] : [],
+      requisiteStageRefIds: requisites(i, c.stages.length),
       type: s.split(':')[0],
     })),
     triggers: [],
@@ -103,17 +117,19 @@ export function buildScenario({ now = Date.now(), seed = 42, total = 300 } = {})
       ? Math.min(specs.length - 1, Math.floor(rnd() * specs.length))
       : -1;
     let cursor = start;
+    let previousDuration = 0;
     const stages = specs.map(([type, name], i) => {
       const duration = minutes(1 + Math.floor(rnd() * 8));
+      const parallel = specs.length >= 4 && i === 2;
       const stage = {
         id: `${id}-s${i + 1}`,
         refId: String(i + 1),
         name,
         type,
         status: 'SUCCEEDED',
-        startTime: cursor,
-        endTime: cursor + duration,
-        requisiteStageRefIds: i ? [String(i)] : [],
+        startTime: parallel ? cursor - previousDuration : cursor,
+        endTime: parallel ? cursor - previousDuration + duration : cursor + duration,
+        requisiteStageRefIds: requisites(i, specs.length),
         parentStageId: null,
         syntheticStageOwner: null,
         group: null,
@@ -165,7 +181,8 @@ export function buildScenario({ now = Date.now(), seed = 42, total = 300 } = {})
       if (type === 'pipeline') {
         stage.hints.childExecutionId = `${id}-child-${i + 1}`;
       }
-      cursor = stage.endTime || cursor;
+      previousDuration = duration;
+      cursor = Math.max(cursor, stage.endTime || cursor);
       return stage;
     });
 

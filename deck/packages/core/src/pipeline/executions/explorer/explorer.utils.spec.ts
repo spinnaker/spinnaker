@@ -1,5 +1,7 @@
 import {
+  buildStageGraph,
   buildTimeline,
+  parseQuery,
   countByChip,
   formatAgo,
   formatDuration,
@@ -105,5 +107,43 @@ describe('explorer utils', () => {
     expect(timeline.bars[0]).toMatchObject({ left: 0, width: 25, durationMs: 1000 });
     expect(timeline.bars[1]).toMatchObject({ left: 50, width: 50 });
     expect(timeline.bars[2].durationMs).toBeNull();
+  });
+
+  it('searches by key:value terms and quoted values, and free words match any field', () => {
+    const e = exec({
+      name: 'Deploy Prod',
+      user: 'sam@example.com',
+      status: 'TERMINAL',
+      deploymentTargets: ['prod-us'],
+      trigger: { type: 'jenkins' },
+    });
+    expect(matchesText(e, 'pipeline:deploy status:terminal')).toBe(true);
+    expect(matchesText(e, 'account:prod-us user:sam')).toBe(true);
+    expect(matchesText(e, 'pipeline:"deploy prod"')).toBe(true);
+    expect(matchesText(e, 'pipeline:rollback')).toBe(false);
+    expect(matchesText(e, 'jenkins')).toBe(true);
+    expect(parseQuery('foo:bar').map((t) => t.key)).toEqual(['']);
+  });
+
+  it('lays stages out in layers by dependency and folds synthetic stages into their parent', () => {
+    const graph = buildStageGraph(
+      exec({
+        stages: [
+          { id: 'a', refId: '1', requisiteStageRefIds: [] },
+          { id: 'b', refId: '2', requisiteStageRefIds: ['1'] },
+          { id: 'c', refId: '3', requisiteStageRefIds: ['1'] },
+          { id: 'd', refId: '4', requisiteStageRefIds: ['2', '3'] },
+          { id: 'syn', refId: '5', parentStageId: 'b', requisiteStageRefIds: [] },
+        ],
+      }),
+    );
+    expect(graph.nodes.map((n) => [n.stage.id, n.column, n.row])).toEqual([
+      ['a', 0, 0],
+      ['b', 1, 0],
+      ['c', 1, 1],
+      ['d', 2, 0],
+    ]);
+    expect(graph.edges).toHaveLength(4);
+    expect(graph.nodes[1].syntheticCount).toBe(1);
   });
 });

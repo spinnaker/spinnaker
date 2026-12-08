@@ -157,10 +157,17 @@
   }
 }
 .explorer-status-icon {
-  width: 12px;
-  height: 12px;
+  width: 20px;
+  height: 20px;
+  line-height: 20px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: Arial, Helvetica, sans-serif;
+  font-variant-emoji: text;
   border-radius: 50%;
   background: var(--tone);
+  color: #fff;
   flex: none;
 }
 .explorer-row-main {
@@ -324,4 +331,74 @@
   dd {
     margin: 0 0 4px;
   }
+}
+
+.explorer .explorer-glyph {
+  font-family: Arial, Helvetica, sans-serif;
+  font-variant-emoji: text;
+  display: inline-block;
+  width: 16px;
+  text-align: center;
+  font-weight: 700;
+  color: var(--tone);
+}
+.explorer-graph {
+  overflow: auto;
+  border: 1px solid #e1e4e8;
+  border-radius: 6px;
+  background: #fafbfc;
+  padding: 4px;
+}
+.explorer-edge {
+  stroke: #b5bac2;
+  stroke-width: 1.5;
+  &.tone-success {
+    stroke: #2e9e5b;
+  }
+  &.tone-failure {
+    stroke: #d64545;
+  }
+}
+.explorer-node {
+  cursor: pointer;
+  rect {
+    fill: #fff;
+    stroke: var(--tone);
+    stroke-width: 1.5;
+  }
+  &.selected rect {
+    stroke-width: 3;
+  }
+  &.tone-failure rect {
+    fill: #fdf1f1;
+  }
+  &.tone-success rect {
+    fill: #f2faf5;
+  }
+  .explorer-node-icon {
+    fill: var(--tone);
+  }
+  .explorer-node-glyph {
+    fill: #fff;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .explorer-node-name {
+    font-size: 12px;
+    font-weight: 600;
+    fill: #222;
+  }
+  .explorer-node-sub {
+    font-size: 11px;
+    fill: #8a8f98;
+  }
+}
+.explorer-stage-panel {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 1px solid #e1e4e8;
+  border-radius: 6px;
+}
+.explorer-hint {
+  margin-top: 10px;
 }

@@ -126,5 +126,20 @@ describe('core: Execution summaries', () => {
       cy.get('.explorer-json').should('exist');
       cy.screenshot('explorer-json-tab', { capture: 'viewport' });
     });
+
+    it('shows the stage dependency graph with a selectable stage', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('.explorer-search').type('pipeline:"Deploy to Production" status:succeeded');
+      cy.get('.explorer-row', { timeout: 20000 }).should('exist');
+      cy.get('.explorer-row-title').each(($el) => expect($el.text()).to.contain('Deploy to Production'));
+      cy.get('.explorer-row').first().click();
+      cy.contains('.explorer-tabs button', 'Graph').click();
+      cy.get('.explorer-node').should('have.length.greaterThan', 3);
+      cy.get('.explorer-edge').should('have.length.greaterThan', 3);
+      cy.get('.explorer-node').eq(1).click();
+      cy.get('.explorer-stage-panel').should('exist');
+      cy.screenshot('explorer-dependency-graph', { capture: 'viewport' });
+    });
   });
 });

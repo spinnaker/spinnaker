@@ -1,7 +1,7 @@
 import React from 'react';
 
 import type { IExecution } from '../../../domain';
-import { buildTimeline, formatDuration, statusLabel, statusTone } from './explorer.utils';
+import { buildTimeline, formatDuration, statusGlyph, statusLabel, statusTone } from './explorer.utils';
 
 export interface IStageTimelineProps {
   execution: IExecution;
@@ -19,7 +19,9 @@ export function StageTimeline({ execution, now }: IStageTimelineProps) {
         return (
           <div key={stage.id} className="explorer-timeline-row" data-stage-status={stage.status}>
             <div className="explorer-timeline-label" title={`${stage.name} (${stage.type})`}>
-              <span className={`explorer-dot tone-${statusTone(stage.status)}`} title={statusLabel(stage.status)} />
+              <span className={`explorer-glyph tone-${statusTone(stage.status)}`} title={statusLabel(stage.status)}>
+                {statusGlyph(stage.status)}
+              </span>
               <span className="explorer-timeline-name">{stage.name}</span>
               {stage.hints?.serverGroups?.length > 0 && (
                 <span className="explorer-subtle">{stage.hints.serverGroups[0]}</span>

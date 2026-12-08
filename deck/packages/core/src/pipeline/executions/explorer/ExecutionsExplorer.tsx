@@ -119,7 +119,7 @@ export function ExecutionsExplorer({
         <input
           ref={searchRef}
           className="explorer-search"
-          placeholder="Filter loaded executions  ( / )"
+          placeholder="Search: text, pipeline:  user:  account:  status:  stage:  ( / )"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />

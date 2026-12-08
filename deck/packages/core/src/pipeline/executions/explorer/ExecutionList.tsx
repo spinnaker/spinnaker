@@ -6,6 +6,7 @@ import {
   formatAgo,
   formatDuration,
   groupByDay,
+  statusGlyph,
   statusLabel,
   statusTone,
   triggerDescription,
@@ -45,7 +46,9 @@ export function ExecutionList({ executions, selectedId, now, onSelect }: IExecut
                 <span
                   className={`explorer-status-icon tone-${statusTone(execution.status)}`}
                   title={statusLabel(execution.status)}
-                />
+                >
+                  {statusGlyph(execution.status)}
+                </span>
                 <div className="explorer-row-main">
                   <div className="explorer-row-title">{execution.name}</div>
                   <div className="explorer-row-sub">

@@ -1,5 +1,6 @@
 import React from 'react';
 
+import { StageGraph } from './StageGraph';
 import { StageTimeline } from './StageTimeline';
 import type { Application } from '../../../application';
 import { useDeckRuntimeServices } from '../../../bootstrap/DeckRuntimeContext';
@@ -9,6 +10,7 @@ import {
   formatAgo,
   formatDuration,
   isActive,
+  statusGlyph,
   statusLabel,
   statusTone,
   triggerDescription,
@@ -22,18 +24,20 @@ export interface IExecutionDetailsProps {
   onClose: () => void;
 }
 
-type Tab = 'overview' | 'json';
+type Tab = 'overview' | 'graph' | 'json';
 
 export function ExecutionDetails({ application, execution, now, onSelectById, onClose }: IExecutionDetailsProps) {
   const { executionService } = useDeckRuntimeServices();
   const [tab, setTab] = React.useState<Tab>('overview');
   const [full, setFull] = React.useState<IExecution>(null);
   const [error, setError] = React.useState<string>(null);
+  const [stageId, setStageId] = React.useState<string>(null);
 
   React.useEffect(() => {
     setTab('overview');
     setFull(null);
     setError(null);
+    setStageId(null);
   }, [execution.id]);
 
   React.useEffect(() => {
@@ -99,14 +103,54 @@ export function ExecutionDetails({ application, execution, now, onSelectById, on
       {error && <div className="alert alert-danger">{error}</div>}
 
       <div className="explorer-tabs">
-        {(['overview', 'json'] as Tab[]).map((t) => (
+        {(['overview', 'graph', 'json'] as Tab[]).map((t) => (
           <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
-            {t === 'json' ? 'JSON' : 'Overview'}
+            {t === 'json' ? 'JSON' : t === 'graph' ? 'Graph' : 'Overview'}
           </button>
         ))}
       </div>
 
-      {tab === 'json' ? (
+      {tab === 'graph' ? (
+        <>
+          <StageGraph
+            execution={execution}
+            now={now}
+            selectedStageId={stageId}
+            onSelectStage={(s) => setStageId(s.id)}
+          />
+          {(() => {
+            const stage = (execution.stages || []).find((s) => s.id === stageId);
+            return stage ? (
+              <div className="explorer-stage-panel" data-stage-panel={stage.id}>
+                <div>
+                  <span className={`explorer-glyph tone-${statusTone(stage.status)}`}>{statusGlyph(stage.status)}</span>{' '}
+                  <b>{stage.name}</b> <span className="explorer-subtle">{stage.type}</span> ·{' '}
+                  {statusLabel(stage.status)}
+                </div>
+                {stage.hints?.failureMessage && (
+                  <div className="explorer-timeline-failure">{stage.hints.failureMessage}</div>
+                )}
+                {stage.hints?.serverGroups?.length > 0 && (
+                  <div>Server groups: {stage.hints.serverGroups.join(', ')}</div>
+                )}
+                {stage.hints?.accounts?.length > 0 && <div>Accounts: {stage.hints.accounts.join(', ')}</div>}
+                {stage.hints?.labelLines?.map((l: string) => (
+                  <div key={l} className="explorer-mono">
+                    {l}
+                  </div>
+                ))}
+                {stage.hints?.childExecutionId && (
+                  <button className="link" onClick={() => onSelectById(stage.hints.childExecutionId)}>
+                    Open child execution
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="explorer-subtle explorer-hint">Select a stage to see what it did.</div>
+            );
+          })()}
+        </>
+      ) : tab === 'json' ? (
         <pre className="explorer-json">{full ? JSON.stringify(full, null, 2) : 'Loading…'}</pre>
       ) : (
         <>
