@@ -522,7 +522,9 @@ class SqlExecutionRepository(
         }
       )
 
-      return Observable.fromIterable(select.fetchExecutions())
+      return Observable.fromIterable(
+        select.fetchExecutions(skipUnreadableExecutions = criteria.skipUnreadableExecutions)
+      )
     }
   }
 
@@ -1522,8 +1524,11 @@ class SqlExecutionRepository(
       .let { seek(it) }
   }
 
-  private fun SelectForUpdateStep<out Record>.fetchExecutions(ctx: DSLContext = jooq) =
-    ExecutionMapper(mapper, stageReadSize, compressionProperties, pipelineRefEnabled).map(fetch().intoResultSet(), ctx)
+  private fun SelectForUpdateStep<out Record>.fetchExecutions(
+    ctx: DSLContext = jooq,
+    skipUnreadableExecutions: Boolean = false
+  ) = ExecutionMapper(mapper, stageReadSize, compressionProperties, pipelineRefEnabled)
+    .map(fetch().intoResultSet(), ctx, skipUnreadableExecutions)
 
   private fun SelectForUpdateStep<out Record>.fetchExecution(ctx: DSLContext = jooq) =
     fetchExecutions(ctx).firstOrNull()
