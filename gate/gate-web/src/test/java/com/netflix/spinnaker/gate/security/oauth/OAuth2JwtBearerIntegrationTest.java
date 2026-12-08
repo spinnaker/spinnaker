@@ -155,6 +155,22 @@ class OAuth2JwtBearerIntegrationTest {
   }
 
   @Test
+  void jwtAuthenticationSurvivesTheAsyncDispatch() throws Exception {
+    HttpHeaders headers = new HttpHeaders();
+    headers.setBearerAuth(token(AUDIENCE, "access"));
+
+    ResponseEntity<String> response =
+        noRedirects.exchange(
+            "http://localhost:" + appPort + "/testOAuth2AsyncApi",
+            HttpMethod.GET,
+            new HttpEntity<>(headers),
+            String.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getBody()).isEqualTo("authenticated-async");
+  }
+
+  @Test
   void jwtForAnotherAudienceIsRejected() throws Exception {
     ResponseEntity<String> response = get(token("https://graph.microsoft.com", "access"));
 

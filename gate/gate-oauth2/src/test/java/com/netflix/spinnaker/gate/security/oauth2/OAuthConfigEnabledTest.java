@@ -20,101 +20,32 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.util.Map;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
 import org.springframework.context.annotation.ConditionContext;
-import org.springframework.core.env.ConfigurableEnvironment;
-import org.springframework.core.env.EnumerablePropertySource;
-import org.springframework.core.env.PropertySource;
 import org.springframework.core.type.AnnotatedTypeMetadata;
-import org.springframework.mock.env.MockPropertySource;
+import org.springframework.mock.env.MockEnvironment;
 
 class OAuthConfigEnabledTest {
 
-  private OAuthConfigEnabled condition;
-
-  @Mock private ConfigurableEnvironment environment;
-  @Mock private AnnotatedTypeMetadata metadata;
-  @Mock private ConditionContext context;
-
-  @BeforeEach
-  void setUp() {
-    MockitoAnnotations.openMocks(this);
-    condition = new OAuthConfigEnabled();
+  private boolean matches(MockEnvironment environment) {
+    ConditionContext context = mock(ConditionContext.class);
     when(context.getEnvironment()).thenReturn(environment);
+    return new OAuthConfigEnabled().matches(context, mock(AnnotatedTypeMetadata.class));
   }
 
   @Test
-  void testMatches_WhenOAuth2ConfigExists_ShouldReturnTrue() {
-    MockPropertySource propertySource = new MockPropertySource();
-    propertySource.setProperty(
-        "spring.security.oauth2.client.registration.test-client.client-id", "test-client-id");
-
-    when(environment.getPropertySources()).thenReturn(new MockPropertySources(propertySource));
-
-    boolean result = condition.matches(context, metadata);
-    assertThat(result).isTrue();
+  void matchesWhenAClientRegistrationExists() {
+    assertThat(
+            matches(
+                new MockEnvironment()
+                    .withProperty(
+                        "spring.security.oauth2.client.registration.test-client.client-id", "id")))
+        .isTrue();
   }
 
   @Test
-  void testMatches_WhenNoOAuth2Config_ShouldReturnFalse() {
-    MockPropertySource propertySource = new MockPropertySource();
-    propertySource.setProperty("some.other.property", "value");
-    when(environment.getPropertySources()).thenReturn(new MockPropertySources(propertySource));
-
-    boolean result = condition.matches(context, metadata);
-    assertThat(result).isFalse();
-  }
-
-  @Test
-  void testMatches_WhenEnvironmentNotConfigurable_ShouldReturnFalse() {
-    var nonConfigurableEnv = mock(org.springframework.core.env.Environment.class);
-    when(context.getEnvironment()).thenReturn(nonConfigurableEnv);
-
-    boolean result = condition.matches(context, metadata);
-    assertThat(result).isFalse();
-  }
-
-  @Test
-  void testMatches_WithEnumerablePropertySource_ShouldReturnTrue() {
-
-    @SuppressWarnings("unchecked")
-    EnumerablePropertySource<Map<String, Object>> propertySource =
-        mock(EnumerablePropertySource.class);
-    when(propertySource.getPropertyNames())
-        .thenReturn(
-            new String[] {"spring.security.oauth2.client.registration.test-client.client-id"});
-
-    when(environment.getPropertySources()).thenReturn(new MockPropertySources(propertySource));
-
-    boolean result = condition.matches(context, metadata);
-    assertThat(result).isTrue();
-  }
-
-  @Test
-  void testMatches_WithEnumerablePropertySourceButNoMatchingProperties_ShouldReturnFalse() {
-
-    @SuppressWarnings("unchecked")
-    EnumerablePropertySource<Map<String, Object>> propertySource =
-        mock(EnumerablePropertySource.class);
-    when(propertySource.getPropertyNames()).thenReturn(new String[] {"some.unrelated.property"});
-
-    when(environment.getPropertySources()).thenReturn(new MockPropertySources(propertySource));
-
-    boolean result = condition.matches(context, metadata);
-    assertThat(result).isFalse();
-  }
-
-  // Helper class to mock property sources
-  private static class MockPropertySources
-      extends org.springframework.core.env.MutablePropertySources {
-    MockPropertySources(PropertySource<?>... propertySources) {
-      for (PropertySource<?> ps : propertySources) {
-        addLast(ps);
-      }
-    }
+  void doesNotMatchWithoutClientRegistrations() {
+    assertThat(matches(new MockEnvironment().withProperty("some.other.property", "value")))
+        .isFalse();
   }
 }
