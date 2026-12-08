@@ -397,7 +397,9 @@ public class AmazonCredentialsParser<
   public V parse(@NotNull U account) {
     try {
       log.info("Parsing aws account: {}", account.getName());
-      V a = parseAccount(credentialsConfig, account);
+      // parseAccount fills in defaults on the account it is given. Parse a copy so that the
+      // definition, which callers may keep and compare against on the next poll, is not modified.
+      V a = parseAccount(credentialsConfig, copyOf(account));
       if (a.isEnabled()) {
         log.info("AWS account: {} is enabled", account.getName());
         return a;
@@ -408,6 +410,21 @@ public class AmazonCredentialsParser<
       log.warn("Failed to parse aws account: {}. Error: ", account.getName(), t);
     }
     return null;
+  }
+
+  /** Returns a deep copy of the account, or the account itself if it can't be copied. */
+  private Account copyOf(Account account) {
+    Class<?> type = account.getClass();
+    // jackson can't instantiate anonymous classes, e.g. new Account() {{ setName(...); }}
+    while (type.isAnonymousClass()) {
+      type = type.getSuperclass();
+    }
+    try {
+      return (Account) objectMapper.convertValue(account, type);
+    } catch (IllegalArgumentException e) {
+      log.warn("Failed to copy aws account: {}, parsing it in place", account.getName(), e);
+      return account;
+    }
   }
 
   private V parseAccount(CredentialsConfig config, Account account) throws Throwable {

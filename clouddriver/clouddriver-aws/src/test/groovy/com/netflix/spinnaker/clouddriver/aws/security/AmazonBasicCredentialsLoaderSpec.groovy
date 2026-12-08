@@ -25,6 +25,7 @@ import com.netflix.spinnaker.clouddriver.aws.security.config.AmazonCredentialsPa
 import com.netflix.spinnaker.clouddriver.aws.security.config.CredentialsConfig
 import com.netflix.spinnaker.clouddriver.aws.security.config.AccountsConfiguration
 import com.netflix.spinnaker.clouddriver.aws.security.config.AccountsConfiguration.Account
+import com.netflix.spinnaker.credentials.CredentialsLifecycleHandler
 import com.netflix.spinnaker.credentials.MapBackedCredentialsRepository
 import com.netflix.spinnaker.credentials.definition.CredentialsDefinitionSource
 import spock.lang.Shared
@@ -211,7 +212,7 @@ class AmazonBasicCredentialsLoaderSpec extends Specification{
     credentialsRepository.getAll().size() == 500
 
     // test an account that has 1 region which is a default region
-    with (accountsConfig.getAccounts().first()) { Account account ->
+    with (credentialsRepository.getOne('prod0')) { NetflixAmazonCredentials account ->
       account.name == "prod0"
       account.environment == "prod0"
       account.accountType == "prod0"
@@ -221,7 +222,7 @@ class AmazonBasicCredentialsLoaderSpec extends Specification{
     }
 
     // test an account that has 1 region which is not a default region
-    with (accountsConfig.getAccounts().get(100)) { Account account ->
+    with (credentialsRepository.getOne('prod100')) { NetflixAmazonCredentials account ->
       account.name == "prod100"
       account.environment == "prod100"
       account.accountType == "prod100"
@@ -231,7 +232,7 @@ class AmazonBasicCredentialsLoaderSpec extends Specification{
     }
 
     // test an account that has multiple regions
-    with (accountsConfig.getAccounts().get(200)) { Account account ->
+    with (credentialsRepository.getOne('prod200')) { NetflixAmazonCredentials account ->
       account.name == "prod200"
       account.environment == "prod200"
       account.accountType == "prod200"
@@ -247,7 +248,7 @@ class AmazonBasicCredentialsLoaderSpec extends Specification{
     // test an account that did not have any default regions specified in the account definition.
     // It should use the defaults created for the accounts based on what was set as the default
     // in the credentials config
-    with (accountsConfig.getAccounts().last()) { Account account ->
+    with (credentialsRepository.getOne('prod499')) { NetflixAmazonCredentials account ->
       account.name == "prod499"
       account.environment == "prod499"
       account.accountType == "prod499"
@@ -276,5 +277,97 @@ class AmazonBasicCredentialsLoaderSpec extends Specification{
     false                 | ['us-east-1','us-west-2']
     true                  | []
     false                 | []
+  }
+
+  def 'should not re-parse or update an unchanged account when an equal definition is polled again'() {
+    setup:
+    def handler = Mock(CredentialsLifecycleHandler)
+    def credentialsRepository = new MapBackedCredentialsRepository<NetflixAmazonCredentials>(AmazonCloudProvider.ID, handler)
+    AWSAccountInfoLookup lookup = Mock(AWSAccountInfoLookup) {
+      listRegions(_) >> [new AmazonCredentials.AWSRegion('us-west-2', ['us-west-2a'])]
+    }
+    CredentialsConfig credentialsConfig = new CredentialsConfig(
+      defaultRegions: [new CredentialsConfig.Region(name: 'us-west-2')],
+      defaultKeyPairTemplate: 'kp-{{name}}',
+      defaultLifecycleHookRoleARNTemplate: 'arn:aws:iam::{{accountId}}:role/hook',
+      defaultLifecycleHookNotificationTargetARNTemplate: 'arn:aws:sns:{{accountId}}:topic'
+    )
+    AccountsConfiguration accountsConfig = new AccountsConfiguration()
+
+    // like a remote definition source, every poll returns new, equal definition instances
+    CredentialsDefinitionSource<Account> definitionSource = { ->
+      [new Account(
+        name: 'external',
+        accountId: '123456789012',
+        regions: [new CredentialsConfig.Region(name: 'us-west-2')],
+        lifecycleHooks: [new CredentialsConfig.LifecycleHook(name: 'hook', lifecycleTransition: 'autoscaling:EC2_INSTANCE_TERMINATING')]
+      )]
+    } as CredentialsDefinitionSource
+
+    AmazonCredentialsParser<Account, NetflixAmazonCredentials> parser = new AmazonCredentialsParser<>(
+      Mock(AwsCredentialsProvider),
+      Mock(AmazonClientProvider),
+      lookup,
+      Mock(AWSAccountInfoLookupFactory),
+      Mock(AWSCredentialsProviderFactory),
+      NetflixAmazonCredentials.class,
+      credentialsConfig,
+      accountsConfig,
+      new AwsConfigurationProperties()
+    )
+    def loader = new AmazonBasicCredentialsLoader<Account, NetflixAmazonCredentials>(
+      definitionSource, parser, credentialsRepository, credentialsConfig, accountsConfig, defaultAccountConfigurationProperties
+    )
+
+    when:
+    loader.load()
+
+    then:
+    1 * handler.credentialsAdded(_)
+    with(credentialsRepository.getOne('external')) {
+      defaultKeyPair == 'kp-external'
+      regions*.name == ['us-west-2']
+      regions.first().availabilityZones.toList() == ['us-west-2a']
+      lifecycleHooks.first().roleARN == 'arn:aws:iam::123456789012:role/hook'
+    }
+
+    when:
+    loader.load()
+
+    then:
+    0 * handler.credentialsUpdated(_)
+    0 * handler.credentialsDeleted(_)
+    credentialsRepository.getAll().size() == 1
+  }
+
+  def 'should parse an account definition that is an anonymous subclass of Account'() {
+    setup:
+    CredentialsConfig credentialsConfig = new CredentialsConfig(
+      defaultRegions: [new CredentialsConfig.Region(name: 'us-west-2', availabilityZones: ['us-west-2a'])]
+    )
+    AmazonCredentialsParser<Account, NetflixAmazonCredentials> parser = new AmazonCredentialsParser<>(
+      Mock(AwsCredentialsProvider),
+      Mock(AmazonClientProvider),
+      Mock(AWSAccountInfoLookup),
+      Mock(AWSAccountInfoLookupFactory),
+      Mock(AWSCredentialsProviderFactory),
+      NetflixAmazonCredentials.class,
+      credentialsConfig,
+      new AccountsConfiguration(),
+      new AwsConfigurationProperties()
+    )
+    Account definition = new Account() {{
+      setName('default')
+      setAccountId('123456789012')
+    }}
+
+    when:
+    def credentials = parser.parse(definition)
+
+    then:
+    credentials != null
+    credentials.name == 'default'
+    credentials.environment == 'default'
+    credentials.accountId == '123456789012'
   }
 }
