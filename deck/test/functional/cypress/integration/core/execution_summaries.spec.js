@@ -1,5 +1,5 @@
 import { registerDefaultFixtures } from '../../support/defaultFixtures';
-import { buildScenario, pageFor } from '../../support/summaryScenario';
+import { buildScenario, fullExecutionFor, pageFor } from '../../support/summaryScenario';
 
 /**
  * Shows the pipelines view fed by the execution summary API (feature.pipelineSummaries), against a generated busy
@@ -27,6 +27,12 @@ describe('core: Execution summaries', () => {
       summaryRequests.push(query);
       req.reply(pageFor(scenario, query));
     }).as('summary');
+    // the detail of one execution, loaded on demand (for example by the JSON tab)
+    cy.intercept({ method: 'GET', pathname: /^\/pipelines\/01SUMMARY[^/]+$/ }, (req) => {
+      const id = new URL(req.url).pathname.split('/').pop();
+      const full = fullExecutionFor(scenario, id);
+      req.reply(full ? { body: full } : { statusCode: 404, body: {} });
+    }).as('execution');
     // anything that still asks for full executions of the list is a regression for this flag
     cy.intercept({ method: 'GET', pathname: '/applications/payments/pipelines' }, (req) => {
       fullListRequests.push(req.url);
@@ -123,7 +129,9 @@ describe('core: Execution summaries', () => {
       cy.get('.explorer-row-title').each(($el) => expect($el.text()).to.contain('Deploy to Production'));
       cy.get('.explorer-row').first().click();
       cy.contains('.explorer-tabs button', 'JSON').click();
-      cy.get('.explorer-json').should('exist');
+      cy.wait('@execution');
+      cy.get('.explorer-json').should('contain.text', '"stages"');
+      cy.contains('Could not load').should('not.exist');
       cy.screenshot('explorer-json-tab', { capture: 'viewport' });
     });
 

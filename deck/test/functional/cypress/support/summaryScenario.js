@@ -303,6 +303,30 @@ export function buildScenario({ now = Date.now(), seed = 42, total = 300 } = {})
   return { application: APPLICATION, pipelineConfigs, items, serverTime: now };
 }
 
+/** The full execution Orca would return for GET /pipelines/{id}: the summary plus the detail a summary leaves out. */
+export function fullExecutionFor(scenario, id) {
+  const item = scenario.items.find((i) => i.id === id);
+  if (!item) {
+    return null;
+  }
+  return {
+    ...item,
+    type: 'PIPELINE',
+    canceled: item.status === 'CANCELED',
+    initialConfig: {},
+    notifications: [],
+    origin: 'api',
+    authentication: { user: item.user, allowedAccounts: [] },
+    trigger: { ...item.trigger, parameters: {}, artifacts: [], resolvedExpectedArtifacts: [] },
+    stages: item.stages.map((s) => ({
+      ...s,
+      context: { group: s.group, comments: s.comments },
+      outputs: {},
+      tasks: [],
+    })),
+  };
+}
+
 /** A summary page for the request's query, mimicking what Orca does (statuses, ids, pipelineConfigIds, cursor paging). */
 export function pageFor(scenario, query = {}) {
   const csv = (v) => (v ? String(v).split(',').filter(Boolean) : null);

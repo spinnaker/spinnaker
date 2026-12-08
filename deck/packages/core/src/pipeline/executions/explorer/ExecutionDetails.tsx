@@ -151,7 +151,7 @@ export function ExecutionDetails({ application, execution, now, onSelectById, on
           })()}
         </>
       ) : tab === 'json' ? (
-        <pre className="explorer-json">{full ? JSON.stringify(full, null, 2) : 'Loading…'}</pre>
+        <pre className="explorer-json">{full ? JSON.stringify(full, null, 2) : error ? '' : 'Loading…'}</pre>
       ) : (
         <>
           <div className="explorer-stats">
