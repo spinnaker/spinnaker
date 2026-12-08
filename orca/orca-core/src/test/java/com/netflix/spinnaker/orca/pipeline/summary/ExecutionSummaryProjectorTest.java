@@ -216,6 +216,28 @@ class ExecutionSummaryProjectorTest {
   }
 
   @Test
+  void parentAndRootInAnUnreadableApplicationAreRedacted() {
+    PipelineExecution root = new PipelineExecutionImpl(PIPELINE, "secret");
+    PipelineExecution middle = childOf(root, "myapp");
+    PipelineExecution leaf = childOf(middle, "myapp");
+
+    ExecutionSummary summary =
+        ExecutionSummaryProjector.project(leaf, application -> "myapp".equals(application));
+
+    assertThat(summary.getParent().getExecutionId()).isEqualTo(middle.getId());
+    assertThat(summary.getRootExecutionId()).isNull();
+
+    ExecutionSummary child =
+        ExecutionSummaryProjector.project(middle, application -> "myapp".equals(application));
+    assertThat(child.getParent().isDenied()).isTrue();
+    assertThat(child.getParent().getExecutionId()).isNull();
+    assertThat(child.getParent().getApplication()).isNull();
+    assertThat(child.getParent().getStageId()).isNull();
+    assertThat(child.getParent().getRelation()).isEqualTo("stage");
+    assertThat(child.getRootExecutionId()).isNull();
+  }
+
+  @Test
   void pipelineCompletionTriggerHasNoStage() {
     PipelineExecution parent = new PipelineExecutionImpl(PIPELINE, "myapp");
     PipelineExecution child = new PipelineExecutionImpl(PIPELINE, "myapp");

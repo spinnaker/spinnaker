@@ -19,7 +19,10 @@ package com.netflix.spinnaker.orca.pipeline.summary;
 import lombok.Builder;
 import lombok.Value;
 
-/** The execution that started this one. {@code relation} is "stage" or "trigger". */
+/**
+ * The execution that started this one. {@code relation} is "stage" or "trigger". When the caller
+ * cannot read the parent's application only {@code relation} and {@code denied} are set.
+ */
 @Value
 @Builder
 public class ParentSummary {
@@ -27,4 +30,5 @@ public class ParentSummary {
   String application;
   String stageId;
   String relation;
+  boolean denied;
 }

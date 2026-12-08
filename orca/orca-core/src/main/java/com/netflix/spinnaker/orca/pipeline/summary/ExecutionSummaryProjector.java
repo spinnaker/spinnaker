@@ -31,6 +31,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -50,6 +51,16 @@ public final class ExecutionSummaryProjector {
   private ExecutionSummaryProjector() {}
 
   public static ExecutionSummary project(PipelineExecution execution) {
+    return project(execution, application -> true);
+  }
+
+  /**
+   * @param canReadApplication whether the caller may read an application's executions; the parent
+   *     and root are named only for applications it accepts, so a summary does not disclose
+   *     executions of applications the caller cannot see
+   */
+  public static ExecutionSummary project(
+      PipelineExecution execution, Predicate<String> canReadApplication) {
     List<StageSummary> stages =
         execution.getStages().stream()
             .map(ExecutionSummaryProjector::project)
@@ -80,8 +91,8 @@ public final class ExecutionSummaryProjector {
         .startTime(execution.getStartTime())
         .endTime(execution.getEndTime())
         .failedStageIds(failedStageIds)
-        .parent(parent(trigger))
-        .rootExecutionId(rootExecutionId(execution))
+        .parent(parent(trigger, canReadApplication))
+        .rootExecutionId(rootExecutionId(execution, canReadApplication))
         .canceledBy(execution.getCanceledBy())
         .cancellationReason(execution.getCancellationReason())
         .limitConcurrent(execution.isLimitConcurrent())
@@ -242,21 +253,26 @@ public final class ExecutionSummaryProjector {
         .build();
   }
 
-  private static ParentSummary parent(Trigger trigger) {
+  private static ParentSummary parent(Trigger trigger, Predicate<String> canReadApplication) {
     if (trigger instanceof PipelineTrigger pipelineTrigger) {
       PipelineExecution parent = pipelineTrigger.getParentExecution();
       String stageId = pipelineTrigger.getParentPipelineStageId();
+      String relation = stageId == null ? "trigger" : "stage";
+      if (!canReadApplication.test(parent.getApplication())) {
+        return ParentSummary.builder().relation(relation).denied(true).build();
+      }
       return ParentSummary.builder()
           .executionId(parent.getId())
           .application(parent.getApplication())
           .stageId(stageId)
-          .relation(stageId == null ? "trigger" : "stage")
+          .relation(relation)
           .build();
     }
     return null;
   }
 
-  private static String rootExecutionId(PipelineExecution execution) {
+  private static String rootExecutionId(
+      PipelineExecution execution, Predicate<String> canReadApplication) {
     Set<String> seen = new HashSet<>();
     PipelineExecution current = execution;
     seen.add(current.getId());
@@ -270,7 +286,7 @@ public final class ExecutionSummaryProjector {
       }
       current = parent;
     }
-    return current.getId();
+    return canReadApplication.test(current.getApplication()) ? current.getId() : null;
   }
 
   private static String firstLine(String value) {

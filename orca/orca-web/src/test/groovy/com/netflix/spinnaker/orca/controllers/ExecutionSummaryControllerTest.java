@@ -34,13 +34,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus;
 import com.netflix.spinnaker.orca.api.pipeline.models.PipelineExecution;
+import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution;
 import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl;
+import com.netflix.spinnaker.orca.pipeline.model.PipelineTrigger;
+import com.netflix.spinnaker.orca.pipeline.model.StageExecutionImpl;
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionNotFoundException;
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository;
 import java.io.Serializable;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -80,21 +84,26 @@ class ExecutionSummaryControllerTest {
   @EnableMethodSecurity
   static class SecurityConfig {
     @Bean
-    MethodSecurityExpressionHandler methodSecurityExpressionHandler() {
-      DefaultMethodSecurityExpressionHandler handler = new DefaultMethodSecurityExpressionHandler();
-      handler.setPermissionEvaluator(
-          new PermissionEvaluator() {
-            @Override
-            public boolean hasPermission(Authentication a, Object target, Object permission) {
-              return false;
-            }
+    PermissionEvaluator permissionEvaluator() {
+      return new PermissionEvaluator() {
+        @Override
+        public boolean hasPermission(Authentication a, Object target, Object permission) {
+          return false;
+        }
 
-            @Override
-            public boolean hasPermission(
-                Authentication a, Serializable id, String type, Object permission) {
-              return "myapp".equals(id) && "APPLICATION".equals(type) && "READ".equals(permission);
-            }
-          });
+        @Override
+        public boolean hasPermission(
+            Authentication a, Serializable id, String type, Object permission) {
+          return "myapp".equals(id) && "APPLICATION".equals(type) && "READ".equals(permission);
+        }
+      };
+    }
+
+    @Bean
+    MethodSecurityExpressionHandler methodSecurityExpressionHandler(
+        PermissionEvaluator permissionEvaluator) {
+      DefaultMethodSecurityExpressionHandler handler = new DefaultMethodSecurityExpressionHandler();
+      handler.setPermissionEvaluator(permissionEvaluator);
       return handler;
     }
   }
@@ -107,6 +116,56 @@ class ExecutionSummaryControllerTest {
     PipelineExecution execution = new PipelineExecutionImpl(PIPELINE, application);
     execution.setStatus(status);
     return execution;
+  }
+
+  private static PipelineExecution childOf(PipelineExecution parent, String application) {
+    StageExecution parentStage =
+        new StageExecutionImpl(parent, "pipeline", "pipeline", new HashMap<>());
+    parent.getStages().add(parentStage);
+    PipelineExecution child = new PipelineExecutionImpl(PIPELINE, application);
+    child.setTrigger(
+        new PipelineTrigger(
+            "pipeline",
+            null,
+            "u",
+            new HashMap<>(),
+            new ArrayList<>(),
+            new ArrayList<>(),
+            false,
+            false,
+            false,
+            parent,
+            parentStage.getId()));
+    return child;
+  }
+
+  @Test
+  void parentInAnUnreadableApplicationIsRedacted() throws Exception {
+    PipelineExecution secretParent = execution("secret", ExecutionStatus.SUCCEEDED);
+    PipelineExecution readableParent = execution("myapp", ExecutionStatus.SUCCEEDED);
+    PipelineExecution hidden = childOf(secretParent, "myapp");
+    PipelineExecution visible = childOf(readableParent, "myapp");
+    hidden.setBuildTime(2L);
+    visible.setBuildTime(1L);
+    when(taskController.getPipelinesForApplication(
+            eq("myapp"), eq(5), any(), eq(true), any(), any(), eq(false)))
+        .thenReturn(List.of(hidden, visible));
+
+    String body =
+        mvc.perform(get("/v2/applications/myapp/pipelines/summary"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    assertThat(body).doesNotContain(secretParent.getId());
+    assertThat(JsonPath.<Boolean>read(body, "$.items[0].parent.denied")).isTrue();
+    assertThat(JsonPath.<String>read(body, "$.items[0].parent.executionId")).isNull();
+    assertThat(JsonPath.<String>read(body, "$.items[0].rootExecutionId")).isNull();
+    assertThat(JsonPath.<String>read(body, "$.items[1].parent.executionId"))
+        .isEqualTo(readableParent.getId());
+    assertThat(JsonPath.<String>read(body, "$.items[1].rootExecutionId"))
+        .isEqualTo(readableParent.getId());
   }
 
   @Test

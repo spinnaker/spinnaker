@@ -31,15 +31,21 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.PermissionEvaluator;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -55,9 +61,10 @@ import org.springframework.web.server.ResponseStatusException;
  * is true, in which case the endpoint does not exist (404).
  *
  * <p>Authorization is READ on the path application, and executions of other applications are
- * dropped from the results. TODO: a summary's {@code parent} and {@code rootExecutionId} can name
- * an execution in an application the caller cannot read; decide whether to redact them unless the
- * caller can read that application (the execution graph plan, 3.9, authorizes per node).
+ * dropped from the results. A summary's {@code parent} and {@code rootExecutionId} can belong to
+ * another application, so they are named only when the caller can also read that application
+ * (otherwise {@code parent.denied} is set and the root is null), as the execution graph plan (3.9)
+ * does per node.
  */
 @Slf4j
 @RestController
@@ -70,12 +77,16 @@ public class ExecutionSummaryController {
 
   private final TaskController taskController;
   private final ExecutionRepository executionRepository;
+  private final PermissionEvaluator permissionEvaluator;
   private final Clock clock = Clock.systemUTC();
 
   public ExecutionSummaryController(
-      TaskController taskController, ExecutionRepository executionRepository) {
+      TaskController taskController,
+      ExecutionRepository executionRepository,
+      PermissionEvaluator permissionEvaluator) {
     this.taskController = taskController;
     this.executionRepository = executionRepository;
+    this.permissionEvaluator = permissionEvaluator;
   }
 
   /**
@@ -134,8 +145,11 @@ public class ExecutionSummaryController {
 
     boolean more = matching.size() > pageSize;
     List<PipelineExecution> page = more ? matching.subList(0, pageSize) : matching;
+    Predicate<String> canRead = readableApplications(application);
     List<ExecutionSummary> items =
-        page.stream().map(ExecutionSummaryProjector::project).collect(Collectors.toList());
+        page.stream()
+            .map(execution -> ExecutionSummaryProjector.project(execution, canRead))
+            .collect(Collectors.toList());
     String nextCursor = more ? Position.of(page.get(page.size() - 1)).encode() : null;
     return new ExecutionSummaryPage(items, serverTime, nextCursor);
   }
@@ -175,6 +189,23 @@ public class ExecutionSummaryController {
               .blockingGet());
     }
     return executions;
+  }
+
+  /**
+   * Whether the caller may READ an application, by the same check as {@code @PreAuthorize}. A
+   * parent or root execution can belong to another application, so each distinct application is
+   * checked once per request; the path application was authorized by the method annotation.
+   */
+  private Predicate<String> readableApplications(String application) {
+    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+    Map<String, Boolean> cache = new HashMap<>();
+    cache.put(application, true);
+    return other ->
+        other != null
+            && cache.computeIfAbsent(
+                other,
+                name ->
+                    permissionEvaluator.hasPermission(authentication, name, "APPLICATION", "READ"));
   }
 
   /** Newest first by build time (executions without one last), ties broken by id. */
