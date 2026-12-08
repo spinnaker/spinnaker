@@ -305,7 +305,7 @@ class AmazonBasicCredentialsLoaderSpec extends Specification{
     } as CredentialsDefinitionSource
 
     AmazonCredentialsParser<Account, NetflixAmazonCredentials> parser = new AmazonCredentialsParser<>(
-      Mock(AwsCredentialsProvider),
+      Mock(AWSCredentialsProvider),
       Mock(AmazonClientProvider),
       lookup,
       Mock(AWSAccountInfoLookupFactory),
@@ -346,7 +346,7 @@ class AmazonBasicCredentialsLoaderSpec extends Specification{
       defaultRegions: [new CredentialsConfig.Region(name: 'us-west-2', availabilityZones: ['us-west-2a'])]
     )
     AmazonCredentialsParser<Account, NetflixAmazonCredentials> parser = new AmazonCredentialsParser<>(
-      Mock(AwsCredentialsProvider),
+      Mock(AWSCredentialsProvider),
       Mock(AmazonClientProvider),
       Mock(AWSAccountInfoLookup),
       Mock(AWSAccountInfoLookupFactory),
