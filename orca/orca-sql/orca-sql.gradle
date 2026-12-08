@@ -35,7 +35,6 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-autoconfigure")
   implementation "org.springframework.boot:spring-boot-starter-json"
   implementation("org.jooq:jooq")
-  implementation("org.liquibase:liquibase-core")
   implementation("com.zaxxer:HikariCP")
   implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
   implementation("net.javacrumbs.shedlock:shedlock-spring:4.44.0")
@@ -45,6 +44,7 @@ dependencies {
   testImplementation(project(":orca-core-tck"))
   testImplementation(project(":orca-test-groovy"))
   testImplementation("io.spinnaker.kork:kork-sql-test")
+  testImplementation("io.spinnaker.kork:kork-artifacts-sql")
   testImplementation("io.strikt:strikt-core")
   testImplementation("org.assertj:assertj-core")
   testImplementation("org.junit.jupiter:junit-jupiter-api")
@@ -61,6 +61,7 @@ dependencies {
   testRuntimeOnly("org.postgresql:postgresql")
   testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")
   testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+  testImplementation(project(":orca-sql-migration"))
   testRuntimeOnly(project(":keiko-sql")) // so SpringLiquibaseProxy has changelog-keiko.yml
 }
 

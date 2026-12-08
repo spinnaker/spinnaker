@@ -20,13 +20,11 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.netflix.spinnaker.gate.model.front50.ServiceAccountPojo;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
-import com.netflix.spinnaker.gate.services.PermissionService;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import com.netflix.spinnaker.gate.services.internal.Front50Service;
 import com.netflix.spinnaker.kork.annotations.VisibleForTesting;
-import com.netflix.spinnaker.kork.core.RetrySupport;
 import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerServerException;
-import com.netflix.spinnaker.security.User;
-import java.time.Duration;
+import com.netflix.spinnaker.security.SpinnakerAuthorities;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -35,15 +33,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.authentication.preauth.PreAuthenticatedGrantedAuthoritiesUserDetailsService;
 
 /**
- * Provide details for pre-authenticated tokens using kork-security's deprecated User class. See
- * HeaderAuthConfig.authenticationProvider for background. If gate stops using this class, perhaps
- * replacing it with spring-security-core's User (or the UserDetails interface where sufficient),
- * this class can likely disappear. This also means teaching code that uses roles and
- * allowedAccounts from User to work with collections of GrantedAuthority instead.
+ * Provide details for pre-authenticated tokens. The resulting principal is a standard Spring
+ * Security User whose allowed accounts are ALLOWED_ACCOUNT_ authorities, like the other gate
+ * authentication mechanisms.
  */
 public class HeaderAuthenticationUserDetailsService
     extends PreAuthenticatedGrantedAuthoritiesUserDetailsService {
@@ -52,7 +49,7 @@ public class HeaderAuthenticationUserDetailsService
       LoggerFactory.getLogger(HeaderAuthenticationUserDetailsService.class);
   private static final String SERVICE_ACCOUNTS_CACHE_KEY = "serviceAccounts";
 
-  private final PermissionService permissionService;
+  private final AuthenticationService authenticationService;
 
   private final AllowedAccountsSupport allowedAccountsSupport;
 
@@ -60,15 +57,13 @@ public class HeaderAuthenticationUserDetailsService
 
   private final Cache<String, List<ServiceAccountPojo>> serviceAccountCache;
 
-  private final RetrySupport retrySupport = new RetrySupport();
-
   public HeaderAuthenticationUserDetailsService(
-      PermissionService permissionService,
+      AuthenticationService authenticationService,
       AllowedAccountsSupport allowedAccountsSupport,
       Front50Service front50Service,
       HeaderAuthProperties headerAuthProperties) {
     super();
-    this.permissionService = permissionService;
+    this.authenticationService = authenticationService;
     this.allowedAccountsSupport = allowedAccountsSupport;
     this.front50Service = front50Service;
     this.serviceAccountCache =
@@ -87,8 +82,8 @@ public class HeaderAuthenticationUserDetailsService
    *     AbstractPreAuthenticatedProcessingFilter.doAuthenticate
    * @param authorities authorities from the token. These come from
    *     HeaderAuthenticationDetailsSource.buildDetails. Currently ignored as authorities are
-   *     derived from roles in User objects.
-   * @return a kork User object that PreAuthenticatedAuthenticationProvider.authenticate uses to
+   *     derived from allowed accounts.
+   * @return a UserDetails object that PreAuthenticatedAuthenticationProvider.authenticate uses to
    *     build an authenticated PreAuthenticatedAuthenticationToken
    */
   @Override
@@ -97,7 +92,7 @@ public class HeaderAuthenticationUserDetailsService
 
     String email = token.getName();
 
-    // Service accounts are already logged in, skip permissionService.login()
+    // Service accounts are already logged in, skip authenticationService.login()
     if (!isServiceAccount(email)) {
       // Log the user in.  This invalidates the cache in gate, and logs the user
       // in to fiat.  What this actually means is:
@@ -106,36 +101,18 @@ public class HeaderAuthenticationUserDetailsService
       //
       // This way, subsequent calls to fiat to retrieve permissions for the user
       // are guaranteed to get them.  Without this, there are potentially races
-      // with role syncing in fiat.
-      retrySupport.retry(
-          () -> {
-            permissionService.login(email);
-            return null;
-          },
-          5,
-          Duration.ofMillis(2000),
-          false);
+      // with role syncing in fiat. AuthenticationService retries the login.
+      authenticationService.login("header", email);
     }
 
-    User user = new User();
-
-    // Part of UserDetails
-    user.setEmail(email);
-
-    // Neither firstName nor lastName are available in header auth (i.e. via
-    // X-SPINNAKER-USER).
-
-    // authorities are part of UserDetails, but they're derived from roles for
-    // User.  There's no setAuthorities method.
-
-    // Specific to User
-
-    // roles aren't available in header auth, so don't bother setting them, and
-    // pass an empty collection to filterAllowedAccounts
-    user.setAllowedAccounts(
-        allowedAccountsSupport.filterAllowedAccounts(email, Set.of() /* roles */));
-
-    return user;
+    // Neither firstName, lastName nor roles are available in header auth (i.e. via
+    // X-SPINNAKER-USER), so pass an empty collection of roles to filterAllowedAccounts and don't
+    // grant any role authorities.
+    return new User(
+        email,
+        "",
+        SpinnakerAuthorities.forRolesAndAccounts(
+            List.of(), allowedAccountsSupport.filterAllowedAccounts(email, Set.of() /* roles */)));
   }
 
   /**

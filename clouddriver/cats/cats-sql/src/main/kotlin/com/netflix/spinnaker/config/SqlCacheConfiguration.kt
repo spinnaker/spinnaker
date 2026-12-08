@@ -20,6 +20,7 @@ import com.netflix.spinnaker.cats.sql.cache.SqlUnknownAgentCleanupAgent
 import com.netflix.spinnaker.cats.cluster.ShardingFilter
 import com.netflix.spinnaker.clouddriver.cache.CustomSchedulableAgentIntervalProvider
 import com.netflix.spinnaker.clouddriver.cache.DiscoveryStatusNodeStatusProvider
+import com.netflix.spinnaker.clouddriver.security.AccountCredentialsProvider
 import com.netflix.spinnaker.clouddriver.sql.SqlAgent
 import com.netflix.spinnaker.clouddriver.sql.SqlProvider
 import com.netflix.spinnaker.kork.discovery.DiscoveryStatusListener
@@ -179,6 +180,7 @@ class SqlCacheConfiguration {
     sqlConstraints: SqlConstraints,
     cleanupProperties: SqlUnknownAgentCleanupProperties,
     shardingFilter: ShardingFilter,
+    accountCredentialsProvider: ObjectProvider<AccountCredentialsProvider>,
     @Value("\${cache-sharding.enabled:false}") shardingEnabled: Boolean,
     @Value("\${sql.table-namespace:#{null}}") tableNamespace: String?
   ): SqlUnknownAgentCleanupAgent =
@@ -189,7 +191,8 @@ class SqlCacheConfiguration {
       sqlNames = SqlNames(tableNamespace, sqlConstraints),
       cleanupProperties = cleanupProperties,
       shardingFilter = shardingFilter,
-      shardingEnabled = shardingEnabled
+      shardingEnabled = shardingEnabled,
+      accountCredentialsProvider = accountCredentialsProvider
     )
 
   @Bean

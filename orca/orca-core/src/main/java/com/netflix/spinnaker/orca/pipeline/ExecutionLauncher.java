@@ -41,6 +41,8 @@ import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl;
 import com.netflix.spinnaker.orca.pipeline.model.StageExecutionImpl;
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionNotFoundException;
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository;
+import com.netflix.spinnaker.orca.security.AllowedAccountsResolver;
+import com.netflix.spinnaker.security.AuthenticatedRequest;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.util.StringUtils;
 import java.time.Clock;
@@ -74,6 +76,7 @@ public class ExecutionLauncher {
   private final ExecutionConfigurationProperties executionConfigurationProperties;
   private final ProvidedIdRequestFilterConfigurationProperties
       providedIdRequestFilterConfigurationProperties;
+  private final AllowedAccountsResolver allowedAccountsResolver;
 
   @Autowired
   public ExecutionLauncher(
@@ -85,8 +88,8 @@ public class ExecutionLauncher {
       Optional<PipelineValidator> pipelineValidator,
       Optional<MeterRegistry> registry,
       ExecutionConfigurationProperties executionConfigurationProperties,
-      ProvidedIdRequestFilterConfigurationProperties
-          providedIdRequestFilterConfigurationProperties) {
+      ProvidedIdRequestFilterConfigurationProperties providedIdRequestFilterConfigurationProperties,
+      AllowedAccountsResolver allowedAccountsResolver) {
     this.objectMapper = objectMapper;
     this.executionRepository = executionRepository;
     this.executionRunner = executionRunner;
@@ -97,6 +100,7 @@ public class ExecutionLauncher {
     this.executionConfigurationProperties = executionConfigurationProperties;
     this.providedIdRequestFilterConfigurationProperties =
         providedIdRequestFilterConfigurationProperties;
+    this.allowedAccountsResolver = allowedAccountsResolver;
   }
 
   /** Start executing a top-level pipeline */
@@ -274,8 +278,9 @@ public class ExecutionLauncher {
                         config.get("source"), PipelineExecution.PipelineSource.class))
             .withSpelEvaluator(getString(config, "spelEvaluator"))
             .withTemplateVariables(getMap(config, "templateVariables"))
-            .withIncludeAllowedAccounts(
-                executionConfigurationProperties.isIncludeAllowedAccounts());
+            .withAllowedAccounts(
+                allowedAccountsResolver.resolve(
+                    AuthenticatedRequest.getSpinnakerUser().orElse(null)));
 
     if (providedIdRequestFilterConfigurationProperties.isEnabled()) {
       // Putting info from the MDC into the execution context is one step along
@@ -328,13 +333,11 @@ public class ExecutionLauncher {
     PipelineExecution.AuthenticationDetails auth = new PipelineExecution.AuthenticationDetails();
     auth.setUser(getString(config, "user"));
 
-    if (executionConfigurationProperties.isIncludeAllowedAccounts()) {
-      orchestration.setAuthentication(
-          PipelineExecutionImpl.AuthenticationHelper.build().orElse(auth));
-    } else {
-      orchestration.setAuthentication(
-          PipelineExecutionImpl.AuthenticationHelper.buildWithoutAccounts().orElse(auth));
-    }
+    orchestration.setAuthentication(
+        PipelineExecutionImpl.AuthenticationHelper.build(
+                allowedAccountsResolver.resolve(
+                    AuthenticatedRequest.getSpinnakerUser().orElse(null)))
+            .orElse(auth));
 
     orchestration.setOrigin((String) config.getOrDefault("origin", "unknown"));
     orchestration.setStartTimeExpiry((Long) config.get("startTimeExpiry"));
@@ -406,9 +409,9 @@ public class ExecutionLauncher {
               "ad-hoc execution of type: " + stage.getType() + " has been explicitly disabled");
         }
 
-        // if all users are allowed to execute this orchestration task, then check is complete
+        // If all users are allowed to execute this stage, continue validating the remaining stages.
         if (orchestrationType.get().isAllowAllUsers()) {
-          return;
+          continue;
         }
 
         // get user info to check if the user is permitted to perform this orchestration action

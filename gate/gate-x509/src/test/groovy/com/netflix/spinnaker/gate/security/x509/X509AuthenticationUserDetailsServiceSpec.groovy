@@ -1,11 +1,10 @@
 package com.netflix.spinnaker.gate.security.x509
 
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import com.netflix.spinnaker.fiat.model.UserPermission
 import com.netflix.spinnaker.fiat.model.resources.Role
 import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator
 import com.netflix.spinnaker.fiat.shared.FiatStatus
-import com.netflix.spinnaker.gate.services.PermissionService
+import com.netflix.spinnaker.gate.services.AuthenticationService
 import com.netflix.spinnaker.kork.dynamicconfig.DynamicConfigService
 import spock.lang.Specification
 
@@ -19,8 +18,6 @@ import java.util.concurrent.atomic.AtomicLong
 
 class X509AuthenticationUserDetailsServiceSpec extends Specification {
 
-  def registry = new SimpleMeterRegistry()
-
   def "should debounce login calls"() {
     given:
     def config = Stub(DynamicConfigService) {
@@ -29,16 +26,15 @@ class X509AuthenticationUserDetailsServiceSpec extends Specification {
     }
     def email = 'foo@bar.net'
     def view = new UserPermission(id: email).view
-    def perms = Mock(PermissionService)
+    def perms = Mock(AuthenticationService)
     def clock = new TestClock()
     def cert = Mock(X509Certificate)
     def userDetails = new X509AuthenticationUserDetailsService(clock)
     def fiatPermissionEvaluator = Mock(FiatPermissionEvaluator)
     def fiatStatus = Mock(FiatStatus)
-    userDetails.setPermissionService(perms)
+    userDetails.setAuthenticationService(perms)
     userDetails.setDynamicConfigService(config)
     userDetails.setFiatPermissionEvaluator(fiatPermissionEvaluator)
-    userDetails.registry = registry
     userDetails.setFiatStatus(fiatStatus)
     fiatPermissionEvaluator.getPermission(email) >> view
     fiatStatus.isEnabled() >> true
@@ -47,7 +43,7 @@ class X509AuthenticationUserDetailsServiceSpec extends Specification {
     userDetails.handleLogin(email, cert)
 
     then: "should call login"
-    1 * perms.login(email)
+    1 * perms.login("x509", email)
 
     when: "subsequent login during debounce window"
     clock.advanceTime(Duration.ofSeconds(30))
@@ -55,7 +51,7 @@ class X509AuthenticationUserDetailsServiceSpec extends Specification {
 
     then: "should not call login"
     1 * fiatPermissionEvaluator.hasCachedPermission(email) >> true
-    0 * perms.login(email)
+    0 * perms.login("x509", email)
 
     when: "subsequent login after debounce window"
     clock.advanceTime(Duration.ofMinutes(5))
@@ -63,45 +59,44 @@ class X509AuthenticationUserDetailsServiceSpec extends Specification {
 
     then: "should call login"
     1 * fiatPermissionEvaluator.hasCachedPermission(email) >> true
-    1 * perms.login(email)
+    1 * perms.login("x509", email)
 
     when: "login with no cached permission"
     fiatPermissionEvaluator.hasCachedPermission(email) >> false
     userDetails.handleLogin(email, cert)
 
     then: "should call login"
-    1 * perms.login(email)
+    1 * perms.login("x509", email)
   }
 
   def "should always login if debounceDisabled"() {
     given:
     def config = Mock(DynamicConfigService)
     def email = 'foo@bar.net'
-    def perms = Mock(PermissionService)
+    def perms = Mock(AuthenticationService)
     def clock = new TestClock()
     def cert = Mock(X509Certificate)
     def userDetails = new X509AuthenticationUserDetailsService(clock)
     def fiatPermissionEvaluator = Mock(FiatPermissionEvaluator)
     def fiatStatus = Mock(FiatStatus)
-    userDetails.setPermissionService(perms)
+    userDetails.setAuthenticationService(perms)
     userDetails.setDynamicConfigService(config)
     userDetails.setFiatPermissionEvaluator(fiatPermissionEvaluator)
     userDetails.setFiatStatus(fiatStatus)
-    userDetails.registry = registry
 
     when:
     userDetails.handleLogin(email, cert)
 
     then:
     1 * config.isEnabled('x509.loginDebounce', _) >> false
-    1 * perms.login(email)
+    1 * perms.login("x509", email)
 
     when:
     userDetails.handleLogin(email, cert)
 
     then:
     1 * config.isEnabled('x509.loginDebounce', _) >> false
-    1 * perms.login(email)
+    1 * perms.login("x509", email)
 
     when:
     clock.advanceTime(Duration.ofSeconds(30))
@@ -109,14 +104,14 @@ class X509AuthenticationUserDetailsServiceSpec extends Specification {
 
     then:
     1 * config.isEnabled('x509.loginDebounce', _) >> false
-    1 * perms.login(email)
+    1 * perms.login("x509", email)
   }
 
   def "should loginWithRoles if roleExtractor provided"() {
     given:
     def config = Mock(DynamicConfigService)
     def email = 'foo@bar.net'
-    def perms = Mock(PermissionService)
+    def perms = Mock(AuthenticationService)
     def clock = new TestClock()
     def cert = Mock(X509Certificate)
     def rolesExtractor = Mock(X509RolesExtractor)
@@ -124,12 +119,11 @@ class X509AuthenticationUserDetailsServiceSpec extends Specification {
     def fiatPermissionEvaluator = Mock(FiatPermissionEvaluator)
     def fiatStatus = Mock(FiatStatus)
     def roles
-    userDetails.setPermissionService(perms)
+    userDetails.setAuthenticationService(perms)
     userDetails.setDynamicConfigService(config)
     userDetails.setRolesExtractor(rolesExtractor)
     userDetails.setFiatPermissionEvaluator(fiatPermissionEvaluator)
     userDetails.setFiatStatus(fiatStatus)
-    userDetails.registry = registry
 
     def view = new UserPermission(id: email, roles: [new Role('bish')]).view
 
@@ -140,7 +134,7 @@ class X509AuthenticationUserDetailsServiceSpec extends Specification {
     then:
     1 * rolesExtractor.fromCertificate(cert) >> ['foo', 'bar']
     1 * config.isEnabled('x509.loginDebounce', _) >> false
-    1 * perms.loginWithRoles(email, [email, 'foo', 'bar'])
+    1 * perms.loginWithRoles("x509", email, [email, 'foo', 'bar'])
     1 * fiatPermissionEvaluator.getPermission(email) >> view
 
     and: 'the roles retrieved from fiatPermissionEvaluator are also added to the list of returned roles'
@@ -153,7 +147,7 @@ class X509AuthenticationUserDetailsServiceSpec extends Specification {
     then:
     1 * rolesExtractor.fromCertificate(cert) >> ['foo', 'bar']
     1 * config.isEnabled('x509.loginDebounce', _) >> false
-    1 * perms.loginWithRoles(email, [email, 'foo', 'bar'])
+    1 * perms.loginWithRoles("x509", email, [email, 'foo', 'bar'])
     0 * fiatPermissionEvaluator.getPermission(email) >> view
 
     and: 'no roles are retrieved from fiatPermissionEvaluator when fiat is disabled'

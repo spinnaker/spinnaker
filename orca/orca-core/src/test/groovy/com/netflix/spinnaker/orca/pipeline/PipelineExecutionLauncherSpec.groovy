@@ -26,6 +26,7 @@ import javax.annotation.Nonnull
 import java.time.Clock
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository
+import com.netflix.spinnaker.orca.security.AllowedAccountsResolver
 import com.netflix.spinnaker.orca.test.TestConfiguration
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -54,7 +55,8 @@ class PipelineExecutionLauncherSpec extends Specification {
       Optional.of(pipelineValidator),
       Optional.<MeterRegistry> empty(),
       new ExecutionConfigurationProperties(),
-      providedIdRequestFilterConfigurationProperties
+      providedIdRequestFilterConfigurationProperties,
+      new AllowedAccountsResolver(Optional.empty(), Optional.empty(), new ExecutionConfigurationProperties())
     )
   }
 
@@ -79,6 +81,7 @@ class PipelineExecutionLauncherSpec extends Specification {
         registerSingleton("executionConfigurationProperties", new ExecutionConfigurationProperties())
         registerSingleton("registry", new SimpleMeterRegistry())
       }
+      register(AllowedAccountsResolver)
       register(ExecutionLauncher)
       refresh()
     }
@@ -108,6 +111,7 @@ class PipelineExecutionLauncherSpec extends Specification {
         registerSingleton("registry", new SimpleMeterRegistry())
         registerSingleton("providedIdRequestFilterConfigurationProperties", new ProvidedIdRequestFilterConfigurationProperties())
       }
+      register(AllowedAccountsResolver)
       register(ExecutionLauncher)
       refresh()
     }

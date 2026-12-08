@@ -27,6 +27,8 @@ import com.netflix.spinnaker.cats.cluster.NoopShardingFilter
 import com.netflix.spinnaker.cats.cluster.ShardingFilter
 import com.netflix.spinnaker.clouddriver.core.provider.agent.Namespace.INSTANCES
 import com.netflix.spinnaker.clouddriver.core.provider.agent.Namespace.SERVER_GROUPS
+import com.netflix.spinnaker.clouddriver.security.AccountCredentials
+import com.netflix.spinnaker.clouddriver.security.AccountCredentialsProvider
 import com.netflix.spinnaker.config.SqlConstraints
 import com.netflix.spinnaker.config.SqlConstraintsInitializer
 import com.netflix.spinnaker.config.SqlConstraintsProperties
@@ -123,6 +125,75 @@ class SqlUnknownAgentCleanupAgentTest : JUnit5Minutests {
         }
       }
     }
+    // An account that is still configured must not lose its data just because its agents are missing,
+    // e.g. while the account is being updated, or after a failed update.
+    context("accounts still present in the credentials repositories") {
+      deriveFixture {
+        // only prod has running agents, test is the account whose agents are missing
+        fixture.providerAgents.add(prodCachingAgent())
+        seedDatabase(includeTestAccount = true, includeProdAccount = true)
+        fixture
+      }
+
+      test("data of a configured account with no agents is not deleted") {
+        fixture.configuredAccounts("test", "prod")
+
+        subject().run()
+
+        expectThat(selectAllResources()).hasSize(2)
+        expectThat(selectAllRels()).hasSize(2)
+      }
+
+      test("data of an account that is no longer configured is still deleted") {
+        fixture.configuredAccounts("prod")
+
+        subject().run()
+
+        expectThat(selectAllResources()).hasSize(1)[0].isEqualTo("aws:instances:prod:us-east-1:i-abcd1234")
+        expectThat(selectAllRels()).hasSize(1)
+      }
+
+      test("account names are matched on the whole name, not a prefix of it") {
+        fixture.configuredAccounts("tes", "test-2")
+
+        subject().run()
+
+        expectThat(selectAllResources()).hasSize(1)[0].isEqualTo("aws:instances:prod:us-east-1:i-abcd1234")
+      }
+
+      test("account names containing a slash are matched") {
+        dslContext.update(table("cats_v1_instances"))
+          .set(field("agent"), "team/test/TestAgent")
+          .where(field("agent").eq("test/TestAgent"))
+          .execute()
+        fixture.configuredAccounts("team/test", "prod")
+
+        subject().run()
+
+        expectThat(selectAllResources()).hasSize(2)
+      }
+
+      test("protection can be disabled") {
+        fixture.configuredAccounts("test", "prod")
+        val props = defaultCleanupProperties().apply { protectConfiguredAccounts = false }
+
+        subject(cleanupProperties = props).run()
+
+        expectThat(selectAllResources()).hasSize(1)[0].isEqualTo("aws:instances:prod:us-east-1:i-abcd1234")
+      }
+
+      test("nothing is deleted when the configured accounts can't be read") {
+        fixture.accountCredentialsProvider = mockk {
+          every { all } throws IllegalStateException("repository unavailable")
+        }
+
+        subject().run()
+
+        expectThat(selectAllResources()).hasSize(2)
+        expectThat(selectAllRels()).hasSize(2)
+      }
+    }
+
     context("add caching agent for uninstantiated custom resource definition") {
       deriveFixture {
         fixture.providerAgents.add(unregisteredCustomResourceCachingAgent())
@@ -419,6 +490,17 @@ class SqlUnknownAgentCleanupAgentTest : JUnit5Minutests {
     )
     val registry = SimpleMeterRegistry()
 
+    /** When set, the cleanup agent consults it for the accounts that are still configured. */
+    var accountCredentialsProvider: AccountCredentialsProvider? = null
+
+    fun configuredAccounts(vararg names: String) {
+      accountCredentialsProvider = mockk {
+        every { all } returns names.map { name ->
+          mockk<AccountCredentials<*>> { every { this@mockk.name } returns name }
+        }.toSet()
+      }
+    }
+
     fun defaultCleanupProperties(): SqlUnknownAgentCleanupProperties =
       SqlUnknownAgentCleanupProperties().apply { minRecordAgeSeconds = 0 }
 
@@ -434,7 +516,8 @@ class SqlUnknownAgentCleanupAgentTest : JUnit5Minutests {
         defaultSqlNames(),
         cleanupProperties,
         shardingFilter,
-        shardingEnabled
+        shardingEnabled,
+        accountCredentialsProvider?.let { StaticObjectProvider(it) }
       )
 
     /**
@@ -622,11 +705,11 @@ class SqlUnknownAgentCleanupAgentTest : JUnit5Minutests {
   }
 
   /** Simple ObjectProvider wrapper for test injection */
-  private inner class StaticObjectProvider(val obj: ProviderRegistry) : ObjectProvider<ProviderRegistry> {
-    override fun getIfUnique(): ProviderRegistry = obj
-    override fun getObject(vararg args: Any?): ProviderRegistry = obj
-    override fun getObject(): ProviderRegistry = obj
-    override fun getIfAvailable(): ProviderRegistry = obj
+  private inner class StaticObjectProvider<T : Any>(val obj: T) : ObjectProvider<T> {
+    override fun getIfUnique(): T = obj
+    override fun getObject(vararg args: Any?): T = obj
+    override fun getObject(): T = obj
+    override fun getIfAvailable(): T = obj
   }
 
   /** Test sharding filter that allows all agents (simulates non-sharded deployment) */

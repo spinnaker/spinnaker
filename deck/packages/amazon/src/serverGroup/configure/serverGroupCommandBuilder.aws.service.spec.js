@@ -144,7 +144,7 @@ describe('Service: awsServerGroup', function () {
       var serverGroup = {
         asg: {
           availabilityZones: [],
-          vpczoneIdentifier: '',
+          vpcZoneIdentifier: '',
           suspendedProcesses: [
             { processName: 'Launch' },
             { processName: 'Terminate' },
@@ -162,7 +162,7 @@ describe('Service: awsServerGroup', function () {
       var serverGroup = {
         asg: {
           availabilityZones: [],
-          vpczoneIdentifier: '',
+          vpcZoneIdentifier: '',
           suspendedProcesses: [],
         },
         launchTemplate: mockLaunchTemplate,
@@ -173,13 +173,92 @@ describe('Service: awsServerGroup', function () {
       expect(command.useSourceCapacity).toBe(true);
     });
 
+    describe('derives subnet type and VPC from the ASG zone identifier', function () {
+      beforeEach(function () {
+        SubnetReader.listSubnets.mockReturnValue(
+          Promise.resolve([{ id: 'subnet-1', purpose: 'internal', vpcId: 'vpc-1' }]),
+        );
+      });
+
+      [
+        { desc: 'vpcZoneIdentifier', asg: { vpcZoneIdentifier: 'subnet-1,subnet-2' } },
+        { desc: 'legacy vpczoneIdentifier', asg: { vpczoneIdentifier: 'subnet-1,subnet-2' } },
+      ].forEach((test) => {
+        it(`reads ${test.desc}`, async function () {
+          const serverGroup = {
+            asg: { availabilityZones: [], suspendedProcesses: [], ...test.asg },
+            launchTemplate: mockLaunchTemplate,
+          };
+          const command = await testContext.service.buildServerGroupCommandFromExisting({}, serverGroup);
+
+          expect(command.subnetType).toBe('internal');
+          expect(command.vpcId).toBe('vpc-1');
+        });
+      });
+    });
+
+    describe('copies access to instance tags in instance metadata from the source launch template', function () {
+      [
+        { instanceMetadataTags: 'enabled', expected: true },
+        { instanceMetadataTags: 'disabled', expected: false },
+        { instanceMetadataTags: undefined, expected: undefined },
+      ].forEach(({ instanceMetadataTags, expected }) => {
+        it(`sets enableInstanceMetadataTags to ${expected} when the source has ${instanceMetadataTags}`, async function () {
+          const serverGroup = {
+            asg: {
+              availabilityZones: [],
+              vpcZoneIdentifier: '',
+              suspendedProcesses: [],
+            },
+            launchTemplate: createCustomMockLaunchTemplate('test-lt', {
+              ...mockLaunchTemplateData,
+              metadataOptions: { ...mockLaunchTemplateData.metadataOptions, instanceMetadataTags },
+            }),
+          };
+
+          const command = await testContext.service.buildServerGroupCommandFromExisting({}, serverGroup);
+
+          expect(command.enableInstanceMetadataTags).toBe(expected);
+          expect(command.requireIMDSv2).toBe(true);
+        });
+      });
+    });
+
+    describe('copies the key pair from the source server group', function () {
+      const asg = { availabilityZones: [], vpcZoneIdentifier: '', suspendedProcesses: [] };
+
+      [
+        { keyName: 'test-keypair', expected: 'test-keypair' },
+        { keyName: undefined, expected: '' },
+      ].forEach(({ keyName, expected }) => {
+        it(`sets keyPair to '${expected}' when the source launch template has key name ${keyName}`, async function () {
+          const serverGroup = {
+            asg,
+            launchTemplate: createCustomMockLaunchTemplate('test-lt', { ...mockLaunchTemplateData, keyName }),
+          };
+
+          const command = await testContext.service.buildServerGroupCommandFromExisting({}, serverGroup);
+
+          expect(command.keyPair).toBe(expected);
+        });
+
+        it(`sets keyPair to '${expected}' when the source launch configuration has key name ${keyName}`, async function () {
+          const serverGroup = { asg, launchConfig: { instanceType: 'r5.large', securityGroups: [], keyName } };
+
+          const command = await testContext.service.buildServerGroupCommandFromExisting({}, serverGroup);
+
+          expect(command.keyPair).toBe(expected);
+        });
+      });
+    });
+
     describe('extracts properties from server group correctly', function () {
       const sgCommon = {
         ...mockServerGroup,
         asg: {
           autoScalingGroupName: 'myasg-test-v000',
           availabilityZones: [],
-          vpczoneIdentifier: '',
+          vpcZoneIdentifier: '',
           suspendedProcesses: [],
           enabledMetrics: [],
         },

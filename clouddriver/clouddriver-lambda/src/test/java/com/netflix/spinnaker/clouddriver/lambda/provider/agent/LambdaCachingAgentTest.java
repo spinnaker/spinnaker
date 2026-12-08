@@ -29,10 +29,13 @@ import com.netflix.spinnaker.cats.provider.DefaultProviderCache;
 import com.netflix.spinnaker.cats.provider.ProviderCache;
 import com.netflix.spinnaker.clouddriver.aws.security.AmazonClientProvider;
 import com.netflix.spinnaker.clouddriver.aws.security.NetflixAmazonCredentials;
+import com.netflix.spinnaker.clouddriver.cache.OnDemandMetricsSupportable;
 import com.netflix.spinnaker.clouddriver.core.limits.ServiceLimitConfiguration;
 import com.netflix.spinnaker.clouddriver.lambda.cache.Keys;
 import com.netflix.spinnaker.clouddriver.lambda.service.LambdaService;
 import com.netflix.spinnaker.config.LambdaServiceConfig;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -52,6 +55,7 @@ public class LambdaCachingAgentTest {
       mock(ServiceLimitConfiguration.class);
   private LambdaCachingAgent lambdaCachingAgent;
   private final ProviderCache cache = mock(ProviderCache.class);
+  private final MeterRegistry registry = new SimpleMeterRegistry();
 
   @BeforeEach
   public void setup() {
@@ -65,7 +69,15 @@ public class LambdaCachingAgentTest {
             netflixAmazonCredentials,
             REGION,
             config,
-            serviceLimitConfiguration);
+            serviceLimitConfiguration,
+            registry);
+  }
+
+  @Test
+  void onDemandMetricsAreRecordedInTheSuppliedRegistry() {
+    lambdaCachingAgent.getMetricsSupport().countOnDemand();
+
+    assertThat(registry.counter(OnDemandMetricsSupportable.ON_DEMAND_COUNT).count()).isEqualTo(1);
   }
 
   @Test

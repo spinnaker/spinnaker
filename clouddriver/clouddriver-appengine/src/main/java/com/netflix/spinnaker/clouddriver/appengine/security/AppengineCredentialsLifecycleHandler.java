@@ -17,6 +17,7 @@
 package com.netflix.spinnaker.clouddriver.appengine.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.netflix.spinnaker.cats.agent.Agent;
 import com.netflix.spinnaker.clouddriver.appengine.provider.AppengineProvider;
 import com.netflix.spinnaker.clouddriver.appengine.provider.agent.AppengineLoadBalancerCachingAgent;
 import com.netflix.spinnaker.clouddriver.appengine.provider.agent.AppenginePlatformApplicationCachingAgent;
@@ -38,13 +39,13 @@ public class AppengineCredentialsLifecycleHandler
 
   @Override
   public void credentialsAdded(AppengineNamedAccountCredentials credentials) {
-    addAgentFor(credentials);
+    appengineProvider.addAgents(buildAgentsFor(credentials));
   }
 
   @Override
   public void credentialsUpdated(AppengineNamedAccountCredentials credentials) {
-    appengineProvider.removeAgentsForAccounts(Collections.singleton(credentials.getName()));
-    addAgentFor(credentials);
+    appengineProvider.replaceAgentsForAccounts(
+        Collections.singleton(credentials.getName()), buildAgentsFor(credentials));
   }
 
   @Override
@@ -52,14 +53,13 @@ public class AppengineCredentialsLifecycleHandler
     appengineProvider.removeAgentsForAccounts(Collections.singleton(credentials.getName()));
   }
 
-  private void addAgentFor(AppengineNamedAccountCredentials credentials) {
-    appengineProvider.addAgents(
-        List.of(
-            new AppengineServerGroupCachingAgent(
-                credentials.getName(), credentials, objectMapper, registry),
-            new AppengineLoadBalancerCachingAgent(
-                credentials.getName(), credentials, objectMapper, registry),
-            new AppenginePlatformApplicationCachingAgent(
-                credentials.getName(), credentials, objectMapper)));
+  private List<Agent> buildAgentsFor(AppengineNamedAccountCredentials credentials) {
+    return List.of(
+        new AppengineServerGroupCachingAgent(
+            credentials.getName(), credentials, objectMapper, registry),
+        new AppengineLoadBalancerCachingAgent(
+            credentials.getName(), credentials, objectMapper, registry),
+        new AppenginePlatformApplicationCachingAgent(
+            credentials.getName(), credentials, objectMapper));
   }
 }

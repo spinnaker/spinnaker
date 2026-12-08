@@ -20,82 +20,210 @@ package com.netflix.spinnaker.gate.services;
 import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator;
 import com.netflix.spinnaker.fiat.shared.FiatService;
 import com.netflix.spinnaker.fiat.shared.FiatStatus;
+import com.netflix.spinnaker.gate.retrofit.UpstreamBadRequest;
+import com.netflix.spinnaker.gate.services.internal.Front50Service;
+import com.netflix.spinnaker.kork.core.RetrySupport;
 import com.netflix.spinnaker.kork.retrofit.Retrofit2SyncCall;
+import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerServerException;
 import com.netflix.spinnaker.security.AuthenticatedRequest;
-import io.micrometer.core.annotation.Counted;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.Set;
-import lombok.RequiredArgsConstructor;
-import lombok.Setter;
+import java.util.function.Supplier;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
-import org.springframework.stereotype.Service;
+import org.springframework.stereotype.Component;
+import retrofit2.Call;
 
-/** Facade for logging in an authenticated user and obtaining Fiat authorities. */
+/**
+ * The single place where Gate logs a user in to (and out of) Fiat, whatever mechanism authenticated
+ * them.
+ *
+ * <p>Every login retries and records the {@code fiat.login} metric tagged with the authentication
+ * {@code type}, so the mechanisms (oauth2, x509, saml, ldap, iap) no longer differ in how they
+ * treat a Fiat outage: once the retries are exhausted the login fails.
+ */
 @Log4j2
-@Service
-@RequiredArgsConstructor
+@Component
 public class AuthenticationService {
+  static final int LOGIN_ATTEMPTS = 5;
+  static final Duration LOGIN_RETRY_BACKOFF = Duration.ofSeconds(2);
+
   private final FiatStatus fiatStatus;
   private final FiatService fiatService;
   private final FiatPermissionEvaluator permissionEvaluator;
+  private final Front50Service front50Service;
+  private final MeterRegistry registry;
+  private final RetrySupport retrySupport;
+  private final Duration retryBackoff;
 
-  @Setter(
-      onParam_ = {@Qualifier("fiatLoginService")},
-      onMethod_ = {@Autowired(required = false)})
   private FiatService fiatLoginService;
 
-  private FiatService getFiatServiceForLogin() {
-    return fiatLoginService != null ? fiatLoginService : fiatService;
+  @Autowired
+  public AuthenticationService(
+      FiatStatus fiatStatus,
+      FiatService fiatService,
+      FiatPermissionEvaluator permissionEvaluator,
+      Front50Service front50Service,
+      MeterRegistry registry) {
+    this(
+        fiatStatus,
+        fiatService,
+        permissionEvaluator,
+        front50Service,
+        registry,
+        new RetrySupport(),
+        LOGIN_RETRY_BACKOFF);
   }
 
-  @Counted("fiat.login")
-  public Collection<? extends GrantedAuthority> login(String userid) {
-    if (!fiatStatus.isEnabled()) {
-      return Set.of();
+  AuthenticationService(
+      FiatStatus fiatStatus,
+      FiatService fiatService,
+      FiatPermissionEvaluator permissionEvaluator,
+      Front50Service front50Service,
+      MeterRegistry registry,
+      RetrySupport retrySupport,
+      Duration retryBackoff) {
+    this.fiatStatus = fiatStatus;
+    this.fiatService = fiatService;
+    this.permissionEvaluator = permissionEvaluator;
+    this.front50Service = front50Service;
+    this.registry = registry;
+    this.retrySupport = retrySupport;
+    this.retryBackoff = retryBackoff;
+  }
+
+  @Autowired(required = false)
+  public void setFiatLoginService(@Qualifier("fiatLoginService") FiatService fiatLoginService) {
+    this.fiatLoginService = fiatLoginService;
+  }
+
+  /**
+   * Logs the user in to Fiat, letting Fiat resolve their roles.
+   *
+   * @param type the authentication mechanism, used as the {@code type} tag of {@code fiat.login}
+   */
+  public void login(String type, String username) {
+    login(type, username, () -> fiatLogin().loginUser(username), Set.of());
+  }
+
+  /** Logs the user in to Fiat with the roles the authentication mechanism supplied. */
+  public void loginWithRoles(String type, String username, Collection<String> roles) {
+    login(type, username, () -> fiatLogin().loginWithRoles(username, roles), roles);
+  }
+
+  /** Logs in with the roles when there are any, otherwise lets Fiat resolve them. */
+  public void loginWithRolesIfPresent(String type, String username, Collection<String> roles) {
+    if (roles == null || roles.isEmpty()) {
+      login(type, username);
+    } else {
+      loginWithRoles(type, username, roles);
     }
-
-    return AuthenticatedRequest.allowAnonymous(
-        () -> {
-          Retrofit2SyncCall.execute(getFiatServiceForLogin().loginUser(userid));
-          return resolveAuthorities(userid);
-        });
   }
 
-  @Counted("fiat.login")
-  public Collection<? extends GrantedAuthority> loginWithRoles(
-      String userid, Collection<String> roles) {
-    if (!fiatStatus.isEnabled()) {
-      return Set.of();
-    }
-
-    return AuthenticatedRequest.allowAnonymous(
-        () -> {
-          Retrofit2SyncCall.execute(getFiatServiceForLogin().loginWithRoles(userid, roles));
-          return resolveAuthorities(userid);
-        });
-  }
-
-  @Counted("fiat.logout")
-  public void logout(String userid) {
+  public void logout(String username) {
     if (!fiatStatus.isEnabled()) {
       return;
     }
-
-    Retrofit2SyncCall.execute(getFiatServiceForLogin().logoutUser(userid));
-    permissionEvaluator.invalidatePermission(userid);
+    try {
+      Retrofit2SyncCall.execute(fiatLogin().logoutUser(username));
+      permissionEvaluator.invalidatePermission(username);
+    } catch (SpinnakerServerException e) {
+      throw UpstreamBadRequest.classifyError(e);
+    }
   }
 
-  private Collection<? extends GrantedAuthority> resolveAuthorities(String userid) {
-    permissionEvaluator.invalidatePermission(userid);
-    var permission = permissionEvaluator.getPermission(userid);
+  /**
+   * Reads back the authorities Fiat holds for a user that was just logged in, bypassing the local
+   * permission cache.
+   *
+   * @throws UsernameNotFoundException when Fiat has no such user
+   */
+  public Collection<? extends GrantedAuthority> resolveAuthorities(String username) {
+    if (!fiatStatus.isEnabled()) {
+      return Set.of();
+    }
+    permissionEvaluator.invalidatePermission(username);
+    var permission = permissionEvaluator.getPermission(username);
     if (permission == null) {
       throw new UsernameNotFoundException(
-          String.format("No user found in Fiat named '%s'", userid));
+          String.format("No user found in Fiat named '%s'", username));
     }
     return permission.toGrantedAuthorities();
+  }
+
+  /**
+   * Whether the name belongs to a Front50 service account. Service accounts are already logged in
+   * to Fiat, so mechanisms skip {@link #login} for them.
+   */
+  public boolean isServiceAccount(String username) {
+    if (username == null || !fiatStatus.isEnabled()) {
+      return false;
+    }
+    try {
+      var serviceAccounts = Retrofit2SyncCall.execute(front50Service.getServiceAccounts());
+      return serviceAccounts != null
+          && serviceAccounts.stream().anyMatch(sa -> username.equalsIgnoreCase(sa.getName()));
+    } catch (SpinnakerServerException e) {
+      log.warn("Could not get list of service accounts.", e);
+      return false;
+    }
+  }
+
+  private void login(
+      String type, String username, Supplier<Call<Void>> loginCall, Collection<String> roles) {
+    if (!fiatStatus.isEnabled()) {
+      return;
+    }
+    // Fiat rejects a blank user, and retrying that would only stall the login.
+    if (username == null || username.isBlank()) {
+      throw new BadCredentialsException("Cannot log in to Fiat without a username");
+    }
+
+    boolean success = false;
+    try {
+      retrySupport.retry(
+          () ->
+              AuthenticatedRequest.allowAnonymous(
+                  () -> {
+                    try {
+                      Retrofit2SyncCall.execute(loginCall.get());
+                    } catch (SpinnakerServerException e) {
+                      throw UpstreamBadRequest.classifyError(e);
+                    }
+                    permissionEvaluator.invalidatePermission(username);
+                    return null;
+                  }),
+          LOGIN_ATTEMPTS,
+          retryBackoff,
+          false);
+      log.debug(
+          "Successful {} authentication (user: {}, roleCount: {}, roles: {})",
+          type,
+          username,
+          roles.size(),
+          roles);
+      success = true;
+    } catch (RuntimeException e) {
+      log.debug(
+          "Unsuccessful {} authentication (user: {}, roleCount: {}, roles: {})",
+          type,
+          username,
+          roles.size(),
+          roles,
+          e);
+      throw e;
+    } finally {
+      registry.counter("fiat.login", "type", type, "success", String.valueOf(success)).increment();
+    }
+  }
+
+  private FiatService fiatLogin() {
+    return fiatLoginService != null ? fiatLoginService : fiatService;
   }
 }

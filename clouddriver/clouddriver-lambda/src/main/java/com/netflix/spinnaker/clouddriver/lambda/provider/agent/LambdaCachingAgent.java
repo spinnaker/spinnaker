@@ -52,7 +52,6 @@ import com.netflix.spinnaker.kork.exceptions.SpinnakerException;
 import com.netflix.spinnaker.moniker.Moniker;
 import com.netflix.spinnaker.moniker.Namer;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -84,7 +83,8 @@ public class LambdaCachingAgent implements CachingAgent, AccountAware, OnDemandA
       NetflixAmazonCredentials account,
       String region,
       LambdaServiceConfig lambdaServiceConfig,
-      ServiceLimitConfiguration serviceLimitConfiguration) {
+      ServiceLimitConfiguration serviceLimitConfiguration,
+      MeterRegistry registry) {
     this(
         objectMapper,
         amazonClientProvider,
@@ -92,6 +92,7 @@ public class LambdaCachingAgent implements CachingAgent, AccountAware, OnDemandA
         region,
         lambdaServiceConfig,
         serviceLimitConfiguration,
+        registry,
         new LambdaTagNamer());
   }
 
@@ -103,10 +104,11 @@ public class LambdaCachingAgent implements CachingAgent, AccountAware, OnDemandA
       String region,
       LambdaServiceConfig lambdaServiceConfig,
       ServiceLimitConfiguration serviceLimitConfiguration,
+      MeterRegistry registry,
       Namer<LambdaResource> naming) {
     this.account = account;
     this.region = region;
-    this.registry = new SimpleMeterRegistry();
+    this.registry = registry;
     this.metricsSupport =
         new OnDemandMetricsSupport(
             registry,

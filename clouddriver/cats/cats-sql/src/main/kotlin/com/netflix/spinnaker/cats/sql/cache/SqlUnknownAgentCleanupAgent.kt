@@ -26,6 +26,7 @@ import com.netflix.spinnaker.cats.sql.SqlUtil
 import com.netflix.spinnaker.cats.sql.cluster.SqlCachingPodsObserver
 import com.netflix.spinnaker.clouddriver.cache.CustomScheduledAgent
 import com.netflix.spinnaker.clouddriver.core.provider.CoreProvider
+import com.netflix.spinnaker.clouddriver.security.AccountCredentialsProvider
 import com.netflix.spinnaker.clouddriver.sql.SqlAgent
 import com.netflix.spinnaker.config.ConnectionPools
 import com.netflix.spinnaker.config.SqlUnknownAgentCleanupProperties
@@ -43,6 +44,11 @@ import org.springframework.beans.factory.ObjectProvider
 /**
  * Intermittently scans the entire database looking for records created by caching agents that
  * are no longer configured.
+ *
+ * The set of live agents is a point-in-time snapshot of what the providers currently report, and
+ * accounts can briefly have no agents while their credentials are being updated (or if an update
+ * fails part way through). So records that belong to an account that is still present in the
+ * credentials repositories are never deleted, see [SqlUnknownAgentCleanupProperties.protectConfiguredAccounts].
  */
 class SqlUnknownAgentCleanupAgent(
   private val providerRegistry: ObjectProvider<ProviderRegistry>,
@@ -51,13 +57,15 @@ class SqlUnknownAgentCleanupAgent(
   private val sqlNames: SqlNames,
   private val cleanupProperties: SqlUnknownAgentCleanupProperties,
   private val shardingFilter: ShardingFilter,
-  private val shardingEnabled: Boolean
+  private val shardingEnabled: Boolean,
+  private val accountCredentialsProvider: ObjectProvider<AccountCredentialsProvider>? = null
 ) : RunnableAgent, CustomScheduledAgent, SqlAgent {
 
   private val log by lazy { LoggerFactory.getLogger(javaClass) }
 
   private val deletedMetricName = "sql.cacheCleanupAgent.dataTypeRecordsDeleted"
   private val timingMetricName = "sql.cacheCleanupAgent.dataTypeCleanupDuration"
+  private val protectedMetricName = "sql.cacheCleanupAgent.dataTypeRecordsProtected"
 
   override fun run() {
     log.info("Scanning for cache records to cleanup")
@@ -84,7 +92,12 @@ class SqlUnknownAgentCleanupAgent(
       }
     }
 
-    val runState = RunState(agentTypes)
+    val configuredAccounts = findConfiguredAccountNames() ?: run {
+      log.warn("Unable to determine configured accounts, skipping cleanup to avoid deleting valid data")
+      return
+    }
+
+    val runState = RunState(agentTypes, configuredAccounts)
 
     val numDataTypes = agentDataTypes.size
     log.info("Found {} cache data types generated from {} agent types", numDataTypes, agentTypes.size)
@@ -143,6 +156,8 @@ class SqlUnknownAgentCleanupAgent(
       .intoResultSet()
 
     val cleanedAgentTypes = mutableSetOf<String>()
+    val protectedAgentTypes = mutableSetOf<String>()
+    var protectedCount = 0L
     val idsToClean = mutableListOf<String>()
     val skippedMissingLastUpdated = mutableListOf<String>()
     val now = System.currentTimeMillis()
@@ -152,6 +167,14 @@ class SqlUnknownAgentCleanupAgent(
       // Column 2 is "agent" (RESOURCE) or "rel_agent" (RELATIONSHIP)
       val agentType = processRelAgentTypeValue(rs.getString(2))
       if (state.agentTypes.contains(agentType)) {
+        continue
+      }
+
+      // No live agent claims this record, but its account is still configured. The agents are most
+      // likely mid-update (or failed to be re-created), not gone for good, so leave the data alone.
+      if (belongsToConfiguredAccount(agentType, state.configuredAccounts)) {
+        protectedAgentTypes.add(agentType)
+        protectedCount++
         continue
       }
 
@@ -182,6 +205,16 @@ class SqlUnknownAgentCleanupAgent(
       // Column 1 is "id" (RESOURCE) or "uuid" (RELATIONSHIP) - the primary key
       idsToClean.add(rs.getString(1))
       cleanedAgentTypes.add(agentType)
+    }
+
+    if (protectedCount > 0) {
+      log.warn(
+        "Skipped $protectedCount records in '$tableName' for data type '$dataType' that have no running " +
+          "caching agent but belong to accounts that are still configured ($protectedAgentTypes)"
+      )
+      registry
+        .counter(protectedMetricName, "dataType", dataType, "table", cacheTable.name)
+        .increment(protectedCount.toDouble())
     }
 
     if (idsToClean.isNotEmpty()) {
@@ -266,10 +299,50 @@ class SqlUnknownAgentCleanupAgent(
   }
 
   /**
+   * Returns the names of all accounts currently present in the credentials repositories, an empty
+   * set when protection is disabled or no provider is available, or null if they can't be read.
+   */
+  private fun findConfiguredAccountNames(): Set<String>? {
+    if (!cleanupProperties.protectConfiguredAccounts) {
+      return emptySet()
+    }
+    val provider = accountCredentialsProvider?.ifAvailable ?: return emptySet()
+    return try {
+      provider.all.mapNotNull { it.name }.toSet()
+    } catch (e: Exception) {
+      log.error("Failed to read configured accounts", e)
+      null
+    }
+  }
+
+  /**
+   * Agent types are generally formatted as `{account}/{region}/{AgentName}` (or `{account}/{AgentName}`),
+   * the same convention the sharding filter relies on. Account names are matched against every
+   * `/` delimited prefix so that names containing a slash are also recognized.
+   */
+  private fun belongsToConfiguredAccount(agentType: String, configuredAccounts: Set<String>): Boolean {
+    if (configuredAccounts.isEmpty()) {
+      return false
+    }
+    if (configuredAccounts.contains(agentType)) {
+      return true
+    }
+    var idx = agentType.indexOf('/')
+    while (idx > 0) {
+      if (configuredAccounts.contains(agentType.substring(0, idx))) {
+        return true
+      }
+      idx = agentType.indexOf('/', idx + 1)
+    }
+    return false
+  }
+
+  /**
    * Contains per-run state of this cleanup agent.
    */
   private data class RunState(
     val agentTypes: Set<String>,
+    val configuredAccounts: Set<String>,
     val touchedTables: MutableList<String> = mutableListOf()
   )
 

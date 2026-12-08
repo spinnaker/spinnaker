@@ -22,6 +22,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.api.services.compute.Compute;
 import com.google.api.services.compute.model.AttachedDisk;
+import com.google.api.services.compute.model.AttachedDiskInitializeParams;
 import com.google.api.services.compute.model.Autoscaler;
 import com.google.api.services.compute.model.Backend;
 import com.google.api.services.compute.model.BackendService;
@@ -82,6 +83,7 @@ import com.netflix.spinnaker.clouddriver.google.provider.view.GoogleLoadBalancer
 import com.netflix.spinnaker.clouddriver.google.provider.view.GoogleNetworkProvider;
 import com.netflix.spinnaker.clouddriver.google.provider.view.GoogleSubnetProvider;
 import com.netflix.spinnaker.clouddriver.google.security.GoogleNamedAccountCredentials;
+import com.netflix.spinnaker.clouddriver.googlecommon.deploy.GoogleApiException;
 import com.netflix.spinnaker.clouddriver.names.NamerRegistry;
 import com.netflix.spinnaker.config.GoogleConfiguration;
 import com.netflix.spinnaker.kork.exceptions.SpinnakerException;
@@ -95,6 +97,7 @@ import java.io.UncheckedIOException;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.annotation.Nullable;
 import lombok.Data;
 import lombok.extern.log4j.Log4j2;
 import org.apache.commons.lang3.StringUtils;
@@ -113,6 +116,9 @@ public class BasicGoogleDeployHandler
   private static final String ACCESS_CONFIG_TYPE = "ONE_TO_ONE_NAT";
   private static final Integer MAX_NAME_SIZE = 64;
   private static final Integer TEMPLATE_UUID_SIZE = 8;
+  // AttachedDisk.type is a String in the Java client; the API enum values are PERSISTENT/SCRATCH.
+  // https://cloud.google.com/compute/docs/reference/rest/v1/instances (disks[].type)
+  private static final String SCRATCH_DISK_TYPE = "SCRATCH";
 
   @Autowired private GoogleConfigurationProperties googleConfigurationProperties;
 
@@ -256,7 +262,13 @@ public class BasicGoogleDeployHandler
       setNamedPortsToInstanceGroup(description, lbToUpdate, instanceGroupManager);
 
       createInstanceGroupManagerFromInput(
-          description, instanceGroupManager, lbToUpdate, nextServerGroupName, region, task);
+          description,
+          instanceGroupManager,
+          lbToUpdate,
+          nextServerGroupName,
+          region,
+          attachedDisks,
+          task);
 
       task.updateStatus(
           BASE_PHASE,
@@ -576,6 +588,8 @@ public class BasicGoogleDeployHandler
               backendServices,
               description.getCredentials().getCompute(),
               description.getCredentials().getProject(),
+              BASE_PHASE,
+              safeRetry,
               this));
       instanceMetadata.put(GLOBAL_LOAD_BALANCER_NAMES, String.join(",", globalLbNames));
 
@@ -605,7 +619,9 @@ public class BasicGoogleDeployHandler
               backendService.getBackends().add(backendToAdd);
               backendServicesToUpdate.add(backendService);
             } catch (IOException e) {
-              log.error(e.getMessage());
+              // Only a missing (404) backend service reaches here; transient errors are retried
+              // and anything else fails the deploy rather than silently skipping the backend.
+              log.warn("Skipping backend service {}: {}", backendServiceName, e.getMessage());
             }
           });
       return backendServicesToUpdate;
@@ -756,7 +772,9 @@ public class BasicGoogleDeployHandler
               backendService.getBackends().add(backendToAdd);
               regionBackendServicesToUpdate.add(backendService);
             } catch (IOException e) {
-              log.error(e.getMessage());
+              // Only a missing (404) backend service reaches here; transient errors are retried
+              // and anything else fails the deploy rather than silently skipping the backend.
+              log.warn("Skipping backend service {}: {}", backendServiceName, e.getMessage());
             }
           });
       return regionBackendServicesToUpdate;
@@ -1231,8 +1249,26 @@ public class BasicGoogleDeployHandler
       String region,
       Task task)
       throws IOException {
+    createInstanceGroupManagerFromInput(
+        description, instanceGroupManager, lbInfo, serverGroupName, region, null, task);
+  }
+
+  /**
+   * @param templateDisks the disks of the instance template backing this server group; required to
+   *     resolve instance flexibility selection disk overrides, may be null otherwise.
+   */
+  protected void createInstanceGroupManagerFromInput(
+      BasicGoogleDeployDescription description,
+      InstanceGroupManager instanceGroupManager,
+      LoadBalancerInfo lbInfo,
+      String serverGroupName,
+      String region,
+      @Nullable List<AttachedDisk> templateDisks,
+      Task task)
+      throws IOException {
     if (Boolean.TRUE.equals(description.getRegional())) {
       setDistributionPolicyToInstanceGroup(description, instanceGroupManager);
+      applyInstanceSelectionDiskOverrides(description, instanceGroupManager, templateDisks);
       GoogleRmigRedistributionContract.enforce(instanceGroupManager);
       String targetLink =
           createRegionalInstanceGroupManagerAndWait(
@@ -1338,6 +1374,9 @@ public class BasicGoogleDeployHandler
                       if (entry.getValue().getRank() != null) {
                         selection.setRank(entry.getValue().getRank());
                       }
+                      if (StringUtils.isNotBlank(entry.getValue().getMinCpuPlatform())) {
+                        selection.setMinCpuPlatform(entry.getValue().getMinCpuPlatform().trim());
+                      }
                       return selection;
                     }));
     int droppedEntries = totalEntries - selections.size();
@@ -1356,6 +1395,108 @@ public class BasicGoogleDeployHandler
     flexPolicy.setInstanceSelections(selections);
     instanceGroupManager.setInstanceFlexibilityPolicy(flexPolicy);
     log.debug("Configured instance flexibility policy with {} selection groups", selections.size());
+  }
+
+  /**
+   * Resolves per-selection disk overrides against the instance template disks and sets them on the
+   * already-mapped GCE instance selections.
+   *
+   * <p>GCE replaces a template disk when an instance selection disk has the same {@code
+   * deviceName}; otherwise it attaches an extra disk. Spinnaker generates template device names
+   * from the server group name ({@code <serverGroup>-<index>}), so callers cannot know them up
+   * front. Overrides therefore target a disk by {@code boot} or persistent-disk {@code index}, and
+   * the full template disk is copied (source image, labels, auto-delete, device name) before
+   * applying the overridden type/size.
+   *
+   * @see <a
+   *     href="https://cloud.google.com/compute/docs/instance-groups/about-instance-flexibility">How
+   *     minCpuPlatform and disks overrides work (GCP docs)</a>
+   */
+  protected void applyInstanceSelectionDiskOverrides(
+      BasicGoogleDeployDescription description,
+      InstanceGroupManager instanceGroupManager,
+      @Nullable List<AttachedDisk> templateDisks) {
+    if (description.getInstanceFlexibilityPolicy() == null
+        || description.getInstanceFlexibilityPolicy().getInstanceSelections() == null
+        || instanceGroupManager.getInstanceFlexibilityPolicy() == null
+        || instanceGroupManager.getInstanceFlexibilityPolicy().getInstanceSelections() == null) {
+      return;
+    }
+    Map<String, InstanceGroupManagerInstanceFlexibilityPolicyInstanceSelection> gceSelections =
+        instanceGroupManager.getInstanceFlexibilityPolicy().getInstanceSelections();
+    description
+        .getInstanceFlexibilityPolicy()
+        .getInstanceSelections()
+        .forEach(
+            (name, selection) -> {
+              InstanceGroupManagerInstanceFlexibilityPolicyInstanceSelection gceSelection =
+                  name == null ? null : gceSelections.get(name);
+              if (gceSelection == null
+                  || selection == null
+                  || CollectionUtils.isEmpty(selection.getDisks())) {
+                return;
+              }
+              if (templateDisks == null) {
+                throw new IllegalArgumentException(
+                    String.format(
+                        "Instance selection '%s' defines disk overrides but the instance template"
+                            + " disks are unavailable.",
+                        name));
+              }
+              gceSelection.setDisks(
+                  selection.getDisks().stream()
+                      .map(override -> resolveDiskOverride(name, override, templateDisks))
+                      .collect(Collectors.toList()));
+            });
+  }
+
+  private static AttachedDisk resolveDiskOverride(
+      String selectionName,
+      com.netflix.spinnaker.clouddriver.google.model.GoogleInstanceFlexibilityPolicy.DiskOverride
+          override,
+      List<AttachedDisk> templateDisks) {
+    List<AttachedDisk> persistentDisks =
+        templateDisks.stream()
+            .filter(disk -> !SCRATCH_DISK_TYPE.equalsIgnoreCase(disk.getType()))
+            .collect(Collectors.toList());
+    AttachedDisk target;
+    if (Boolean.TRUE.equals(override.getBoot())) {
+      target =
+          persistentDisks.stream()
+              .filter(disk -> Boolean.TRUE.equals(disk.getBoot()))
+              .findFirst()
+              .orElse(null);
+    } else if (override.getIndex() != null
+        && override.getIndex() >= 0
+        && override.getIndex() < persistentDisks.size()) {
+      target = persistentDisks.get(override.getIndex());
+    } else {
+      target = null;
+    }
+    if (target == null) {
+      throw new IllegalArgumentException(
+          String.format(
+              "Instance selection '%s' disk override %s does not match any of the %d persistent"
+                  + " disks of the instance template.",
+              selectionName, override, persistentDisks.size()));
+    }
+
+    // Shallow copies: GenericJson#clone deep-copies nested values and fails on immutable maps
+    // (e.g. labels), and only the top-level type/size fields are replaced here.
+    AttachedDisk resolved = new AttachedDisk();
+    resolved.putAll(target);
+    AttachedDiskInitializeParams params = new AttachedDiskInitializeParams();
+    if (target.getInitializeParams() != null) {
+      params.putAll(target.getInitializeParams());
+    }
+    if (StringUtils.isNotBlank(override.getType())) {
+      params.setDiskType(override.getType().trim());
+    }
+    if (override.getSizeGb() != null) {
+      params.setDiskSizeGb(override.getSizeGb());
+    }
+    resolved.setInitializeParams(params);
+    return resolved;
   }
 
   private void updateBackendServices(
@@ -1488,31 +1629,106 @@ public class BasicGoogleDeployHandler
     }
   }
 
+  /**
+   * Retrieves a global backend service, retrying transient GCE errors (e.g. 503 backendError).
+   *
+   * @throws IOException if the backend service does not exist (404), so callers can skip it
+   * @throws GoogleOperationException if the request still fails after retries, or fails with a
+   *     non-retryable error other than 404
+   */
   protected BackendService getBackendServiceFromProvider(
       GoogleNamedAccountCredentials credentials, String backendServiceName) throws IOException {
-    return timeExecute(
-        credentials
-            .getCompute()
-            .backendServices()
-            .get(credentials.getProject(), backendServiceName),
-        "compute.backendServices.get",
-        TAG_SCOPE,
-        SCOPE_GLOBAL);
+    return getBackendServiceWithRetry(
+        "Backend service " + backendServiceName,
+        Map.of(
+            "action",
+            "get",
+            "phase",
+            BASE_PHASE,
+            "operation",
+            "compute.backendServices.get",
+            TAG_SCOPE,
+            SCOPE_GLOBAL),
+        () ->
+            timeExecute(
+                credentials
+                    .getCompute()
+                    .backendServices()
+                    .get(credentials.getProject(), backendServiceName),
+                "compute.backendServices.get",
+                TAG_SCOPE,
+                SCOPE_GLOBAL));
   }
 
+  /**
+   * Retrieves a regional backend service, retrying transient GCE errors (e.g. 503 backendError).
+   *
+   * @throws IOException if the backend service does not exist (404), so callers can skip it
+   * @throws GoogleOperationException if the request still fails after retries, or fails with a
+   *     non-retryable error other than 404
+   */
   protected BackendService getRegionBackendServiceFromProvider(
       GoogleNamedAccountCredentials credentials, String region, String backendServiceName)
       throws IOException {
-    return timeExecute(
-        credentials
-            .getCompute()
-            .regionBackendServices()
-            .get(credentials.getProject(), region, backendServiceName),
-        "compute.regionBackendServices.get",
-        TAG_SCOPE,
-        SCOPE_REGIONAL,
-        TAG_REGION,
-        region);
+    return getBackendServiceWithRetry(
+        "Region backend service " + backendServiceName,
+        Map.of(
+            "action",
+            "get",
+            "phase",
+            BASE_PHASE,
+            "operation",
+            "compute.regionBackendServices.get",
+            TAG_SCOPE,
+            SCOPE_REGIONAL,
+            TAG_REGION,
+            region),
+        () ->
+            timeExecute(
+                credentials
+                    .getCompute()
+                    .regionBackendServices()
+                    .get(credentials.getProject(), region, backendServiceName),
+                "compute.regionBackendServices.get",
+                TAG_SCOPE,
+                SCOPE_REGIONAL,
+                TAG_REGION,
+                region));
+  }
+
+  @FunctionalInterface
+  private interface BackendServiceRequest {
+    BackendService execute() throws IOException;
+  }
+
+  private BackendService getBackendServiceWithRetry(
+      String resource, Map<String, String> tags, BackendServiceRequest request) throws IOException {
+    try {
+      return safeRetry.doRetry(
+          new Closure<BackendService>(this, this) {
+            @Override
+            public BackendService call() {
+              try {
+                return request.execute();
+              } catch (IOException e) {
+                // SafeRetry unwraps UncheckedIOException, so retry codes still apply.
+                throw new UncheckedIOException(e);
+              }
+            }
+          },
+          resource,
+          null,
+          GCEUtil.TRANSIENT_READ_RETRY_ERROR_CODES,
+          Collections.emptyList(),
+          tags,
+          registry);
+    } catch (GoogleOperationException e) {
+      if (e.getCause() instanceof GoogleApiException.NotFoundException) {
+        // Keep the existing behavior for missing backend services: the caller logs and skips them.
+        throw (IOException) e.getCause();
+      }
+      throw e;
+    }
   }
 
   private String createInstanceTemplateAndWait(

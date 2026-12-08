@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.clouddriver.aws.security.AmazonClientProvider;
 import com.netflix.spinnaker.clouddriver.core.limits.ServiceLimitConfiguration;
 import com.netflix.spinnaker.config.LambdaServiceConfig;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -42,7 +43,8 @@ class LambdaAgentProviderTest {
         new LambdaAgentProvider(
             mock(AmazonClientProvider.class),
             mock(LambdaServiceConfig.class),
-            mock(ServiceLimitConfiguration.class));
+            mock(ServiceLimitConfiguration.class),
+            new SimpleMeterRegistry());
 
     ObjectMapper objectMapper =
         (ObjectMapper) ReflectionTestUtils.getField(provider, "objectMapper");

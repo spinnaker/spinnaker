@@ -19,24 +19,21 @@ package com.netflix.spinnaker.gate.security.x509
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 
-import io.micrometer.core.instrument.MeterRegistry
-import io.micrometer.core.instrument.Tags
 import com.netflix.spinnaker.fiat.model.UserPermission
-import com.netflix.spinnaker.fiat.shared.FiatClientConfigurationProperties
 import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator
 import com.netflix.spinnaker.fiat.shared.FiatStatus
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport
-import com.netflix.spinnaker.gate.services.PermissionService
-import com.netflix.spinnaker.kork.core.RetrySupport
+import com.netflix.spinnaker.gate.services.AuthenticationService
 import com.netflix.spinnaker.kork.dynamicconfig.DynamicConfigService
 import com.netflix.spinnaker.security.AuthenticatedRequest
-import com.netflix.spinnaker.security.User
+import com.netflix.spinnaker.security.SpinnakerAuthorities
 import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.security.core.userdetails.AuthenticationUserDetailsService
+import org.springframework.security.core.userdetails.User
 import org.springframework.security.core.userdetails.UserDetails
 import org.springframework.security.core.userdetails.UsernameNotFoundException
 import org.springframework.security.web.authentication.preauth.PreAuthenticatedAuthenticationToken
@@ -61,7 +58,7 @@ class X509AuthenticationUserDetailsService implements AuthenticationUserDetailsS
   private static final String RFC822_NAME_ID = "1"
 
   @Autowired
-  PermissionService permissionService
+  AuthenticationService authenticationService
 
   @Autowired
   AllowedAccountsSupport allowedAccountsSupport
@@ -79,15 +76,7 @@ class X509AuthenticationUserDetailsService implements AuthenticationUserDetailsS
   FiatPermissionEvaluator fiatPermissionEvaluator
 
   @Autowired
-  FiatClientConfigurationProperties fiatClientConfigurationProperties
-
-  @Autowired
   FiatStatus fiatStatus
-
-  @Autowired
-  MeterRegistry registry
-
-  RetrySupport retrySupport = new RetrySupport()
 
   @Value('${x509.required-roles:}#{T(java.util.Collections).emptyList()}')
   List<String> requiredRoles = []
@@ -132,9 +121,9 @@ class X509AuthenticationUserDetailsService implements AuthenticationUserDetailsS
 
     log.debug("Roles for user {}: {}", email, roles)
     return new User(
-        email: email,
-        allowedAccounts: allowedAccountsSupport.filterAllowedAccounts(email, roles),
-        roles: roles
+        email,
+        "",
+        SpinnakerAuthorities.forRolesAndAccounts(roles, allowedAccountsSupport.filterAllowedAccounts(email, roles))
     )
   }
 
@@ -165,36 +154,10 @@ class X509AuthenticationUserDetailsService implements AuthenticationUserDetailsS
       }
 
       if (shouldLogin) {
-        def tags = Tags.of("type", "x509")
-
-        try {
-          retrySupport.retry({ ->
-            if (rolesExtractor) {
-              permissionService.loginWithRoles(email, roles)
-              log.debug("Successful X509 authentication (user: {}, roleCount: {}, roles: {})", email, roles.size(), roles)
-            } else {
-              permissionService.login(email)
-              log.debug("Successful X509 authentication (user: {})", email)
-            }
-          }, 5, Duration.ofSeconds(2), false)
-
-          tags = tags.and("success", "true").and("fallback", "none")
-        } catch (Exception e) {
-          log.debug(
-            "Unsuccessful X509 authentication (user: {}, roleCount: {}, roles: {}, legacyFallback: {})",
-            email,
-            roles.size(),
-            roles,
-            fiatClientConfigurationProperties.legacyFallback,
-            e
-          )
-          tags = tags.and("success", "false").and("fallback", fiatClientConfigurationProperties.legacyFallback.toString())
-
-          if (!fiatClientConfigurationProperties.legacyFallback) {
-            throw e
-          }
-        } finally {
-          registry.counter("fiat.login", tags).increment()
+        if (rolesExtractor) {
+          authenticationService.loginWithRoles("x509", email, roles)
+        } else {
+          authenticationService.login("x509", email)
         }
 
         if (loginDebounceEnabled) {
