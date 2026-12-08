@@ -25,9 +25,12 @@ import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository.Execu
 import com.netflix.spinnaker.orca.pipeline.summary.ExecutionSummary;
 import com.netflix.spinnaker.orca.pipeline.summary.ExecutionSummaryPage;
 import com.netflix.spinnaker.orca.pipeline.summary.ExecutionSummaryProjector;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -57,6 +60,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class ExecutionSummaryController {
   static final int MAX_IDS = 100;
   static final int MAX_LIMIT = 100;
+  static final int DEFAULT_PAGE_SIZE = 25;
+  static final int MAX_PAGE_SIZE = 100;
 
   private final TaskController taskController;
   private final ExecutionRepository executionRepository;
@@ -75,6 +80,9 @@ public class ExecutionSummaryController {
    *     and strategies are resolved through front50, as for the full listing
    * @param ids CSV of execution ids to fetch (at most {@value #MAX_IDS}); executions that do not
    *     belong to {@code application} are omitted
+   * @param pageSize executions per page (at most {@value #MAX_PAGE_SIZE}), newest first
+   * @param cursor the {@code nextCursor} of the previous page; pages walk the executions fetched
+   *     for this request, which {@code limit} bounds per pipeline config
    * @param since epoch millis; only executions changed since then or still active
    */
   @PreAuthorize("hasPermission(#application, 'APPLICATION', 'READ')")
@@ -85,8 +93,15 @@ public class ExecutionSummaryController {
       @RequestParam(value = "statuses", required = false) String statuses,
       @RequestParam(value = "pipelineConfigIds", required = false) String pipelineConfigIds,
       @RequestParam(value = "ids", required = false) String ids,
-      @RequestParam(value = "since", required = false) Long since) {
+      @RequestParam(value = "since", required = false) Long since,
+      @RequestParam(value = "pageSize", defaultValue = "" + DEFAULT_PAGE_SIZE) int pageSize,
+      @RequestParam(value = "cursor", required = false) String cursor) {
     long serverTime = clock.millis();
+    if (pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "pageSize must be between 1 and " + MAX_PAGE_SIZE);
+    }
+    Position after = hasText(cursor) ? Position.decode(cursor) : null;
     if (limit < 0 || limit > MAX_LIMIT) {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST, "limit must be between 0 and " + MAX_LIMIT);
@@ -103,13 +118,21 @@ public class ExecutionSummaryController {
               application, limit, statuses, true, null, null, false);
     }
 
-    List<ExecutionSummary> items =
+    List<PipelineExecution> matching =
         executions.stream()
             .filter(execution -> application.equals(execution.getApplication()))
             .filter(execution -> changedSince(execution, since))
-            .map(ExecutionSummaryProjector::project)
+            .sorted(NEWEST_FIRST)
+            .filter(execution -> after == null || Position.of(execution).isAfter(after))
+            .limit(pageSize + 1L)
             .collect(Collectors.toList());
-    return new ExecutionSummaryPage(items, serverTime);
+
+    boolean more = matching.size() > pageSize;
+    List<PipelineExecution> page = more ? matching.subList(0, pageSize) : matching;
+    List<ExecutionSummary> items =
+        page.stream().map(ExecutionSummaryProjector::project).collect(Collectors.toList());
+    String nextCursor = more ? Position.of(page.get(page.size() - 1)).encode() : null;
+    return new ExecutionSummaryPage(items, serverTime, nextCursor);
   }
 
   private List<PipelineExecution> retrieveByIds(
@@ -147,6 +170,42 @@ public class ExecutionSummaryController {
               .blockingGet());
     }
     return executions;
+  }
+
+  /** Newest first by build time (executions without one last), ties broken by id. */
+  private static final Comparator<PipelineExecution> NEWEST_FIRST =
+      Comparator.comparing(
+              (PipelineExecution e) -> e.getBuildTime() == null ? Long.MIN_VALUE : e.getBuildTime())
+          .thenComparing(PipelineExecution::getId)
+          .reversed();
+
+  private record Position(long buildTime, String id) {
+    static Position of(PipelineExecution execution) {
+      return new Position(
+          execution.getBuildTime() == null ? Long.MIN_VALUE : execution.getBuildTime(),
+          execution.getId());
+    }
+
+    boolean isAfter(Position other) {
+      return buildTime < other.buildTime
+          || (buildTime == other.buildTime && id.compareTo(other.id) < 0);
+    }
+
+    String encode() {
+      return Base64.getUrlEncoder()
+          .withoutPadding()
+          .encodeToString((buildTime + ":" + id).getBytes(StandardCharsets.UTF_8));
+    }
+
+    static Position decode(String cursor) {
+      try {
+        String raw = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
+        int colon = raw.indexOf(':');
+        return new Position(Long.parseLong(raw.substring(0, colon)), raw.substring(colon + 1));
+      } catch (RuntimeException e) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid cursor");
+      }
+    }
   }
 
   private static boolean changedSince(PipelineExecution execution, Long since) {

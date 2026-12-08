@@ -35,6 +35,13 @@ public class ExecutionSummary {
   Long endTime;
   List<String> failedStageIds;
   ParentSummary parent;
+
+  /**
+   * The topmost ancestor reachable through loaded pipeline triggers (itself when it has no parent).
+   * Best effort: the walk is bounded, so in a very deep family this is the highest ancestor found.
+   */
+  String rootExecutionId;
+
   String canceledBy;
   String cancellationReason;
   boolean limitConcurrent;

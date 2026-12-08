@@ -23,4 +23,7 @@ import lombok.Value;
 public class ExecutionSummaryPage {
   List<ExecutionSummary> items;
   long serverTime;
+
+  /** Opaque; pass back as {@code cursor} for the next page. Null on the last page. */
+  String nextCursor;
 }

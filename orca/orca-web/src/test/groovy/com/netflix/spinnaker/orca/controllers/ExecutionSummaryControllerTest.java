@@ -30,12 +30,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus;
 import com.netflix.spinnaker.orca.api.pipeline.models.PipelineExecution;
 import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl;
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionNotFoundException;
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository;
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -152,6 +154,56 @@ class ExecutionSummaryControllerTest {
     mvc.perform(get("/v2/applications/myapp/pipelines/summary").param("ids", ids))
         .andExpect(status().isBadRequest());
     mvc.perform(get("/v2/applications/myapp/pipelines/summary").param("limit", "1000"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void pagesNewestFirstWithCursor() throws Exception {
+    List<PipelineExecution> all = new ArrayList<>();
+    for (long time = 1; time <= 5; time++) {
+      PipelineExecution execution = execution("myapp", ExecutionStatus.SUCCEEDED);
+      execution.setBuildTime(time);
+      all.add(execution);
+    }
+    when(taskController.getPipelinesForApplication(
+            eq("myapp"), eq(5), any(), eq(true), any(), any(), eq(false)))
+        .thenReturn(all);
+
+    String body =
+        mvc.perform(get("/v2/applications/myapp/pipelines/summary").param("pageSize", "2"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(2))
+            .andExpect(jsonPath("$.items[0].id").value(all.get(4).getId()))
+            .andExpect(jsonPath("$.items[1].id").value(all.get(3).getId()))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String cursor = JsonPath.read(body, "$.nextCursor");
+
+    String last =
+        mvc.perform(
+                get("/v2/applications/myapp/pipelines/summary")
+                    .param("pageSize", "2")
+                    .param("cursor", cursor))
+            .andExpect(jsonPath("$.items[0].id").value(all.get(2).getId()))
+            .andExpect(jsonPath("$.items[1].id").value(all.get(1).getId()))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    mvc.perform(
+            get("/v2/applications/myapp/pipelines/summary")
+                .param("pageSize", "2")
+                .param("cursor", JsonPath.<String>read(last, "$.nextCursor")))
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].id").value(all.get(0).getId()))
+        .andExpect(jsonPath("$.nextCursor").doesNotExist());
+  }
+
+  @Test
+  void rejectsBadCursorAndPageSize() throws Exception {
+    mvc.perform(get("/v2/applications/myapp/pipelines/summary").param("cursor", "!!"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(get("/v2/applications/myapp/pipelines/summary").param("pageSize", "0"))
         .andExpect(status().isBadRequest());
   }
 

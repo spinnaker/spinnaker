@@ -26,6 +26,7 @@ import com.netflix.spinnaker.orca.pipeline.model.JenkinsTrigger;
 import com.netflix.spinnaker.orca.pipeline.model.PipelineTrigger;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +44,7 @@ public final class ExecutionSummaryProjector {
   static final int MAX_LABEL_LINE_CHARS = 120;
   static final int MAX_ACCOUNTS = 10;
   static final int MAX_TRIGGER_TEXT_CHARS = 200;
+  static final int MAX_ANCESTOR_HOPS = 10;
   static final String ELLIPSIS = "…";
 
   private ExecutionSummaryProjector() {}
@@ -79,6 +81,7 @@ public final class ExecutionSummaryProjector {
         .endTime(execution.getEndTime())
         .failedStageIds(failedStageIds)
         .parent(parent(trigger))
+        .rootExecutionId(rootExecutionId(execution))
         .canceledBy(execution.getCanceledBy())
         .cancellationReason(execution.getCancellationReason())
         .limitConcurrent(execution.isLimitConcurrent())
@@ -251,6 +254,23 @@ public final class ExecutionSummaryProjector {
           .build();
     }
     return null;
+  }
+
+  private static String rootExecutionId(PipelineExecution execution) {
+    Set<String> seen = new HashSet<>();
+    PipelineExecution current = execution;
+    seen.add(current.getId());
+    for (int hop = 0; hop < MAX_ANCESTOR_HOPS; hop++) {
+      if (!(current.getTrigger() instanceof PipelineTrigger pipelineTrigger)) {
+        break;
+      }
+      PipelineExecution parent = pipelineTrigger.getParentExecution();
+      if (parent == null || !seen.add(parent.getId())) {
+        break;
+      }
+      current = parent;
+    }
+    return current.getId();
   }
 
   private static String firstLine(String value) {

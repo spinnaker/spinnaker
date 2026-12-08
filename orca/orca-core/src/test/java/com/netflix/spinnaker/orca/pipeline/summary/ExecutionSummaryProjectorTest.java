@@ -169,6 +169,52 @@ class ExecutionSummaryProjectorTest {
     assertThat(summary.getRelation()).isEqualTo("stage");
   }
 
+  private static PipelineExecution childOf(PipelineExecution parent, String application) {
+    StageExecution parentStage = stage(parent, "pipeline", ExecutionStatus.RUNNING, Map.of());
+    PipelineExecution child = new PipelineExecutionImpl(PIPELINE, application);
+    child.setTrigger(
+        new PipelineTrigger(
+            "pipeline",
+            null,
+            "u",
+            new HashMap<>(),
+            new ArrayList<>(),
+            new ArrayList<>(),
+            false,
+            false,
+            false,
+            parent,
+            parentStage.getId()));
+    return child;
+  }
+
+  @Test
+  void rootExecutionIdIsTheTopmostAncestorOrSelf() {
+    PipelineExecution root = new PipelineExecutionImpl(PIPELINE, "a");
+    PipelineExecution middle = childOf(root, "b");
+    PipelineExecution leaf = childOf(middle, "c");
+
+    assertThat(ExecutionSummaryProjector.project(leaf).getRootExecutionId())
+        .isEqualTo(root.getId());
+    assertThat(ExecutionSummaryProjector.project(middle).getRootExecutionId())
+        .isEqualTo(root.getId());
+    assertThat(ExecutionSummaryProjector.project(root).getRootExecutionId())
+        .isEqualTo(root.getId());
+  }
+
+  @Test
+  void rootExecutionIdWalkIsBounded() {
+    PipelineExecution current = new PipelineExecutionImpl(PIPELINE, "a");
+    PipelineExecution top = current;
+    for (int i = 0; i < ExecutionSummaryProjector.MAX_ANCESTOR_HOPS + 5; i++) {
+      current = childOf(current, "a");
+    }
+
+    String root = ExecutionSummaryProjector.project(current).getRootExecutionId();
+
+    assertThat(root).isNotNull().isNotEqualTo(top.getId());
+  }
+
   @Test
   void pipelineCompletionTriggerHasNoStage() {
     PipelineExecution parent = new PipelineExecutionImpl(PIPELINE, "myapp");
