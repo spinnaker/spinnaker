@@ -53,6 +53,11 @@ import org.springframework.web.server.ResponseStatusException;
  * than it does for {@code /applications/{application}/pipelines}; what leaves Orca is small and
  * independent of what the pipelines carry. Off unless {@code pipelines.execution-summary.enabled}
  * is true, in which case the endpoint does not exist (404).
+ *
+ * <p>Authorization is READ on the path application, and executions of other applications are
+ * dropped from the results. TODO: a summary's {@code parent} and {@code rootExecutionId} can name
+ * an execution in an application the caller cannot read; decide whether to redact them unless the
+ * caller can read that application (the execution graph plan, 3.9, authorizes per node).
  */
 @Slf4j
 @RestController
