@@ -1,6 +1,7 @@
 import type { IAuthentication } from './IAuthentication';
 import type { IEntityTags } from './IEntityTags';
 import type { IExecutionStage, IExecutionStageSummary } from './IExecutionStage';
+import type { IParentSummary } from './IExecutionSummary';
 import type { IExecutionTrigger } from './IExecutionTrigger';
 import type { IOrchestratedItem } from './IOrchestratedItem';
 import type { IPipeline } from './IPipeline';
@@ -35,6 +36,11 @@ export interface IExecution extends IOrchestratedItem {
   user: string;
   fromTemplate?: boolean;
   hydrated?: boolean;
+  /** true while the execution comes from the summary API and has no stage context, outputs, tasks or trigger values */
+  fromSummary?: boolean;
+  failedStageIds?: string[];
+  rootExecutionId?: string;
+  parent?: IParentSummary;
   hydrator?: Promise<IExecution>;
 }
 

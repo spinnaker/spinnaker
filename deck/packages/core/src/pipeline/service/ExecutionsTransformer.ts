@@ -25,6 +25,11 @@ export class ExecutionsTransformer {
       return;
     }
 
+    if (execution.fromSummary) {
+      // the stage context the extractors read is not there; the summary's account hints were used instead
+      return;
+    }
+
     const targets: string[] = [];
     execution.stages.forEach((stage) => {
       const stageConfig = Registry.pipeline.getStageConfig(stage);

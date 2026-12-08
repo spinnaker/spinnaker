@@ -73,6 +73,8 @@ const k8sRawResourcesEnabled =
   import.meta.env.VITE_K8S_RAW_RESOURCES_ENABLED === 'true' ||
   process.env.K8S_RAW_RESOURCES_ENABLED === 'true' ||
   false;
+const pipelineSummariesEnabled =
+  import.meta.env.VITE_PIPELINE_SUMMARIES_ENABLED === 'true' || process.env.PIPELINE_SUMMARIES_ENABLED === 'true' || false;
 const dynamicRollbackTimeoutEnabled = import.meta.env.DYNAMIC_ROLLBACK_TIMEOUT_ENABLED === 'true' || false;
 
 window.spinnakerSettings = {
@@ -136,6 +138,7 @@ window.spinnakerSettings = {
     dynamicRollbackTimeout: dynamicRollbackTimeoutEnabled,
     notifications: false,
     pagerDuty: false,
+    pipelineSummaries: pipelineSummariesEnabled,
     pipelineTemplates: false,
     pipelines: true,
     quietPeriod: false,
