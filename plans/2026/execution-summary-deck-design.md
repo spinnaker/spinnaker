@@ -25,8 +25,20 @@ Not a separate data source: the survey found about 15 components that read `appl
    - `hydrated = false`, `deploymentTargets` from `hints.accounts` (override, so the per-provider `accountExtractor`s are skipped);
    - `failureMessage` from `hints.failureMessage` (the `orchestratedItem` transformer would otherwise read `context.exception`).
 3. **Hydrate more.** Extend `hydrate()` to also copy `trigger`, `authentication`, `context` and full `stages`, and call it before rerun and before the parameters/artifacts panel opens.
-4. **Keep full where full is needed.** `runningExecutions`, the config-id endpoint, project dashboards and the SpEL autocomplete keep using full executions. The cluster view reads stage context from `runningExecutions` for server-group badges, so that source must not become summary-only.
+4. **Running executions move to summaries too (see the next section).** The config-id endpoint, project dashboards and the SpEL autocomplete keep using full executions.
 5. **Skip context-based transformers** for unhydrated rows (deploy, bake, canary, kayenta, `waitForParentTasks`), and run them again after hydration.
+
+## Running executions: the heavy path
+
+`getRunningExecutions` calls `GET /applications/{app}/pipelines` with `expand=true` and `limit=maxRunningExecutionsToRetrieve` (default 30, applied per pipeline config by Orca), and `Executions.tsx` refreshes it **every 5 seconds** while the view is open. That is the large, repeated payload. Swapping only the main list leaves it untouched, so it would not fix the responsiveness problem. In addition, `mergeRunningExecutionsIntoExecutions` issues one `GET /pipelines/{id}` per active row that is missing from the running data (N+1).
+
+So the running poll is in scope, not a follow-up:
+- **Poll summaries**: `statuses=<active>` with the same limit; the response is bounded and small whatever the pipelines carry. Rows stay unhydrated; the existing hydrate-on-interaction covers detail.
+- **Replace the N+1** with one `ids=` request (max 100) for the stale active rows.
+- **Cluster view badges** (`cluster.service.addExecutionsToServerGroups`) read `stage.context` (server group name, account, region) from `runningExecutions`. Add a bounded Orca hint (for example `hints.targets`: up to 10 `{account, region, serverGroup}`) so badges work from summaries. Until then, with the flag on, the cluster view hydrates the active executions it needs, only while that view is open.
+- **Running-stage labels** that read `context` (wait countdown, manual judgment) need small hints (for example the wait end time) or hydrate on hover; pick per stage type from the prototype.
+- **Orca-side cost**: Orca still loads full bodies per poll, per open browser. A short-TTL cache of the computed summaries (a few seconds, keyed by application and filters, caching the projection and applying the per-caller redaction on every request) is what protects Orca from 5s polling; it is the optional cache listed as a TODO on #8592 and should be built with this work. Poll cadence can also back off when the tab is hidden or nothing is running.
+- **Measure first**: record payload size and parse time for an application with hundreds of active executions before and after (Phase 0 numbers), so the result is shown, not assumed.
 
 ## What breaks if we do nothing but swap the data (risk-ranked)
 
@@ -49,11 +61,12 @@ Not a separate data source: the survey found about 15 components that read `appl
 
 ## Plan
 
-1. Adapter + loader behind the flag, list renders; unit tests for the adapter and loader (vitest: `execution.service.spec.ts`, `ExecutionsTransformer.spec.ts`).
+1. Adapter + loader behind the flag for both the list and the running poll (with the `ids=` batch replacing the N+1); list renders; unit tests for the adapter and loader (vitest: `execution.service.spec.ts`, `ExecutionsTransformer.spec.ts`).
 2. Null-guards in `Execution.tsx` / `ParametersAndArtifacts` regardless of the flag (cheap hardening, separately mergeable).
 3. Extended hydrate + rerun/parameters flows.
 4. Search and breadcrumbs.
-5. Paging UI (cursor) once the list works.
+5. Orca hints for cluster badges and running-stage labels, and the short-TTL summary cache.
+6. Paging UI (cursor) once the list works.
 
 Steps 1 and 2 are small. Steps 3 to 5 each touch one area and can ship separately while the flag is off by default.
 
