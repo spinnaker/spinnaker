@@ -52,6 +52,7 @@ export interface IFeatures {
   functions?: boolean;
   kubernetesRawResources?: boolean;
   pipelineSummaries?: boolean;
+  pipelineExplorer?: boolean;
   renderPipelineStageThreshold?: number;
   deployManifestStageAdvancedConfiguration?: boolean;
 }

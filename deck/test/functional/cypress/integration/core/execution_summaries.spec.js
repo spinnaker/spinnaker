@@ -10,6 +10,7 @@ describe('core: Execution summaries', () => {
   let scenario;
   let summaryRequests;
   let fullListRequests;
+  let explorer = false;
 
   beforeEach(() => {
     cy.viewport(1600, 1000);
@@ -35,6 +36,7 @@ describe('core: Execution summaries', () => {
     cy.visit('#/');
     cy.window().then((win) => {
       win.spinnakerSettings.feature.pipelineSummaries = true;
+      win.spinnakerSettings.feature.pipelineExplorer = explorer;
     });
   });
 
@@ -73,5 +75,56 @@ describe('core: Execution summaries', () => {
     });
     cy.contains('.execution', 'TERMINAL', { matchCase: false }).should('exist');
     cy.screenshot('failed-executions-filtered-server-side', { capture: 'viewport' });
+  });
+
+  describe('explorer view (feature.pipelineExplorer)', () => {
+    before(() => {
+      explorer = true;
+    });
+    after(() => {
+      explorer = false;
+    });
+
+    it('lists executions by day with status counts and shows stages of the selected one', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('.explorer-row', { timeout: 20000 }).should('have.length.greaterThan', 10);
+      cy.get('.explorer-day-header').should('have.length.greaterThan', 0);
+      cy.get('[data-chip="RUNNING"] b').should('not.have.text', '0');
+      cy.get('.explorer-row').first().click();
+      cy.get('.explorer-details .explorer-timeline-row').should('have.length.greaterThan', 1);
+      cy.get('.explorer-stat').should('have.length', 4);
+      cy.then(() => expect(fullListRequests, 'full list requests').to.have.length(0));
+      cy.screenshot('explorer-list-and-details', { capture: 'viewport' });
+    });
+
+    it('filters by status on the server and shows the failure reason of a failed execution', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('[data-chip="TERMINAL"]').click();
+      cy.get('.explorer-row', { timeout: 20000 }).should('exist');
+      cy.then(() =>
+        expect(summaryRequests.some((q) => q.statuses === 'TERMINAL' || /TERMINAL/.test(q.statuses))).to.equal(true),
+      );
+      cy.get('.explorer-row').first().click();
+      cy.get('.explorer-failure').should('exist');
+      // selecting a row must not reset the filter
+      cy.get('[data-chip="TERMINAL"]').should('have.class', 'active');
+      cy.get('.explorer-row').should('have.length', 12);
+      cy.screenshot('explorer-failed-execution', { capture: 'viewport' });
+    });
+
+    it('filters loaded executions from the keyboard and shows the JSON tab on demand', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('.explorer-row', { timeout: 20000 }).should('exist');
+      cy.get('body').type('/');
+      cy.focused().should('have.class', 'explorer-search').type('Deploy to Production');
+      cy.get('.explorer-row-title').each(($el) => expect($el.text()).to.contain('Deploy to Production'));
+      cy.get('.explorer-row').first().click();
+      cy.contains('.explorer-tabs button', 'JSON').click();
+      cy.get('.explorer-json').should('exist');
+      cy.screenshot('explorer-json-tab', { capture: 'viewport' });
+    });
   });
 });
