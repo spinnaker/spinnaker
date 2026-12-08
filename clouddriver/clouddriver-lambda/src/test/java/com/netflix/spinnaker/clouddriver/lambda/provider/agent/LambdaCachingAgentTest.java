@@ -34,6 +34,7 @@ import com.netflix.spinnaker.clouddriver.core.limits.ServiceLimitConfiguration;
 import com.netflix.spinnaker.clouddriver.lambda.cache.Keys;
 import com.netflix.spinnaker.clouddriver.lambda.service.LambdaService;
 import com.netflix.spinnaker.config.LambdaServiceConfig;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Collection;
@@ -77,7 +78,11 @@ public class LambdaCachingAgentTest {
   void onDemandMetricsAreRecordedInTheSuppliedRegistry() {
     lambdaCachingAgent.getMetricsSupport().countOnDemand();
 
-    assertThat(registry.counter(OnDemandMetricsSupportable.ON_DEMAND_COUNT).count()).isEqualTo(1);
+    assertThat(
+            registry.find(OnDemandMetricsSupportable.ON_DEMAND_COUNT).counters().stream()
+                .mapToDouble(Counter::count)
+                .sum())
+        .isEqualTo(1);
   }
 
   @Test
