@@ -1,0 +1,149 @@
+/*
+ * Copyright 2025 Salesforce, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License")
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.netflix.spinnaker.gate.security.header;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.netflix.spinnaker.gate.model.front50.ServiceAccountPojo;
+import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
+import com.netflix.spinnaker.gate.services.internal.Front50Service;
+import com.netflix.spinnaker.kork.annotations.VisibleForTesting;
+import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerServerException;
+import com.netflix.spinnaker.security.SpinnakerAuthorities;
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.web.authentication.preauth.PreAuthenticatedGrantedAuthoritiesUserDetailsService;
+
+/**
+ * Provide details for pre-authenticated tokens. The resulting principal is a standard Spring
+ * Security User whose allowed accounts are ALLOWED_ACCOUNT_ authorities, like the other gate
+ * authentication mechanisms.
+ */
+public class HeaderAuthenticationUserDetailsService
+    extends PreAuthenticatedGrantedAuthoritiesUserDetailsService {
+
+  private static final Logger log =
+      LoggerFactory.getLogger(HeaderAuthenticationUserDetailsService.class);
+  private static final String SERVICE_ACCOUNTS_CACHE_KEY = "serviceAccounts";
+
+  private final AuthenticationService authenticationService;
+
+  private final AllowedAccountsSupport allowedAccountsSupport;
+
+  private final Front50Service front50Service;
+
+  private final Cache<String, List<ServiceAccountPojo>> serviceAccountCache;
+
+  public HeaderAuthenticationUserDetailsService(
+      AuthenticationService authenticationService,
+      AllowedAccountsSupport allowedAccountsSupport,
+      Front50Service front50Service,
+      HeaderAuthProperties headerAuthProperties) {
+    super();
+    this.authenticationService = authenticationService;
+    this.allowedAccountsSupport = allowedAccountsSupport;
+    this.front50Service = front50Service;
+    this.serviceAccountCache =
+        Caffeine.newBuilder()
+            .expireAfterWrite(
+                headerAuthProperties.getServiceAccountCacheTimeoutMinutes(), TimeUnit.MINUTES)
+            .build();
+  }
+
+  /**
+   * As header authentication is currently (13-jun-25) configured in gate,
+   * PreAuthenticatedAuthenticationProvider.authenticate calls this via
+   * PreAuthenticatedGrantedAuthoritiesUserDetailsService.loadUserDetails.
+   *
+   * @param token an unauthenticated PreAuthenticatedAuthenticationToken constructed by
+   *     AbstractPreAuthenticatedProcessingFilter.doAuthenticate
+   * @param authorities authorities from the token. These come from
+   *     HeaderAuthenticationDetailsSource.buildDetails. Currently ignored as authorities are
+   *     derived from allowed accounts.
+   * @return a UserDetails object that PreAuthenticatedAuthenticationProvider.authenticate uses to
+   *     build an authenticated PreAuthenticatedAuthenticationToken
+   */
+  @Override
+  protected UserDetails createUserDetails(
+      Authentication token, Collection<? extends GrantedAuthority> authorities) {
+
+    String email = token.getName();
+
+    // Service accounts are already logged in, skip authenticationService.login()
+    if (!isServiceAccount(email)) {
+      // Log the user in.  This invalidates the cache in gate, and logs the user
+      // in to fiat.  What this actually means is:
+      // - load roles for this user from fiat's provider
+      // - persist the permissions for this user
+      //
+      // This way, subsequent calls to fiat to retrieve permissions for the user
+      // are guaranteed to get them.  Without this, there are potentially races
+      // with role syncing in fiat. AuthenticationService retries the login.
+      authenticationService.login("header", email);
+    }
+
+    // Neither firstName, lastName nor roles are available in header auth (i.e. via
+    // X-SPINNAKER-USER), so pass an empty collection of roles to filterAllowedAccounts and don't
+    // grant any role authorities.
+    return new User(
+        email,
+        "",
+        SpinnakerAuthorities.forRolesAndAccounts(
+            List.of(), allowedAccountsSupport.filterAllowedAccounts(email, Set.of() /* roles */)));
+  }
+
+  /**
+   * Determines if the given email belongs to a service account by checking against Front50's
+   * service accounts list. Uses a Caffeine cache to avoid repeated Front50 calls.
+   *
+   * @param email the user's email address
+   * @return true if the email matches a service account, false otherwise
+   */
+  @VisibleForTesting
+  boolean isServiceAccount(String email) {
+    if (email == null) {
+      return false;
+    }
+    try {
+      List<ServiceAccountPojo> serviceAccounts =
+          serviceAccountCache.get(
+              SERVICE_ACCOUNTS_CACHE_KEY, key -> front50Service.getServiceAccountsPojo());
+      // Caffeine's get() with a loading function should never return null - it will either return
+      // a value or throw an exception. This null check is defensive programming.
+      if (serviceAccounts == null) {
+        log.warn(
+            "Unexpected null result from service account cache - this should never happen. "
+                + "Returning false for email: {}",
+            email);
+        return false;
+      }
+      return serviceAccounts.stream().anyMatch(sa -> email.equalsIgnoreCase(sa.getName()));
+    } catch (SpinnakerServerException e) {
+      log.warn("Could not get list of service accounts.", e);
+      return false;
+    }
+  }
+}
