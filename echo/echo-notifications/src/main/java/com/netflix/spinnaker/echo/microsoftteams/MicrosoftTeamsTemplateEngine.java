@@ -61,8 +61,9 @@ import org.springframework.stereotype.Component;
  * Custom message (if provided) - Any additional context from notification.additionalContext
  *
  * <p>The output of every {{ expression }} is JSON-escaped, so templates insert values inside JSON
- * string literals without any extra escaping (do not add a JSON-escaping filter such as tojson).
- * Only printed values are escaped; {% if %} and {% for %} see the original values.
+ * string literals without any extra escaping. Expressions must not emit JSON structure (for example
+ * tojson outside quotes, or a macro producing JSON): its quotes are escaped too and the result is
+ * invalid. {% if %} and {% for %} see the original values.
  *
  * @see <a
  *     href="https://devblogs.microsoft.com/microsoft365dev/retirement-of-office-365-connectors-within-microsoft-teams/">Office
