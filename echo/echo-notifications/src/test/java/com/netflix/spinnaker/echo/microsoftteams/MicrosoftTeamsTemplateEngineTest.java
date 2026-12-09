@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.netflix.spinnaker.echo.api.Notification;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -211,6 +213,56 @@ public class MicrosoftTeamsTemplateEngineTest {
 
     assertDoesNotThrow(() -> templateEngine.render("event-notification", context));
     assertEquals(nasty, notification.get("text"));
+  }
+
+  @Test
+  void testInteractiveActionPojosInLoopAreEscaped() throws Exception {
+    String nasty = "ok\n\"go\"";
+    Notification.ButtonAction button = new Notification.ButtonAction();
+    button.setLabel(nasty);
+    button.setValue("yes");
+    Notification.InteractiveActions actions = new Notification.InteractiveActions();
+    actions.setCallbackServiceId("orca");
+    actions.setActions(List.of(button, button));
+    Map<String, Object> context = new HashMap<>();
+    context.put("themeColor", "0076D7");
+    context.put("executionUrl", "http://localhost:9000");
+    context.put("interactiveActions", actions);
+
+    JsonNode actionsNode =
+        objectMapper
+            .readTree(templateEngine.render("event-notification", context))
+            .get("attachments")
+            .get(0)
+            .get("content")
+            .get("actions");
+
+    assertEquals(2, actionsNode.size());
+    assertEquals(nasty, actionsNode.get(0).get("title").asText());
+    assertEquals("orca", actionsNode.get(1).get("url").asText());
+  }
+
+  @Test
+  void testConditionsSeeOriginalValues() throws Exception {
+    Map<String, Object> context = new HashMap<>();
+    context.put("summary", "s");
+    context.put("cardTitle", "t");
+    context.put("themeColor", "EB1A1A");
+    context.put("executionUrl", "http://localhost:9000");
+    context.put("description", "");
+    context.put("status", "Failed");
+
+    JsonNode content =
+        objectMapper
+            .readTree(templateEngine.render("pipeline-notification", context))
+            .get("attachments")
+            .get(0)
+            .get("content");
+
+    assertEquals("attention", content.get("body").get(0).get("style").asText());
+    JsonNode facts = content.get("body").get(2).get("facts");
+    assertEquals(1, facts.size());
+    assertEquals("Failed", facts.get(0).get("value").asText());
   }
 
   @Test

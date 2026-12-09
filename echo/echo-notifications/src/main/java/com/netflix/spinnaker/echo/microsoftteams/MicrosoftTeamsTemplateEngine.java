@@ -20,18 +20,22 @@ import com.fasterxml.jackson.core.io.JsonStringEncoder;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hubspot.jinjava.Jinjava;
 import com.hubspot.jinjava.JinjavaConfig;
+import com.hubspot.jinjava.interpret.Context;
 import com.hubspot.jinjava.interpret.FatalTemplateErrorsException;
+import com.hubspot.jinjava.interpret.JinjavaInterpreter;
+import com.hubspot.jinjava.lib.expression.DefaultExpressionStrategy;
+import com.hubspot.jinjava.lib.expression.ExpressionStrategy;
+import com.hubspot.jinjava.mode.DefaultExecutionMode;
+import com.hubspot.jinjava.mode.ExecutionMode;
+import com.hubspot.jinjava.tree.output.RenderedOutputNode;
+import com.hubspot.jinjava.tree.parse.ExpressionToken;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -56,10 +60,9 @@ import org.springframework.stereotype.Component;
  * Execution name - executionUrl: Direct link to execution - status: Execution status - message:
  * Custom message (if provided) - Any additional context from notification.additionalContext
  *
- * <p>String values are JSON-escaped before rendering, so templates insert them as {{ value }}
- * inside JSON string literals without any extra escaping (do not add a JSON-escaping filter such as
- * tojson). Strings nested in maps and collections are escaped too; other object types are passed
- * through unchanged.
+ * <p>The output of every {{ expression }} is JSON-escaped, so templates insert values inside JSON
+ * string literals without any extra escaping (do not add a JSON-escaping filter such as tojson).
+ * Only printed values are escaped; {% if %} and {% for %} see the original values.
  *
  * @see <a
  *     href="https://devblogs.microsoft.com/microsoft365dev/retirement-of-office-365-connectors-within-microsoft-teams/">Office
@@ -78,7 +81,9 @@ public class MicrosoftTeamsTemplateEngine {
       @Value("${microsoftteams.template-path:}") String customTemplatePath) {
     this.objectMapper = objectMapper;
     this.customTemplatePath = customTemplatePath;
-    this.jinjava = new Jinjava(JinjavaConfig.newBuilder().build());
+    this.jinjava =
+        new Jinjava(
+            JinjavaConfig.newBuilder().withExecutionMode(new JsonEscapingExecutionMode()).build());
   }
 
   /**
@@ -94,7 +99,7 @@ public class MicrosoftTeamsTemplateEngine {
     String template = loadTemplate(templateName);
 
     try {
-      String rendered = jinjava.render(template, escapeForJson(context));
+      String rendered = jinjava.render(template, context);
 
       // Validate that the rendered output is valid JSON
       objectMapper.readTree(rendered);
@@ -110,33 +115,6 @@ public class MicrosoftTeamsTemplateEngine {
           e.getMessage());
       throw new TemplateRenderException("Template produced invalid JSON: " + e.getMessage(), e);
     }
-  }
-
-  /**
-   * Returns a copy of the context with every string JSON-escaped, because Jinjava does not escape
-   * values and templates place them inside JSON string literals.
-   */
-  private static Map<String, Object> escapeForJson(Map<String, Object> context) {
-    Map<String, Object> escaped = new LinkedHashMap<>();
-    context.forEach((key, value) -> escaped.put(key, escapeValue(value)));
-    return escaped;
-  }
-
-  private static Object escapeValue(Object value) {
-    if (value instanceof String) {
-      return new String(JsonStringEncoder.getInstance().quoteAsString((String) value));
-    }
-    if (value instanceof Map) {
-      Map<Object, Object> escaped = new LinkedHashMap<>();
-      ((Map<?, ?>) value).forEach((k, v) -> escaped.put(k, escapeValue(v)));
-      return escaped;
-    }
-    if (value instanceof Collection) {
-      List<Object> escaped = new ArrayList<>();
-      ((Collection<?>) value).forEach(v -> escaped.add(escapeValue(v)));
-      return escaped;
-    }
-    return value;
   }
 
   /**
@@ -180,6 +158,33 @@ public class MicrosoftTeamsTemplateEngine {
   /** Creates a base context map with common variables. */
   public Map<String, Object> createBaseContext() {
     return new HashMap<>();
+  }
+
+  /**
+   * Installs {@link JsonEscapingExpressionStrategy} on every render context, because templates place
+   * values inside JSON string literals and Jinjava does not escape them.
+   */
+  private static class JsonEscapingExecutionMode implements ExecutionMode {
+    @Override
+    public void prepareContext(Context context) {
+      DefaultExecutionMode.instance().prepareContext(context);
+      context.setExpressionStrategy(new JsonEscapingExpressionStrategy());
+    }
+  }
+
+  /** Resolves {{ expression }} as usual, then JSON-escapes the printed string. */
+  private static class JsonEscapingExpressionStrategy implements ExpressionStrategy {
+    private static final long serialVersionUID = 1L;
+
+    private final ExpressionStrategy delegate = new DefaultExpressionStrategy();
+
+    @Override
+    public RenderedOutputNode interpretOutput(
+        ExpressionToken master, JinjavaInterpreter interpreter) {
+      String value = delegate.interpretOutput(master, interpreter).getValue();
+      return new RenderedOutputNode(
+          new String(JsonStringEncoder.getInstance().quoteAsString(value)));
+    }
   }
 
   /** Exception thrown when template rendering fails. */
