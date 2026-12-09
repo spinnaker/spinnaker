@@ -161,8 +161,8 @@ public class MicrosoftTeamsTemplateEngine {
   }
 
   /**
-   * Installs {@link JsonEscapingExpressionStrategy} on every render context, because templates place
-   * values inside JSON string literals and Jinjava does not escape them.
+   * Installs {@link JsonEscapingExpressionStrategy} on every render context, because templates
+   * place values inside JSON string literals and Jinjava does not escape them.
    */
   private static class JsonEscapingExecutionMode implements ExecutionMode {
     @Override

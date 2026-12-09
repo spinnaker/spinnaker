@@ -21,8 +21,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.echo.api.Notification;
-import java.util.List;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -202,7 +202,7 @@ public class MicrosoftTeamsTemplateEngineTest {
   }
 
   @Test
-  void testNestedStringsAreEscapedAndInputIsNotMutated() throws Exception {
+  void testInputContextIsNotMutated() throws Exception {
     String nasty = "x\ny \"z\"";
     Map<String, Object> notification = new HashMap<>();
     notification.put("text", nasty);
