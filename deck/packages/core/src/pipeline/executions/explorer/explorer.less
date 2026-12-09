@@ -203,6 +203,7 @@
 
 .explorer-right {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
   padding: 16px 20px;
 }
@@ -401,4 +402,61 @@
 }
 .explorer-hint {
   margin-top: 10px;
+}
+
+.explorer-artifact-group {
+  margin-bottom: 14px;
+}
+.explorer-artifact-group-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.explorer-artifact-row,
+.explorer-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  cursor: pointer;
+  border-bottom: 1px solid #eee;
+}
+.explorer-artifact-row:hover,
+.explorer-input-row:hover {
+  background: #f5f7fa;
+}
+.explorer-role {
+  font-size: 11px;
+  text-transform: uppercase;
+  border-radius: 3px;
+  padding: 1px 5px;
+  background: #e8eaee;
+  &.role-consumed {
+    background: #dbeafe;
+  }
+  &.role-produced {
+    background: #dcfce7;
+  }
+  &.role-deployed {
+    background: #fef3c7;
+  }
+}
+.explorer-input-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 50%;
+}
+.explorer-artifact-detail,
+.explorer-input-value {
+  max-height: 260px;
+  overflow: auto;
+}
+
+.explorer-details {
+  min-width: 0;
+}
+.explorer-artifact-detail,
+.explorer-input-value {
+  white-space: pre-wrap;
+  word-break: break-word;
 }

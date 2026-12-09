@@ -1,20 +1,14 @@
 import React from 'react';
 
+import { ArtifactsPanel } from './ArtifactsPanel';
+import { InputsPanel } from './InputsPanel';
 import { StageGraph } from './StageGraph';
 import { StageTimeline } from './StageTimeline';
 import type { Application } from '../../../application';
+import { buildArtifactGroups } from './artifacts.utils';
 import { useDeckRuntimeServices } from '../../../bootstrap/DeckRuntimeContext';
 import type { IExecution } from '../../../domain';
-import {
-  executionDuration,
-  formatAgo,
-  formatDuration,
-  isActive,
-  statusGlyph,
-  statusLabel,
-  statusTone,
-  triggerDescription,
-} from './explorer.utils';
+import { executionDuration, formatAgo, formatDuration, isActive, statusGlyph, statusLabel, statusTone, triggerDescription } from './explorer.utils';
 
 export interface IExecutionDetailsProps {
   application: Application;
@@ -24,7 +18,8 @@ export interface IExecutionDetailsProps {
   onClose: () => void;
 }
 
-type Tab = 'overview' | 'graph' | 'json';
+type Tab = 'overview' | 'graph' | 'artifacts' | 'inputs' | 'json';
+const NEEDS_FULL: Tab[] = ['artifacts', 'inputs', 'json'];
 
 export function ExecutionDetails({ application, execution, now, onSelectById, onClose }: IExecutionDetailsProps) {
   const { executionService } = useDeckRuntimeServices();
@@ -41,7 +36,7 @@ export function ExecutionDetails({ application, execution, now, onSelectById, on
   }, [execution.id]);
 
   React.useEffect(() => {
-    if (tab !== 'json' || full) {
+    if (!NEEDS_FULL.includes(tab) || full) {
       return undefined;
     }
     let cancelled = false;
@@ -53,6 +48,22 @@ export function ExecutionDetails({ application, execution, now, onSelectById, on
       cancelled = true;
     };
   }, [tab, execution.id]);
+
+  const source: IExecution = full || execution;
+  const artifactGroups = React.useMemo(() => (full ? buildArtifactGroups(full) : []), [full]);
+  const trigger: any = execution.trigger || {};
+  const artifactCount =
+    (trigger.artifactCount || 0) + (execution.stages || []).reduce((n, s) => n + (s.hints?.artifactCount || 0), 0);
+  const tabLabel = (t: Tab) =>
+    t === 'json'
+      ? 'JSON'
+      : t === 'graph'
+      ? 'Graph'
+      : t === 'artifacts'
+      ? `Artifacts${artifactCount ? ` (${artifactCount})` : ''}`
+      : t === 'inputs'
+      ? `Inputs${trigger.parameterCount ? ` (${trigger.parameterCount})` : ''}`
+      : 'Overview';
 
   const stages = (execution.stages || []).filter((s) => s.startTime || s.status !== 'NOT_STARTED');
   const finished = (execution.stages || []).filter((s) => s.endTime).length;
@@ -103,9 +114,9 @@ export function ExecutionDetails({ application, execution, now, onSelectById, on
       {error && <div className="alert alert-danger">{error}</div>}
 
       <div className="explorer-tabs">
-        {(['overview', 'graph', 'json'] as Tab[]).map((t) => (
+        {(['overview', 'graph', 'artifacts', 'inputs', 'json'] as Tab[]).map((t) => (
           <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
-            {t === 'json' ? 'JSON' : t === 'graph' ? 'Graph' : 'Overview'}
+            {tabLabel(t)}
           </button>
         ))}
       </div>
@@ -150,6 +161,10 @@ export function ExecutionDetails({ application, execution, now, onSelectById, on
             );
           })()}
         </>
+      ) : tab === 'artifacts' ? (
+        <ArtifactsPanel groups={artifactGroups} loading={!full && !error} />
+      ) : tab === 'inputs' ? (
+        <InputsPanel execution={source} loaded={!!full} loading={!full && !error} />
       ) : tab === 'json' ? (
         <pre className="explorer-json">{full ? JSON.stringify(full, null, 2) : error ? '' : 'Loading…'}</pre>
       ) : (

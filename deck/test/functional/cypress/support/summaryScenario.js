@@ -151,6 +151,7 @@ export function buildScenario({ now = Date.now(), seed = 42, total = 300 } = {})
         stage.hints.accounts = [account];
         stage.hints.accountCount = 1;
         stage.hints.manifestCount = 1 + Math.floor(rnd() * 3);
+        stage.hints.artifactCount = 1;
         stage.hints.serverGroups = [`us-east-1/${config.id.replace('cfg-', '')}-v${100 + Math.floor(rnd() * 50)}`];
         stage.hints.serverGroupCount = 1;
       }
@@ -232,8 +233,8 @@ export function buildScenario({ now = Date.now(), seed = 42, total = 300 } = {})
             ? { name: 'payments-ci', number: 2000 + n, url: 'https://ci.example.com/job/payments-ci/' + (2000 + n) }
             : null,
         parameterCount: config.trigger === 'manual' ? 2 : 0,
-        artifactCount: 0,
-        expectedArtifactCount: 0,
+        artifactCount: 1,
+        expectedArtifactCount: 1,
       },
       stages,
     });
@@ -303,6 +304,15 @@ export function buildScenario({ now = Date.now(), seed = 42, total = 300 } = {})
   return { application: APPLICATION, pipelineConfigs, items, serverTime: now };
 }
 
+const DOCKER_IMAGE = {
+  id: 'artifact-image',
+  type: 'docker/image',
+  name: 'registry.example.com/payments/api',
+  version: 'v2.41.0',
+  reference: 'registry.example.com/payments/api:v2.41.0',
+  metadata: { registry: 'registry.example.com' },
+};
+
 /** The full execution Orca would return for GET /pipelines/{id}: the summary plus the detail a summary leaves out. */
 export function fullExecutionFor(scenario, id) {
   const item = scenario.items.find((i) => i.id === id);
@@ -317,10 +327,22 @@ export function fullExecutionFor(scenario, id) {
     notifications: [],
     origin: 'api',
     authentication: { user: item.user, allowedAccounts: [] },
-    trigger: { ...item.trigger, parameters: {}, artifacts: [], resolvedExpectedArtifacts: [] },
+    trigger: {
+      ...item.trigger,
+      parameters:
+        item.trigger.parameterCount > 0
+          ? { environment: 'production', releaseNotes: 'Release notes for this deploy. '.repeat(120) }
+          : {},
+      artifacts: [DOCKER_IMAGE],
+      resolvedExpectedArtifacts: [{ id: 'expected-image', boundArtifact: DOCKER_IMAGE }],
+    },
     stages: item.stages.map((s) => ({
       ...s,
-      context: { group: s.group, comments: s.comments },
+      context: {
+        group: s.group,
+        comments: s.comments,
+        ...(s.hints.artifactCount ? { requiredArtifactIds: ['expected-image'] } : {}),
+      },
       outputs: {},
       tasks: [],
     })),

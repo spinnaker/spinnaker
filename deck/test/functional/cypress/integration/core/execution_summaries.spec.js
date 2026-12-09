@@ -135,6 +135,30 @@ describe('core: Execution summaries', () => {
       cy.screenshot('explorer-json-tab', { capture: 'viewport' });
     });
 
+    it('loads artifacts grouped by stage and inputs only on demand', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('.explorer-search').type('pipeline:Rollback trigger:manual');
+      cy.get('.explorer-row', { timeout: 20000 }).first().click();
+      // the tabs advertise counts from the summary; nothing has been fetched yet
+      cy.contains('.explorer-tabs button', 'Inputs (2)').should('exist');
+      cy.contains('.explorer-tabs button', /Artifacts \(\d+\)/).click();
+      cy.wait('@execution');
+      cy.get('[data-artifact-group="trigger"]').should('contain.text', 'registry.example.com/payments/api');
+      cy.get('[data-artifact-role="consumed"]').should('exist');
+      cy.get('[data-artifact-role="consumed"] .explorer-artifact-row').first().click();
+      cy.get('.explorer-artifact-detail').should('contain.text', '"reference"');
+      cy.screenshot('explorer-artifacts-tab', { capture: 'viewport' });
+
+      cy.contains('.explorer-tabs button', 'Inputs').click();
+      cy.get('[data-input-name="releaseNotes"]').should('exist');
+      cy.get('.explorer-input-value').should('not.exist');
+      cy.get('[data-input-name="releaseNotes"] .explorer-input-row').click();
+      cy.get('.explorer-input-value').should('contain.text', 'Release notes');
+      cy.get('.explorer-details').should('be.visible');
+      cy.screenshot('explorer-inputs-tab', { capture: 'viewport' });
+    });
+
     it('shows the stage dependency graph with a selectable stage', () => {
       cy.visit('#/applications/payments/executions');
       cy.wait('@summary');
