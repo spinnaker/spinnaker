@@ -20,7 +20,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -28,6 +30,8 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.kork.artifacts.model.Artifact;
 import com.netflix.spinnaker.orca.bakery.api.BakeryService;
+import com.netflix.spinnaker.orca.bakery.api.manifests.BakeManifestRequest;
+import com.netflix.spinnaker.orca.bakery.api.manifests.kustomize.KustomizeBakeManifestRequest;
 import com.netflix.spinnaker.orca.pipeline.model.StageExecutionImpl;
 import com.netflix.spinnaker.orca.pipeline.util.ArtifactUtils;
 import com.netflix.spinnaker.orca.pipeline.util.ContextParameterProcessor;
@@ -36,6 +40,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import retrofit2.mock.Calls;
 
 public class CreateBakeManifestTaskTest {
@@ -333,8 +338,7 @@ public class CreateBakeManifestTaskTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"KUSTOMIZE4", "KUSTOMIZE5"})
-  public void shouldAcceptSupportedKustomizeRenderers(String renderer)
-      throws JsonProcessingException {
+  public void shouldSendKustomizeRequestToBakery(String renderer) throws JsonProcessingException {
     String stageJson =
         "{\n"
             + "  \"expectedArtifacts\": [\n"
@@ -360,7 +364,19 @@ public class CreateBakeManifestTaskTest {
     when(artifactUtils.getBoundArtifactForStage(any(), any(), any()))
         .thenReturn(Artifact.builder().build());
 
-    assertDoesNotThrow(
-        () -> createBakeManifestTask.execute(stage), "No errors were expected to be thrown");
+    createBakeManifestTask.execute(stage);
+
+    ArgumentCaptor<BakeManifestRequest> requestCaptor =
+        ArgumentCaptor.forClass(BakeManifestRequest.class);
+    verify(bakery).bakeManifest(eq(renderer), requestCaptor.capture());
+    assertThat(requestCaptor.getValue())
+        .isInstanceOfSatisfying(
+            KustomizeBakeManifestRequest.class,
+            request -> {
+              assertThat(request.getTemplateRenderer()).isEqualTo(renderer);
+              assertThat(request.getOutputName()).isEqualTo("hi");
+              assertThat(request.getKustomizeFilePath())
+                  .isEqualTo("overlays/prod/kustomization.yaml");
+            });
   }
 }
