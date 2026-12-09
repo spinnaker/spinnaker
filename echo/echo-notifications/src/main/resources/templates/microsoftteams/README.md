@@ -185,6 +185,10 @@ If you absolutely need MessageCard format for legacy compatibility, create a cus
 }
 ```
 
+## Escaping
+
+Echo JSON-escapes every string value (including strings nested in maps and lists) before rendering. Write `"{{ description }}"` inside JSON string literals and do not add your own escaping (for example `| tojson`), or the value will be escaped twice. Newlines, quotes, backslashes and tabs in values are shown as intended in Teams.
+
 ## Jinja2 Syntax
 
 Templates use Jinja2 syntax:

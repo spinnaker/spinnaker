@@ -16,6 +16,7 @@
 
 package com.netflix.spinnaker.echo.microsoftteams;
 
+import com.fasterxml.jackson.core.io.JsonStringEncoder;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hubspot.jinjava.Jinjava;
 import com.hubspot.jinjava.JinjavaConfig;
@@ -26,7 +27,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -50,6 +55,11 @@ import org.springframework.stereotype.Component;
  * of Spinnaker - application: Application name - executionId: Execution ID - executionName:
  * Execution name - executionUrl: Direct link to execution - status: Execution status - message:
  * Custom message (if provided) - Any additional context from notification.additionalContext
+ *
+ * <p>String values are JSON-escaped before rendering, so templates insert them as {{ value }}
+ * inside JSON string literals without any extra escaping (do not add a JSON-escaping filter such as
+ * tojson). Strings nested in maps and collections are escaped too; other object types are passed
+ * through unchanged.
  *
  * @see <a
  *     href="https://devblogs.microsoft.com/microsoft365dev/retirement-of-office-365-connectors-within-microsoft-teams/">Office
@@ -84,7 +94,7 @@ public class MicrosoftTeamsTemplateEngine {
     String template = loadTemplate(templateName);
 
     try {
-      String rendered = jinjava.render(template, context);
+      String rendered = jinjava.render(template, escapeForJson(context));
 
       // Validate that the rendered output is valid JSON
       objectMapper.readTree(rendered);
@@ -100,6 +110,33 @@ public class MicrosoftTeamsTemplateEngine {
           e.getMessage());
       throw new TemplateRenderException("Template produced invalid JSON: " + e.getMessage(), e);
     }
+  }
+
+  /**
+   * Returns a copy of the context with every string JSON-escaped, because Jinjava does not escape
+   * values and templates place them inside JSON string literals.
+   */
+  private static Map<String, Object> escapeForJson(Map<String, Object> context) {
+    Map<String, Object> escaped = new LinkedHashMap<>();
+    context.forEach((key, value) -> escaped.put(key, escapeValue(value)));
+    return escaped;
+  }
+
+  private static Object escapeValue(Object value) {
+    if (value instanceof String) {
+      return new String(JsonStringEncoder.getInstance().quoteAsString((String) value));
+    }
+    if (value instanceof Map) {
+      Map<Object, Object> escaped = new LinkedHashMap<>();
+      ((Map<?, ?>) value).forEach((k, v) -> escaped.put(k, escapeValue(v)));
+      return escaped;
+    }
+    if (value instanceof Collection) {
+      List<Object> escaped = new ArrayList<>();
+      ((Collection<?>) value).forEach(v -> escaped.add(escapeValue(v)));
+      return escaped;
+    }
+    return value;
   }
 
   /**

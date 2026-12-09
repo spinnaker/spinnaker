@@ -153,6 +153,67 @@ public class MicrosoftTeamsTemplateEngineTest {
   }
 
   @Test
+  void testSpecialCharactersAreEscapedAndRoundTrip() throws Exception {
+    String nasty = "line1\nline2 \"quoted\" back\\slash\ttab\r end";
+    Map<String, Object> context = new HashMap<>();
+    context.put("summary", nasty);
+    context.put("cardTitle", nasty);
+    context.put("themeColor", "0076D7");
+    context.put("applicationName", nasty);
+    context.put("executionName", nasty);
+    context.put("executionUrl", "http://localhost:9000");
+    context.put("eventName", nasty);
+    context.put("eventNameLabel", nasty);
+    context.put("description", nasty);
+    context.put("customMessage", nasty);
+    context.put("status", nasty);
+
+    JsonNode content =
+        objectMapper
+            .readTree(templateEngine.render("pipeline-notification", context))
+            .get("attachments")
+            .get(0)
+            .get("content");
+
+    JsonNode body = content.get("body");
+    assertEquals(nasty, body.get(0).get("items").get(0).get("text").asText());
+    assertEquals(nasty, body.get(1).get("text").asText());
+    JsonNode facts = body.get(2).get("facts");
+    assertEquals(6, facts.size());
+    for (JsonNode fact : facts) {
+      assertEquals(nasty, fact.get("value").asText());
+    }
+  }
+
+  @Test
+  void testEventNotificationEscapesSpecialCharacters() throws Exception {
+    String nasty = "a\nb \"c\" d\\e\tf";
+    Map<String, Object> context = new HashMap<>();
+    context.put("summary", nasty);
+    context.put("message", nasty);
+    context.put("themeColor", "0076D7");
+    context.put("executionUrl", "http://localhost:9000");
+
+    String result = templateEngine.render("event-notification", context);
+
+    assertTrue(objectMapper.readTree(result).toString().contains("a\\nb"));
+  }
+
+  @Test
+  void testNestedStringsAreEscapedAndInputIsNotMutated() throws Exception {
+    String nasty = "x\ny \"z\"";
+    Map<String, Object> notification = new HashMap<>();
+    notification.put("text", nasty);
+    Map<String, Object> context = new HashMap<>();
+    context.put("themeColor", "0076D7");
+    context.put("executionUrl", "http://localhost:9000");
+    context.put("notification", notification);
+
+    assertDoesNotThrow(() -> templateEngine.render("event-notification", context));
+    assertEquals(nasty, notification.get("text"));
+  }
+
+  @Test
   void testCreateBaseContext() {
     Map<String, Object> context = templateEngine.createBaseContext();
     assertNotNull(context);
