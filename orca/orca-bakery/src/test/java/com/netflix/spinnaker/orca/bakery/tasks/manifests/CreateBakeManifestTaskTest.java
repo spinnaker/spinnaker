@@ -34,6 +34,8 @@ import com.netflix.spinnaker.orca.pipeline.util.ContextParameterProcessor;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import retrofit2.mock.Calls;
 
 public class CreateBakeManifestTaskTest {
@@ -317,6 +319,39 @@ public class CreateBakeManifestTaskTest {
             + "  \"outputName\": \"hi\",\n"
             + "  \"type\": \"bakeHelmfileManifest\",\n"
             + "  \"templateRenderer\": \"helmfile\"\n"
+            + "}";
+
+    StageExecutionImpl stage = new StageExecutionImpl();
+    stage.setContext(mapper.readValue(stageJson, Map.class));
+    when(bakery.bakeManifest(any(), any())).thenReturn(Calls.response(Artifact.builder().build()));
+    when(artifactUtils.getBoundArtifactForStage(any(), any(), any()))
+        .thenReturn(Artifact.builder().build());
+
+    assertDoesNotThrow(
+        () -> createBakeManifestTask.execute(stage), "No errors were expected to be thrown");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"KUSTOMIZE4", "KUSTOMIZE5"})
+  public void shouldAcceptSupportedKustomizeRenderers(String renderer)
+      throws JsonProcessingException {
+    String stageJson =
+        "{\n"
+            + "  \"expectedArtifacts\": [\n"
+            + "    {\"id\": \"ea011068-f42e-4df0-8cf0-2fad1a6fc47e\",\n"
+            + "     \"matchArtifact\": {\"id\": \"86c1ef35\", \"name\": \"hi\", \"type\": \"embedded/base64\"}}\n"
+            + "  ],\n"
+            + "  \"inputArtifacts\": [\n"
+            + "    {\"account\": \"no-auth-http-account\",\n"
+            + "     \"artifact\": {\"id\": \"c4d18108\", \"reference\": \"repo.git\", \"type\": \"git/repo\"}}\n"
+            + "  ],\n"
+            + "  \"kustomizeFilePath\": \"overlays/prod/kustomization.yaml\",\n"
+            + "  \"name\": \"BakeManifest\",\n"
+            + "  \"outputName\": \"hi\",\n"
+            + "  \"type\": \"bakeManifest\",\n"
+            + "  \"templateRenderer\": \""
+            + renderer
+            + "\"\n"
             + "}";
 
     StageExecutionImpl stage = new StageExecutionImpl();
