@@ -37,6 +37,12 @@ public class StageHints {
   int artifactCount;
   int manifestCount;
 
+  /** Expected artifacts the stage refers to in order to run (for example requiredArtifactIds). */
+  int requiredArtifactCount;
+
+  /** How many of those no execution-level expected artifact bound to an artifact. */
+  int unresolvedArtifactCount;
+
   /**
    * {@code region/name} of server groups the stage created or acted on, from deploy.server.groups.
    */

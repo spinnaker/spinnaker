@@ -144,7 +144,11 @@ public final class ExecutionSummaryProjector {
     }
 
     List<String> serverGroups = serverGroups(context);
+    Set<String> required = requiredArtifactIds(context);
+    Set<String> bound = required.isEmpty() ? Set.of() : boundArtifactIds(stage.getExecution());
     return StageHints.builder()
+        .requiredArtifactCount(required.size())
+        .unresolvedArtifactCount((int) required.stream().filter(id -> !bound.contains(id)).count())
         .serverGroups(
             new ArrayList<>(
                 serverGroups.subList(0, Math.min(serverGroups.size(), MAX_SERVER_GROUPS))))
@@ -160,6 +164,57 @@ public final class ExecutionSummaryProjector {
         .artifactCount(size(context.get("artifacts")))
         .manifestCount(size(context.get("manifests")))
         .build();
+  }
+
+  /**
+   * Ids of the expected artifacts a stage refers to: values of keys such as requiredArtifactIds,
+   * manifestArtifactId and the ids inside inputArtifacts. Only the top level of the context is
+   * read.
+   */
+  static Set<String> requiredArtifactIds(Map<String, Object> context) {
+    Set<String> ids = new LinkedHashSet<>();
+    for (Map.Entry<String, Object> entry : context.entrySet()) {
+      String key = entry.getKey().toLowerCase();
+      Object value = entry.getValue();
+      if (key.endsWith("artifactid") || key.endsWith("artifactids")) {
+        if (value instanceof Collection<?> values) {
+          values.forEach(v -> addIfPresent(ids, v));
+        } else {
+          addIfPresent(ids, value);
+        }
+      } else if (key.equals("inputartifacts") && value instanceof Collection<?> inputs) {
+        for (Object input : inputs) {
+          if (input instanceof Map<?, ?> map) {
+            addIfPresent(ids, map.get("id"));
+          }
+        }
+      }
+    }
+    return ids;
+  }
+
+  /** Expected artifacts that resolved to an artifact, from the trigger and stage outputs. */
+  private static Set<String> boundArtifactIds(PipelineExecution execution) {
+    Set<String> bound = new HashSet<>();
+    if (execution == null) {
+      return bound;
+    }
+    Trigger trigger = execution.getTrigger();
+    if (trigger != null && trigger.getResolvedExpectedArtifacts() != null) {
+      trigger.getResolvedExpectedArtifacts().stream()
+          .filter(e -> e.getBoundArtifact() != null)
+          .forEach(e -> bound.add(e.getId()));
+    }
+    for (StageExecution other : execution.getStages()) {
+      if (other.getOutputs().get("resolvedExpectedArtifacts") instanceof Collection<?> resolved) {
+        for (Object item : resolved) {
+          if (item instanceof Map<?, ?> map && map.get("boundArtifact") != null) {
+            addIfPresent(bound, map.get("id"));
+          }
+        }
+      }
+    }
+    return bound;
   }
 
   /** deploy.server.groups is a map of region to server group names. */

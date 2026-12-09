@@ -19,6 +19,8 @@ package com.netflix.spinnaker.orca.pipeline.summary;
 import static com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType.PIPELINE;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.netflix.spinnaker.kork.artifacts.model.Artifact;
+import com.netflix.spinnaker.kork.artifacts.model.ExpectedArtifact;
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus;
 import com.netflix.spinnaker.orca.api.pipeline.models.PipelineExecution;
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution;
@@ -131,6 +133,47 @@ class ExecutionSummaryProjectorTest {
 
     assertThat(hints.getAccounts()).hasSize(ExecutionSummaryProjector.MAX_ACCOUNTS);
     assertThat(hints.getAccountCount()).isEqualTo(25);
+  }
+
+  @Test
+  void countsRequiredArtifactsAndThoseNothingResolved() {
+    PipelineExecution execution = new PipelineExecutionImpl(PIPELINE, "myapp");
+    DefaultTrigger trigger = new DefaultTrigger("manual");
+    trigger.setResolvedExpectedArtifacts(
+        List.of(
+            ExpectedArtifact.builder()
+                .id("image")
+                .matchArtifact(Artifact.builder().type("docker/image").build())
+                .boundArtifact(Artifact.builder().type("docker/image").name("web").build())
+                .build(),
+            ExpectedArtifact.builder()
+                .id("config")
+                .matchArtifact(Artifact.builder().type("github/file").build())
+                .build()));
+    execution.setTrigger(trigger);
+    StageExecution stage =
+        stage(
+            execution,
+            "deployManifest",
+            ExecutionStatus.RUNNING,
+            Map.of(
+                "requiredArtifactIds", List.of("image", "config"), "manifestArtifactId", "image"));
+
+    StageHints hints = ExecutionSummaryProjector.hints(stage);
+
+    assertThat(hints.getRequiredArtifactCount()).isEqualTo(2);
+    assertThat(hints.getUnresolvedArtifactCount()).isEqualTo(1);
+  }
+
+  @Test
+  void stageWithoutArtifactRequirementsHasNone() {
+    PipelineExecution execution = new PipelineExecutionImpl(PIPELINE, "myapp");
+    StageHints hints =
+        ExecutionSummaryProjector.hints(
+            stage(execution, "wait", ExecutionStatus.RUNNING, Map.of()));
+
+    assertThat(hints.getRequiredArtifactCount()).isZero();
+    assertThat(hints.getUnresolvedArtifactCount()).isZero();
   }
 
   @Test
