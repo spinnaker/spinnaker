@@ -15,6 +15,7 @@ public class BakeManifestRequest {
   public enum TemplateRenderer {
     HELM2,
     HELM3,
+    /** Deprecated, to be removed in 2027.1.x: use KUSTOMIZE5. */
     KUSTOMIZE4,
     KUSTOMIZE5,
     HELMFILE,
