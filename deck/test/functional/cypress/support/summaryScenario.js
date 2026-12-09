@@ -304,6 +304,14 @@ export function buildScenario({ now = Date.now(), seed = 42, total = 300 } = {})
   return { application: APPLICATION, pipelineConfigs, items, serverTime: now };
 }
 
+const DEPLOY_CONFIG = {
+  id: 'artifact-config',
+  type: 'github/file',
+  name: 'deploy/config.yml',
+  version: 'a1b2c3d',
+  reference: 'https://api.github.com/repos/example/payments/contents/deploy/config.yml',
+};
+
 const DOCKER_IMAGE = {
   id: 'artifact-image',
   type: 'docker/image',
@@ -334,14 +342,22 @@ export function fullExecutionFor(scenario, id) {
           ? { environment: 'production', releaseNotes: 'Release notes for this deploy. '.repeat(120) }
           : {},
       artifacts: [DOCKER_IMAGE],
-      resolvedExpectedArtifacts: [{ id: 'expected-image', boundArtifact: DOCKER_IMAGE }],
+      resolvedExpectedArtifacts: [
+        { id: 'expected-image', matchArtifact: { type: 'docker/image' }, boundArtifact: DOCKER_IMAGE },
+        // the deploy config is found for runs that got far enough to need it
+        {
+          id: 'expected-config',
+          matchArtifact: { type: 'github/file', name: 'deploy/config.yml' },
+          boundArtifact: ['TERMINAL', 'CANCELED', 'NOT_STARTED'].includes(item.status) ? null : DEPLOY_CONFIG,
+        },
+      ],
     },
     stages: item.stages.map((s) => ({
       ...s,
       context: {
         group: s.group,
         comments: s.comments,
-        ...(s.hints.artifactCount ? { requiredArtifactIds: ['expected-image'] } : {}),
+        ...(s.hints.artifactCount ? { requiredArtifactIds: ['expected-image', 'expected-config'] } : {}),
       },
       outputs: {},
       tasks: [],

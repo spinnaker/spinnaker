@@ -1,6 +1,7 @@
 import type { IArtifact, IExecution, IExecutionStage } from '../../../domain';
 
-export type ArtifactRole = 'input' | 'consumed' | 'produced' | 'deployed';
+/** `consumed` is a requirement that is met; `required` is one the stage declares but nothing satisfied. */
+export type ArtifactRole = 'input' | 'consumed' | 'required' | 'produced' | 'deployed';
 
 export interface IArtifactEntry {
   key: string;
@@ -20,6 +21,9 @@ export interface IArtifactGroup {
   subtitle?: string;
   stageId?: string;
   entries: IArtifactEntry[];
+  /** what the stage needs in order to run, and how much of that nothing resolved */
+  needs?: number;
+  unresolved?: number;
 }
 
 const toEntry = (artifact: IArtifact, role: ArtifactRole, key: string): IArtifactEntry => ({
@@ -88,10 +92,16 @@ export function buildArtifactGroups(execution: IExecution): IArtifactGroup[] {
   const trigger: any = execution.trigger || {};
   const stages = execution.stages || [];
   const bound = new Map<string, IArtifact>();
+  const declared = new Map<string, any>();
   [
     ...(trigger.resolvedExpectedArtifacts || []),
     ...stages.flatMap((s) => s.outputs?.resolvedExpectedArtifacts || []),
-  ].forEach((e: any) => e.boundArtifact && bound.set(e.id, e.boundArtifact));
+  ].forEach((e: any) => {
+    declared.set(e.id, e);
+    if (e.boundArtifact) {
+      bound.set(e.id, e.boundArtifact);
+    }
+  });
 
   const groups: IArtifactGroup[] = [];
   const seen = new Set<string>();
@@ -114,15 +124,31 @@ export function buildArtifactGroups(execution: IExecution): IArtifactGroup[] {
   }
 
   stages.forEach((stage) => {
-    const consumed = referencedArtifactIds(stage.context)
-      .filter((id) => bound.has(id))
-      .map((id) => toEntry(bound.get(id), 'consumed', `${stage.id}-in-${id}`));
+    const needed = referencedArtifactIds(stage.context);
+    const consumed = needed.map((id) =>
+      bound.has(id)
+        ? toEntry(bound.get(id), 'consumed', `${stage.id}-in-${id}`)
+        : toEntry(
+            { ...(declared.get(id)?.matchArtifact || {}), id } as IArtifact,
+            'required',
+            `${stage.id}-need-${id}`,
+          ),
+    );
+    const unresolved = consumed.filter((e) => e.role === 'required').length;
     const produced = (stage.outputs?.artifacts || []).map((a: IArtifact, i: number) =>
       toEntry(a, 'produced', `${stage.id}-out-${i}`),
     );
     const entries = [...consumed, ...produced, ...deployedImages(stage)];
     if (entries.length) {
-      groups.push({ id: stage.id, title: stage.name, subtitle: stage.type, stageId: stage.id, entries });
+      groups.push({
+        id: stage.id,
+        title: stage.name,
+        subtitle: stage.type,
+        stageId: stage.id,
+        entries,
+        needs: needed.length,
+        unresolved,
+      });
     }
   });
   return groups;

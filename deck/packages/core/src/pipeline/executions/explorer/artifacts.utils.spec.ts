@@ -67,4 +67,27 @@ describe('artifacts.utils', () => {
     expect(formatSize(big.size)).toBe('4.9 KB');
     expect(formatSize(12)).toBe('12 B');
   });
+
+  it('reports required artifacts that nothing resolved', () => {
+    const stage = buildArtifactGroups({
+      trigger: {
+        resolvedExpectedArtifacts: [
+          { id: 'e1', boundArtifact: image },
+          { id: 'e2', matchArtifact: { type: 'github/file', name: 'deploy/config.yml' } },
+        ],
+      },
+      stages: [
+        {
+          id: 's1',
+          name: 'Deploy',
+          type: 'deployManifest',
+          context: { requiredArtifactIds: ['e1', 'e2'] },
+          outputs: {},
+        },
+      ],
+    } as any).find((g) => g.id === 's1');
+    expect(stage).toMatchObject({ needs: 2, unresolved: 1 });
+    expect(stage.entries.map((e) => e.role)).toEqual(['consumed', 'required']);
+    expect(stage.entries[1].name).toBe('deploy/config.yml');
+  });
 });

@@ -159,6 +159,19 @@ describe('core: Execution summaries', () => {
       cy.screenshot('explorer-inputs-tab', { capture: 'viewport' });
     });
 
+    it('shows what a stage needs to run and flags requirements nothing resolved', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('[data-chip="TERMINAL"]').click();
+      cy.get('.explorer-row', { timeout: 20000 }).first().click();
+      cy.contains('.explorer-tabs button', /Artifacts/).click();
+      cy.wait('@execution');
+      cy.get('[data-artifact-role="required"]').first().should('contain.text', 'deploy/config.yml');
+      cy.contains('not resolved').should('exist');
+      cy.contains('required not resolved').should('exist');
+      cy.screenshot('explorer-stage-requirements', { capture: 'viewport' });
+    });
+
     it('shows the stage dependency graph with a selectable stage', () => {
       cy.visit('#/applications/payments/executions');
       cy.wait('@summary');
