@@ -166,6 +166,10 @@ describe('core: Execution summaries', () => {
       cy.get('.explorer-row', { timeout: 20000 }).first().click();
       cy.contains('.explorer-tabs button', /Artifacts/).click();
       cy.wait('@execution');
+      // the summary already says which stages are blocked, before the tab loaded anything
+      cy.contains('.explorer-tabs button', 'Overview').click();
+      cy.get('.explorer-timeline').contains('1 of 2 artifacts not resolved').should('exist');
+      cy.contains('.explorer-tabs button', /Artifacts/).click();
       cy.get('[data-artifact-role="required"]').first().should('contain.text', 'deploy/config.yml');
       cy.contains('not resolved').should('exist');
       cy.contains('required not resolved').should('exist');

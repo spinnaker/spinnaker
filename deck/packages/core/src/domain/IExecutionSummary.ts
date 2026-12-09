@@ -11,6 +11,9 @@ export interface IStageHints {
   childExecutionId?: string;
   artifactCount?: number;
   manifestCount?: number;
+  /** expected artifacts the stage refers to in order to run, and how many of them nothing resolved */
+  requiredArtifactCount?: number;
+  unresolvedArtifactCount?: number;
   serverGroups?: string[];
   serverGroupCount?: number;
   waitSeconds?: number;

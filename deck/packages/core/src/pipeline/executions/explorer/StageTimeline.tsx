@@ -23,6 +23,11 @@ export function StageTimeline({ execution, now }: IStageTimelineProps) {
                 {statusGlyph(stage.status)}
               </span>
               <span className="explorer-timeline-name">{stage.name}</span>
+              {stage.hints?.unresolvedArtifactCount > 0 && (
+                <span className="explorer-unresolved" title="Required artifacts that nothing resolved">
+                  {stage.hints.unresolvedArtifactCount} of {stage.hints.requiredArtifactCount} artifacts not resolved
+                </span>
+              )}
               {stage.hints?.serverGroups?.length > 0 && (
                 <span className="explorer-subtle">{stage.hints.serverGroups[0]}</span>
               )}

@@ -8,7 +8,16 @@ import type { Application } from '../../../application';
 import { buildArtifactGroups } from './artifacts.utils';
 import { useDeckRuntimeServices } from '../../../bootstrap/DeckRuntimeContext';
 import type { IExecution } from '../../../domain';
-import { executionDuration, formatAgo, formatDuration, isActive, statusGlyph, statusLabel, statusTone, triggerDescription } from './explorer.utils';
+import {
+  executionDuration,
+  formatAgo,
+  formatDuration,
+  isActive,
+  statusGlyph,
+  statusLabel,
+  statusTone,
+  triggerDescription,
+} from './explorer.utils';
 
 export interface IExecutionDetailsProps {
   application: Application;
@@ -143,6 +152,12 @@ export function ExecutionDetails({ application, execution, now, onSelectById, on
                 )}
                 {stage.hints?.serverGroups?.length > 0 && (
                   <div>Server groups: {stage.hints.serverGroups.join(', ')}</div>
+                )}
+                {stage.hints?.requiredArtifactCount > 0 && (
+                  <div className={stage.hints.unresolvedArtifactCount ? 'explorer-unresolved' : ''}>
+                    Needs {stage.hints.requiredArtifactCount} artifact(s)
+                    {stage.hints.unresolvedArtifactCount ? `, ${stage.hints.unresolvedArtifactCount} not resolved` : ''}
+                  </div>
                 )}
                 {stage.hints?.accounts?.length > 0 && <div>Accounts: {stage.hints.accounts.join(', ')}</div>}
                 {stage.hints?.labelLines?.map((l: string) => (

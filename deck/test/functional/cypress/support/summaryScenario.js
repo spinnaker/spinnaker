@@ -152,6 +152,8 @@ export function buildScenario({ now = Date.now(), seed = 42, total = 300 } = {})
         stage.hints.accountCount = 1;
         stage.hints.manifestCount = 1 + Math.floor(rnd() * 3);
         stage.hints.artifactCount = 1;
+        stage.hints.requiredArtifactCount = 2;
+        stage.hints.unresolvedArtifactCount = ['failed', 'canceled'].includes(fate) ? 1 : 0;
         stage.hints.serverGroups = [`us-east-1/${config.id.replace('cfg-', '')}-v${100 + Math.floor(rnd() * 50)}`];
         stage.hints.serverGroupCount = 1;
       }
