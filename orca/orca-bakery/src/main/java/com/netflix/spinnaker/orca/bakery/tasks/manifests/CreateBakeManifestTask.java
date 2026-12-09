@@ -143,6 +143,7 @@ public class CreateBakeManifestTask implements RetryableTask {
         break;
       case "KUSTOMIZE":
       case "KUSTOMIZE4":
+      case "KUSTOMIZE5":
         Artifact inputArtifact = resolvedInputArtifacts.get(0);
         request = new KustomizeBakeManifestRequest(context, inputArtifact, outputArtifactName);
         break;
