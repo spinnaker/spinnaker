@@ -185,6 +185,10 @@ If you absolutely need MessageCard format for legacy compatibility, create a cus
 }
 ```
 
+## Escaping
+
+Echo JSON-escapes the output of every `{{ ... }}` expression, whatever the value's type. Write `"{{ description }}"` inside JSON string literals. Do not emit JSON structure from an expression: `{{ x | tojson }}` outside quotes, or a `{% macro %}` that produces JSON, has its quotes escaped too, so the rendered JSON is invalid and the notification fails. `{% if %}` and `{% for %}` see the original values. Newlines, quotes, backslashes and tabs in values are shown as intended in Teams.
+
 ## Jinja2 Syntax
 
 Templates use Jinja2 syntax:
