@@ -20,7 +20,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -28,12 +30,17 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.kork.artifacts.model.Artifact;
 import com.netflix.spinnaker.orca.bakery.api.BakeryService;
+import com.netflix.spinnaker.orca.bakery.api.manifests.BakeManifestRequest;
+import com.netflix.spinnaker.orca.bakery.api.manifests.kustomize.KustomizeBakeManifestRequest;
 import com.netflix.spinnaker.orca.pipeline.model.StageExecutionImpl;
 import com.netflix.spinnaker.orca.pipeline.util.ArtifactUtils;
 import com.netflix.spinnaker.orca.pipeline.util.ContextParameterProcessor;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import retrofit2.mock.Calls;
 
 public class CreateBakeManifestTaskTest {
@@ -327,5 +334,49 @@ public class CreateBakeManifestTaskTest {
 
     assertDoesNotThrow(
         () -> createBakeManifestTask.execute(stage), "No errors were expected to be thrown");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"KUSTOMIZE4", "KUSTOMIZE5"})
+  public void shouldSendKustomizeRequestToBakery(String renderer) throws JsonProcessingException {
+    String stageJson =
+        "{\n"
+            + "  \"expectedArtifacts\": [\n"
+            + "    {\"id\": \"ea011068-f42e-4df0-8cf0-2fad1a6fc47e\",\n"
+            + "     \"matchArtifact\": {\"id\": \"86c1ef35\", \"name\": \"hi\", \"type\": \"embedded/base64\"}}\n"
+            + "  ],\n"
+            + "  \"inputArtifacts\": [\n"
+            + "    {\"account\": \"no-auth-http-account\",\n"
+            + "     \"artifact\": {\"id\": \"c4d18108\", \"reference\": \"repo.git\", \"type\": \"git/repo\"}}\n"
+            + "  ],\n"
+            + "  \"kustomizeFilePath\": \"overlays/prod/kustomization.yaml\",\n"
+            + "  \"name\": \"BakeManifest\",\n"
+            + "  \"outputName\": \"hi\",\n"
+            + "  \"type\": \"bakeManifest\",\n"
+            + "  \"templateRenderer\": \""
+            + renderer
+            + "\"\n"
+            + "}";
+
+    StageExecutionImpl stage = new StageExecutionImpl();
+    stage.setContext(mapper.readValue(stageJson, Map.class));
+    when(bakery.bakeManifest(any(), any())).thenReturn(Calls.response(Artifact.builder().build()));
+    when(artifactUtils.getBoundArtifactForStage(any(), any(), any()))
+        .thenReturn(Artifact.builder().build());
+
+    createBakeManifestTask.execute(stage);
+
+    ArgumentCaptor<BakeManifestRequest> requestCaptor =
+        ArgumentCaptor.forClass(BakeManifestRequest.class);
+    verify(bakery).bakeManifest(eq(renderer), requestCaptor.capture());
+    assertThat(requestCaptor.getValue())
+        .isInstanceOfSatisfying(
+            KustomizeBakeManifestRequest.class,
+            request -> {
+              assertThat(request.getTemplateRenderer()).isEqualTo(renderer);
+              assertThat(request.getOutputName()).isEqualTo("hi");
+              assertThat(request.getKustomizeFilePath())
+                  .isEqualTo("overlays/prod/kustomization.yaml");
+            });
   }
 }
