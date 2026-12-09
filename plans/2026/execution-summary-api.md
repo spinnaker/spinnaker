@@ -134,7 +134,8 @@ Response `ExecutionSummaryPage`:
         "labelLines": ["Bake ami-0abc"],
         "failureMessage": null,
         "failureMessageTruncated": false, "childExecutionId": null,
-        "artifactCount": 1, "manifestCount": 0
+        "artifactCount": 1, "manifestCount": 0,
+        "requiredArtifactCount": 2, "unresolvedArtifactCount": 0
       }
     }]
   }],
@@ -172,6 +173,7 @@ Both forms take `resolveReferences=true|false` (default `false`). With the entit
 - **Roles and grouping (issue #6868).** Each entry also carries `role`: `input` (given to the pipeline by the trigger), `consumed` (a stage's bound expected artifact, the thing it will deploy or use), `produced` (a stage output) or `deployed` (an image or manifest a stage rolled out, from deployment details). The response is grouped by `stageId`, with the trigger as its own group, so a view answers "what goes into this pipeline, what does each stage use, what does each make, what ended up deployed". `deployed` closes the gap in #6868 where the deployed artifact name is not shown for manual runs or linked pipelines, because it no longer depends on the artifact having come from the trigger.
 - **Descriptions by type.** Each entry has the same metadata (`name`, `type`, `version`, `reference`, `sizeBytes?`) plus a short `description` produced per artifact type (for example a docker image's registry and tag, a git repo's branch and commit, a Kubernetes manifest's kind and name). The detail behind an entry (the manifest body, the full metadata map, a rendered diff) is fetched on demand through the existing artifact path or the owning service's read API (section 4.2), never inline.
 - **Summary hint.** Rows carry only counts (`trigger.artifactCount`, `hints.artifactCount`) so tabs can say "Artifacts (3)" without a fetch; a one or two entry `labelLines` hint (for example the deployed image tag) is a possible later addition, with the same limits as other hints.
+- **What a stage needs to run.** Each stage group also lists the expected artifacts the stage requires (from `requiredArtifactIds`, `manifestArtifactId`, `inputArtifacts`), as `consumed` when something resolved them and `required` (with the expected artifact's match, for example a file path) when nothing did. The summary carries `hints.requiredArtifactCount` and `hints.unresolvedArtifactCount`, computed from known context keys and the execution's resolved expected artifacts, so a row, the graph or the timeline can flag a stage that is blocked on an artifact without loading the execution. Stage types that declare requirements under other keys have zero counts until a builder is added for them.
 - Pipeline inputs are treated like any other large data: `trigger.parameterCount` in the summary, name, size and preview from section 3.6, the value only on expand.
 
 ### 3.4 Manifests
