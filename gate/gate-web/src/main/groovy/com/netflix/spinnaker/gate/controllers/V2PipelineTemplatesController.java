@@ -57,15 +57,18 @@ public class V2PipelineTemplatesController {
   private V2PipelineTemplateService v2PipelineTemplateService;
   private TaskService taskService;
   private ObjectMapper objectMapper;
+  private final PipelineTemplateWriteAuthorizer writeAuthorizer;
 
   @Autowired
   public V2PipelineTemplatesController(
       V2PipelineTemplateService v2PipelineTemplateService,
       TaskService taskService,
-      ObjectMapper objectMapper) {
+      ObjectMapper objectMapper,
+      PipelineTemplateWriteAuthorizer writeAuthorizer) {
     this.v2PipelineTemplateService = v2PipelineTemplateService;
     this.taskService = taskService;
     this.objectMapper = objectMapper;
+    this.writeAuthorizer = writeAuthorizer;
   }
 
   // TODO(louisjimenez): Deprecated. Will be replaced with /versions endpoint starting with 1.19.
@@ -93,6 +96,7 @@ public class V2PipelineTemplatesController {
   public Map<String, ?> create(
       @RequestParam(value = "tag", required = false) String tag,
       @RequestBody Map<String, Object> pipelineTemplate) {
+    writeAuthorizer.check();
     validateSchema(pipelineTemplate);
     Map<String, Object> operation = makeCreateOp(pipelineTemplate, tag);
     return taskService.createAndWaitForCompletion(operation);
@@ -139,15 +143,14 @@ public class V2PipelineTemplatesController {
   public Map<String, ?> update(
       @PathVariable String id,
       @RequestParam(value = "tag", required = false) String tag,
-      @RequestBody Map<String, Object> pipelineTemplate,
-      @RequestParam(value = "skipPlanDependents", defaultValue = "false")
-          boolean skipPlanDependents) {
-    Map<String, Object> operation = makeUpdateOp(pipelineTemplate, id, skipPlanDependents, tag);
+      @RequestBody Map<String, Object> pipelineTemplate) {
+    writeAuthorizer.check();
+    Map<String, Object> operation = makeUpdateOp(pipelineTemplate, id, tag);
     return taskService.createAndWaitForCompletion(operation);
   }
 
   private Map<String, Object> makeUpdateOp(
-      Map<String, Object> pipelineTemplate, String id, boolean skipPlanDependents, String tag) {
+      Map<String, Object> pipelineTemplate, String id, String tag) {
     PipelineTemplate template;
     try {
       template = objectMapper.convertValue(pipelineTemplate, PipelineTemplate.class);
@@ -161,7 +164,6 @@ public class V2PipelineTemplatesController {
     job.put("id", id);
     job.put("pipelineTemplate", encodeAsBase64(pipelineTemplate, objectMapper));
     job.put("user", AuthenticatedRequest.getSpinnakerUser().orElse("anonymous"));
-    job.put("skipPlanDependents", skipPlanDependents);
     if (!StringUtils.isEmpty(tag)) {
       job.put("tag", tag);
     }
@@ -192,6 +194,7 @@ public class V2PipelineTemplatesController {
       @RequestParam(value = "tag", required = false) String tag,
       @RequestParam(value = "digest", required = false) String digest,
       @RequestParam(value = "application", required = false) String application) {
+    writeAuthorizer.check();
     List<Map<String, Object>> jobs = new ArrayList<>();
     Map<String, Object> job = new HashMap<>();
     job.put("type", "deleteV2PipelineTemplate");
