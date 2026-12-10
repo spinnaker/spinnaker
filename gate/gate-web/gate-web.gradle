@@ -61,6 +61,7 @@ dependencies {
   testImplementation "org.springframework.ai:spring-ai-starter-mcp-server-webmvc"
   testImplementation project(":gate-ldap") // TODO: Move system tests to own module
   testImplementation project(":gate-basic")
+  testImplementation project(":gate-header")
   testImplementation project(":gate-oauth2")
   testImplementation project(":gate-iap")
   testImplementation project(":gate-saml")
