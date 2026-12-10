@@ -17,6 +17,20 @@ providers, use the `includeProviders` flag (run from the monorepo root):
 ```
  You can view the list of all providers in `gradle.properties`.
 
+### Pipeline template writes
+
+`pipeline-templates.write.require-admin` defaults to `true` in Gate and Front50.
+With this setting, only authenticated Fiat administrators can create, update,
+or delete v1 and v2 pipeline templates. If Fiat is disabled, the services deny
+these writes.
+
+To restore legacy write access through Gate, set
+`pipeline-templates.write.require-admin: false` in both Gate and Front50. This
+skips only the template write authorisation check. Other authentication rules
+and template safeguards still apply. Use this setting only if you accept that
+anonymous callers can change shared templates wherever your deployment allows
+anonymous access.
+
 ### Debugging
 
 To start the JVM in debug mode, set the Java system property `DEBUG=true` (run from the monorepo root):
