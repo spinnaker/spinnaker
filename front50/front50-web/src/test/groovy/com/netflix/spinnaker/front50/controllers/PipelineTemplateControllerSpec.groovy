@@ -81,6 +81,28 @@ class PipelineTemplateControllerSpec extends Specification {
     thrown(InvalidRequestException)
   }
 
+  def "rejects updating a template with #dependent and does not write it"() {
+    given:
+    def template = new PipelineTemplate(id: 'root')
+    def child = new PipelineTemplate(id: 'child', source: SPINNAKER_PREFIX + 'root')
+    def pipeline = new Pipeline(id: 'pipeline', type: TYPE_TEMPLATED, config: [
+      pipeline: [template: [source: SPINNAKER_PREFIX + 'root']]
+    ])
+    pipelineTemplateDAO.findById('root') >> template
+    pipelineTemplateDAO.all() >> (dependent == 'a child template' ? [child] : [])
+    pipelineDAO.all() >> (dependent == 'a pipeline' ? [pipeline] : [])
+
+    when:
+    controller.update('root', new PipelineTemplate(id: 'root'))
+
+    then:
+    thrown(InvalidRequestException)
+    0 * pipelineTemplateDAO.update(_, _)
+
+    where:
+    dependent << ['a child template', 'a pipeline']
+  }
+
   def "should recursively find dependent templates"() {
     given:
     def rootTemplate = new PipelineTemplate(
