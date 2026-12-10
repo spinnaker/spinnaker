@@ -50,15 +50,18 @@ public class PipelineTemplatesController {
   private PipelineTemplateService pipelineTemplateService;
   private TaskService taskService;
   private ObjectMapper objectMapper;
+  private final PipelineTemplateWriteAuthorizer writeAuthorizer;
 
   @Autowired
   public PipelineTemplatesController(
       PipelineTemplateService pipelineTemplateService,
       TaskService taskService,
-      ObjectMapper objectMapper) {
+      ObjectMapper objectMapper,
+      PipelineTemplateWriteAuthorizer writeAuthorizer) {
     this.pipelineTemplateService = pipelineTemplateService;
     this.taskService = taskService;
     this.objectMapper = objectMapper;
+    this.writeAuthorizer = writeAuthorizer;
   }
 
   @Operation(summary = "List pipeline templates.")
@@ -71,6 +74,7 @@ public class PipelineTemplatesController {
   @RequestMapping(method = RequestMethod.POST)
   @ResponseStatus(value = HttpStatus.ACCEPTED)
   public Map create(@RequestBody Map<String, Object> pipelineTemplate) {
+    writeAuthorizer.check();
     PipelineTemplate template;
     try {
       template = objectMapper.convertValue(pipelineTemplate, PipelineTemplate.class);
@@ -112,11 +116,8 @@ public class PipelineTemplatesController {
   @Operation(summary = "Update a pipeline template.")
   @RequestMapping(value = "/{id}", method = RequestMethod.POST)
   @ResponseStatus(value = HttpStatus.ACCEPTED)
-  public Map update(
-      @PathVariable String id,
-      @RequestBody Map<String, Object> pipelineTemplate,
-      @RequestParam(value = "skipPlanDependents", defaultValue = "false")
-          boolean skipPlanDependents) {
+  public Map update(@PathVariable String id, @RequestBody Map<String, Object> pipelineTemplate) {
+    writeAuthorizer.check();
     PipelineTemplate template;
     try {
       template = objectMapper.convertValue(pipelineTemplate, PipelineTemplate.class);
@@ -130,7 +131,6 @@ public class PipelineTemplatesController {
     job.put("id", id);
     job.put("pipelineTemplate", encodeAsBase64(pipelineTemplate, objectMapper));
     job.put("user", AuthenticatedRequest.getSpinnakerUser().orElse("anonymous"));
-    job.put("skipPlanDependents", skipPlanDependents);
     jobs.add(job);
 
     Map<String, Object> operation = new HashMap<>();
@@ -148,6 +148,7 @@ public class PipelineTemplatesController {
   public Map delete(
       @PathVariable String id,
       @RequestParam(value = "application", required = false) String application) {
+    writeAuthorizer.check();
     List<Map<String, Object>> jobs = new ArrayList<>();
     Map<String, Object> job = new HashMap<>();
     job.put("type", "deletePipelineTemplate");
