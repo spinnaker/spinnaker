@@ -380,7 +380,7 @@ public abstract class StorageServiceSupport<T extends Timestamped> {
     return buildObjectKey(item.getId());
   }
 
-  private String buildObjectKey(String id) {
+  protected String buildObjectKey(String id) {
     return id.toLowerCase();
   }
 
