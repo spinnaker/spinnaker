@@ -16,15 +16,29 @@
 package com.netflix.spinnaker.orca.clouddriver.pipeline.job;
 
 import com.netflix.spinnaker.kork.annotations.NonnullByDefault;
+import com.netflix.spinnaker.orca.api.pipeline.Task;
 import com.netflix.spinnaker.orca.api.pipeline.graph.TaskNode;
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution;
+import com.netflix.spinnaker.orca.clouddriver.pipeline.job.model.JobStatus;
+import com.netflix.spinnaker.orca.clouddriver.tasks.manifest.DeleteManifestTask;
 import com.netflix.spinnaker.orca.clouddriver.tasks.manifest.PromoteManifestKatoOutputsTask;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 
 @Component
 @NonnullByDefault
 public class KubernetesRunJobStageDecorator implements RunJobStageDecorator {
+  private static final Set<String> FINISHED_JOB_STATES = Set.of("Succeeded", "Failed");
+
+  private final DeleteManifestTask deleteManifestTask;
+
+  public KubernetesRunJobStageDecorator(DeleteManifestTask deleteManifestTask) {
+    this.deleteManifestTask = deleteManifestTask;
+  }
+
   @Override
   public boolean supports(String cloudProvider) {
     return "kubernetes".equalsIgnoreCase(cloudProvider);
@@ -40,9 +54,66 @@ public class KubernetesRunJobStageDecorator implements RunJobStageDecorator {
     }
   }
 
+  /**
+   * The Kubernetes provider has no destroyJob operation, so the job is deleted with deleteManifest.
+   * Cascading deletion removes the job's pods too.
+   */
   @Override
   public void modifyDestroyJobContext(
       RunJobStageContext context, Map<String, Object> destroyContext) {
-    // Do nothing.
+    getDeployedJob(context)
+        .ifPresent(
+            job -> {
+              destroyContext.put("manifestName", job.name);
+              destroyContext.put("location", job.namespace);
+              destroyContext.put("options", Map.of("cascading", "true"));
+            });
+
+    String account = context.getCredentials();
+    if (account == null && context.other().get("account") instanceof String contextAccount) {
+      account = contextAccount;
+    }
+    if (account == null) {
+      account = context.getJobStatus().getAccount();
+    }
+    destroyContext.put("account", account);
+    destroyContext.put("credentials", account);
   }
+
+  @Override
+  public Optional<Task> getDestroyJobTask(RunJobStageContext context, Task defaultTask) {
+    JobStatus jobStatus = context.getJobStatus();
+    if (jobStatus != null
+        && jobStatus.getJobState() != null
+        && FINISHED_JOB_STATES.contains(jobStatus.getJobState())) {
+      // The stage halted for another reason (e.g. the job failed); keep the finished job and its
+      // pods so their logs stay available.
+      return Optional.empty();
+    }
+    if (getDeployedJob(context).isEmpty()) {
+      return Optional.empty();
+    }
+    return Optional.of(deleteManifestTask);
+  }
+
+  /**
+   * Returns the job from "deploy.jobs", which maps the namespace to the job's full resource name,
+   * e.g. {"my-namespace": ["job my-job-abc12"]}.
+   */
+  private static Optional<DeployedJob> getDeployedJob(RunJobStageContext context) {
+    if (!(context.other().get("deploy.jobs") instanceof Map<?, ?> jobs) || jobs.size() != 1) {
+      return Optional.empty();
+    }
+    Map.Entry<?, ?> entry = jobs.entrySet().iterator().next();
+    if (entry.getKey() instanceof String namespace
+        && entry.getValue() instanceof List<?> names
+        && names.size() == 1
+        && names.get(0) instanceof String name
+        && !name.isEmpty()) {
+      return Optional.of(new DeployedJob(namespace, name));
+    }
+    return Optional.empty();
+  }
+
+  private record DeployedJob(String namespace, String name) {}
 }
