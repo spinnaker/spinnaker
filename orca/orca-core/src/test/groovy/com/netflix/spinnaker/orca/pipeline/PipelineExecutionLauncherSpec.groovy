@@ -16,7 +16,6 @@
 
 package com.netflix.spinnaker.orca.pipeline
 
-import com.netflix.spectator.api.NoopRegistry
 import com.netflix.spinnaker.kork.web.filters.ProvidedIdRequestFilterConfigurationProperties
 import com.netflix.spinnaker.orca.api.pipeline.graph.StageDefinitionBuilder
 import com.netflix.spinnaker.orca.config.ExecutionConfigurationProperties
@@ -29,6 +28,8 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository
 import com.netflix.spinnaker.orca.security.AllowedAccountsResolver
 import com.netflix.spinnaker.orca.test.TestConfiguration
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import spock.lang.Shared
 import spock.lang.Specification
@@ -52,7 +53,7 @@ class PipelineExecutionLauncherSpec extends Specification {
       Clock.systemDefaultZone(),
       applicationEventPublisher,
       Optional.of(pipelineValidator),
-      new NoopRegistry(),
+      Optional.<MeterRegistry> empty(),
       new ExecutionConfigurationProperties(),
       providedIdRequestFilterConfigurationProperties,
       new AllowedAccountsResolver(Optional.empty(), Optional.empty(), new ExecutionConfigurationProperties())
@@ -78,7 +79,7 @@ class PipelineExecutionLauncherSpec extends Specification {
           }
         })
         registerSingleton("executionConfigurationProperties", new ExecutionConfigurationProperties())
-        registerSingleton("registry", new NoopRegistry())
+        registerSingleton("registry", new SimpleMeterRegistry())
       }
       register(AllowedAccountsResolver)
       register(ExecutionLauncher)
@@ -107,7 +108,7 @@ class PipelineExecutionLauncherSpec extends Specification {
           }
         })
         registerSingleton("executionConfigurationProperties", new ExecutionConfigurationProperties())
-        registerSingleton("registry", new NoopRegistry())
+        registerSingleton("registry", new SimpleMeterRegistry())
         registerSingleton("providedIdRequestFilterConfigurationProperties", new ProvidedIdRequestFilterConfigurationProperties())
       }
       register(AllowedAccountsResolver)

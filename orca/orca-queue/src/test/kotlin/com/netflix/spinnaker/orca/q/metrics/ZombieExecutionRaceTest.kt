@@ -14,8 +14,7 @@
 package com.netflix.spinnaker.orca.q.metrics
 
 import com.fasterxml.jackson.core.JsonProcessingException
-import com.netflix.spectator.api.BasicTag
-import com.netflix.spectator.api.DefaultRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.RUNNING
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SUCCEEDED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType.ORCHESTRATION
@@ -64,7 +63,7 @@ class ZombieExecutionRaceTest {
       false
     }
 
-    val registry = DefaultRegistry()
+    val registry = SimpleMeterRegistry()
     val agent = ZombieExecutionCheckingAgent(
       service,
       registry,
@@ -79,7 +78,8 @@ class ZombieExecutionRaceTest {
 
     val counter = registry.counter(
       "queue.zombies",
-      listOf(BasicTag("application", candidate.application), BasicTag("type", candidate.type.name))
+      "application", candidate.application,
+      "type", candidate.type.name
     )
     assertThat(counter.count()).isZero()
   }
