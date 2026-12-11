@@ -814,8 +814,14 @@ class TaskController {
     def pipelineConfigs = Retrofit2SyncCall.execute(front50Service.getPipelines(application, false, this.configurationProperties.excludeExecutionsOfDisabledPipelines ? true : null, pipelineNameFilter, pipelineLimit))
     def pipelineConfigIds = pipelineConfigs*.id as List<String>
     log.debug("received ${pipelineConfigIds.size()} pipelines for application: $application from front50")
-    def strategyConfigIds = Retrofit2SyncCall.execute(front50Service.getStrategies(application))*.id as List<String>
-    log.debug("received ${strategyConfigIds.size()} strategies for application: $application from front50")
+    List<String> strategyConfigIds
+    if (this.configurationProperties.getIncludeStrategyExecutions()) {
+      strategyConfigIds = Retrofit2SyncCall.execute(front50Service.getStrategies(application))*.id as List<String>
+      log.debug("received ${strategyConfigIds.size()} strategies for application: $application from front50")
+    } else {
+      strategyConfigIds = []
+      log.debug("skipping front50 getStrategies for application: $application (tasks.controller.includeStrategyExecutions=false)")
+    }
 
     def allFront50PipelineConfigIds = pipelineConfigIds + strategyConfigIds
 
