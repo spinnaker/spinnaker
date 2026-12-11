@@ -200,8 +200,7 @@ public class HelmSetArgumentParserTest {
             "a[0]=1,a.b=1", "class java.util.ArrayList cannot be cast to class java.util.Map"),
         Arguments.of(
             "a.b=1,a[0]=1", "class java.util.HashMap cannot be cast to class java.util.List"),
-        // Max limit is 30 for helm3 "v3.13.1". helm2 (v2.14.2)
-        // doesn't seem to have a limit.
+        // Max limit is 30 for helm3 "v3.13.1".
         Arguments.of(
             createNestedKey(31, "value"),
             "Value name nested level is greater than maximum supported nested level of 30"));
