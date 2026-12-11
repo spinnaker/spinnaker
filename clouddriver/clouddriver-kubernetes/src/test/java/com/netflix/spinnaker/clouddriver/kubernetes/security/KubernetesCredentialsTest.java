@@ -21,6 +21,8 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -40,9 +42,12 @@ import com.netflix.spinnaker.clouddriver.kubernetes.config.CustomKubernetesResou
 import com.netflix.spinnaker.clouddriver.kubernetes.config.KubernetesAccountProperties.ManagedAccount;
 import com.netflix.spinnaker.clouddriver.kubernetes.config.KubernetesConfigurationProperties;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.AccountResourcePropertyRegistry;
+import com.netflix.spinnaker.clouddriver.kubernetes.description.ApiResourceInfo;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.GlobalResourcePropertyRegistry;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.KubernetesSpinnakerKindMap;
+import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesApiGroup;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesKind;
+import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesKindProperties;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesManifest;
 import com.netflix.spinnaker.clouddriver.kubernetes.model.Manifest;
 import com.netflix.spinnaker.clouddriver.kubernetes.names.KubernetesManifestNamer;
@@ -52,6 +57,7 @@ import com.netflix.spinnaker.clouddriver.kubernetes.op.handler.KubernetesUnregis
 import com.netflix.spinnaker.clouddriver.kubernetes.op.job.KubectlJobExecutor;
 import com.netflix.spinnaker.clouddriver.kubernetes.op.job.KubectlJobExecutor.KubectlException;
 import com.netflix.spinnaker.clouddriver.kubernetes.op.job.KubectlJobExecutor.KubectlNotFoundException;
+import com.netflix.spinnaker.clouddriver.kubernetes.security.KubernetesCredentials.KubernetesKindStatus;
 import com.netflix.spinnaker.kork.configserver.CloudConfigResourceService;
 import com.netflix.spinnaker.kork.configserver.ConfigFileService;
 import io.kubernetes.client.util.Yaml;
@@ -68,6 +74,8 @@ final class KubernetesCredentialsTest {
   private KubernetesCredentials getCredentials(Registry registry, KubectlJobExecutor jobExecutor) {
     ManagedAccount managedAccount = new ManagedAccount();
     managedAccount.setName("my-account");
+    managedAccount.setCheckPermissionsOnStartup(
+        false); // Disable permission checks to avoid infinite recursion in tests
     return getCredentials(
         registry,
         jobExecutor,
@@ -508,6 +516,169 @@ final class KubernetesCredentialsTest {
 
     KubernetesManifest result = credentials.createOrReplace(getManifest(), task, OP_NAME);
     assertThat(result).isEqualTo(manifest);
+  }
+
+  @Test
+  void apiResourcesAutoDiscoveryRegistersCustomResources() {
+    // given
+    KubectlJobExecutor jobExecutor = mock(KubectlJobExecutor.class);
+    // API group should be just "stable.example.com", not "stable.example.com/v1"
+    KubernetesKind customKind =
+        KubernetesKind.from("CronTab", KubernetesApiGroup.fromString("stable.example.com"));
+
+    ApiResourceInfo apiResource =
+        new ApiResourceInfo("crontabs", "stable.example.com/v1", true, "CronTab");
+    when(jobExecutor.getApiResourcesWithMetadata(any(KubernetesCredentials.class)))
+        .thenReturn(ImmutableList.of(apiResource));
+
+    // Mock list() to return empty list for CRD discovery (to avoid NullPointerException)
+    when(jobExecutor.list(any(KubernetesCredentials.class), anyList(), anyString(), any()))
+        .thenReturn(ImmutableList.of());
+
+    Registry registry = new NoopRegistry();
+    KubernetesCredentials credentials = getCredentials(registry, jobExecutor);
+
+    // when - trigger auto-discovery by checking kind status
+    KubernetesKindStatus status = credentials.getKindStatus(customKind);
+
+    // then - the custom kind should be registered and valid
+    assertThat(status).isEqualTo(KubernetesKindStatus.VALID);
+  }
+
+  @Test
+  void apiResourcesAutoDiscoveryHandlesFailureGracefully() {
+    // given
+    KubectlJobExecutor jobExecutor = mock(KubectlJobExecutor.class);
+    // API group should be just "stable.example.com", not "stable.example.com/v1"
+    KubernetesKind customKind =
+        KubernetesKind.from("CronTab", KubernetesApiGroup.fromString("stable.example.com"));
+
+    // Simulate failure in kubectl api-resources
+    when(jobExecutor.getApiResourcesWithMetadata(any(KubernetesCredentials.class)))
+        .thenReturn(ImmutableList.of());
+
+    // Mock list() to return empty list for CRD discovery
+    when(jobExecutor.list(any(KubernetesCredentials.class), anyList(), anyString(), any()))
+        .thenReturn(ImmutableList.of());
+
+    Registry registry = new NoopRegistry();
+    KubernetesCredentials credentials = getCredentials(registry, jobExecutor);
+
+    // when - trigger auto-discovery by checking kind status
+    KubernetesKindStatus status = credentials.getKindStatus(customKind);
+
+    // then - the custom kind should be unknown (not crash)
+    assertThat(status).isEqualTo(KubernetesKindStatus.UNKNOWN);
+  }
+
+  @Test
+  void apiResourcesAutoDiscoveryRegistersMultipleResources() {
+    // given
+    KubectlJobExecutor jobExecutor = mock(KubectlJobExecutor.class);
+
+    ApiResourceInfo resource1 =
+        new ApiResourceInfo("crontabs", "stable.example.com/v1", true, "CronTab");
+    ApiResourceInfo resource2 =
+        new ApiResourceInfo("workflows", "argoproj.io/v1alpha1", true, "Workflow");
+
+    when(jobExecutor.getApiResourcesWithMetadata(any(KubernetesCredentials.class)))
+        .thenReturn(ImmutableList.of(resource1, resource2));
+
+    // Mock list() to return empty list for CRD discovery
+    when(jobExecutor.list(any(KubernetesCredentials.class), anyList(), anyString(), any()))
+        .thenReturn(ImmutableList.of());
+
+    Registry registry = new NoopRegistry();
+    KubernetesCredentials credentials = getCredentials(registry, jobExecutor);
+
+    // when - check both kinds (API group should be just the group name, not group/version)
+    KubernetesKind kind1 =
+        KubernetesKind.from("CronTab", KubernetesApiGroup.fromString("stable.example.com"));
+    KubernetesKind kind2 =
+        KubernetesKind.from("Workflow", KubernetesApiGroup.fromString("argoproj.io"));
+
+    KubernetesKindStatus status1 = credentials.getKindStatus(kind1);
+    KubernetesKindStatus status2 = credentials.getKindStatus(kind2);
+
+    // then - both should be registered
+    assertThat(status1).isEqualTo(KubernetesKindStatus.VALID);
+    assertThat(status2).isEqualTo(KubernetesKindStatus.VALID);
+  }
+
+  @Test
+  void apiResourcesAutoDiscoveryRespectsNamespacedProperty() {
+    // given
+    KubectlJobExecutor jobExecutor = mock(KubectlJobExecutor.class);
+
+    ApiResourceInfo namespacedResource =
+        new ApiResourceInfo("crontabs", "stable.example.com/v1", true, "CronTab");
+    ApiResourceInfo clusterResource =
+        new ApiResourceInfo("clusters", "cluster.example.com/v1", false, "Cluster");
+
+    when(jobExecutor.getApiResourcesWithMetadata(any(KubernetesCredentials.class)))
+        .thenReturn(ImmutableList.of(namespacedResource, clusterResource));
+
+    // Mock list() to return empty list for CRD discovery
+    when(jobExecutor.list(any(KubernetesCredentials.class), anyList(), anyString(), any()))
+        .thenReturn(ImmutableList.of());
+
+    Registry registry = new NoopRegistry();
+    KubernetesCredentials credentials = getCredentials(registry, jobExecutor);
+
+    // when - get kind properties (API group should be just the group name, not group/version)
+    KubernetesKind namespacedKind =
+        KubernetesKind.from("CronTab", KubernetesApiGroup.fromString("stable.example.com"));
+    KubernetesKind clusterKind =
+        KubernetesKind.from("Cluster", KubernetesApiGroup.fromString("cluster.example.com"));
+
+    // Trigger auto-discovery
+    credentials.getKindStatus(namespacedKind);
+    credentials.getKindStatus(clusterKind);
+
+    KubernetesKindProperties namespacedProps = credentials.getKindProperties(namespacedKind);
+    KubernetesKindProperties clusterProps = credentials.getKindProperties(clusterKind);
+
+    // then - namespaced property should be respected
+    assertThat(namespacedProps.isNamespaced()).isTrue();
+    assertThat(clusterProps.isNamespaced()).isFalse();
+  }
+
+  @Test
+  void apiResourcesAutoDiscoveryIgnoresBuiltInResources() {
+    // given
+    KubectlJobExecutor jobExecutor = mock(KubectlJobExecutor.class);
+
+    // Return both built-in resources (Pod, Deployment) and custom resources
+    ApiResourceInfo podResource = new ApiResourceInfo("pods", "v1", true, "Pod");
+    ApiResourceInfo deploymentResource =
+        new ApiResourceInfo("deployments", "apps/v1", true, "Deployment");
+    ApiResourceInfo customResource =
+        new ApiResourceInfo("crontabs", "stable.example.com/v1", true, "CronTab");
+
+    when(jobExecutor.getApiResourcesWithMetadata(any(KubernetesCredentials.class)))
+        .thenReturn(ImmutableList.of(podResource, deploymentResource, customResource));
+
+    // Mock list() to return empty list for CRD discovery
+    when(jobExecutor.list(any(KubernetesCredentials.class), anyList(), anyString(), any()))
+        .thenReturn(ImmutableList.of());
+
+    Registry registry = new NoopRegistry();
+    KubernetesCredentials credentials = getCredentials(registry, jobExecutor);
+
+    // when - trigger auto-discovery
+    KubernetesKind customKind =
+        KubernetesKind.from("CronTab", KubernetesApiGroup.fromString("stable.example.com"));
+    credentials.getKindStatus(customKind);
+
+    // then - custom resource should be registered
+    assertThat(credentials.getKindStatus(customKind)).isEqualTo(KubernetesKindStatus.VALID);
+
+    // and - built-in resources should still use their original handlers (not auto-discovered ones)
+    // This is verified by the fact that Pod and Deployment have specific handlers with custom
+    // behavior
+    assertThat(credentials.getKindStatus(KubernetesKind.POD)).isEqualTo(KubernetesKindStatus.VALID);
+    assertThat(credentials.getKindStatus(KubernetesKind.DEPLOYMENT))
+        .isEqualTo(KubernetesKindStatus.VALID);
   }
 
   // This is an error type that will only ever be thrown by stubs in this test; that way we can

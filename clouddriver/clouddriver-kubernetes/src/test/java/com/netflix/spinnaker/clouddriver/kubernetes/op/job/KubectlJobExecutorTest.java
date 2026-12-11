@@ -45,6 +45,7 @@ import com.netflix.spinnaker.clouddriver.jobs.JobResult;
 import com.netflix.spinnaker.clouddriver.jobs.JobResult.Result;
 import com.netflix.spinnaker.clouddriver.jobs.local.JobExecutorLocal;
 import com.netflix.spinnaker.clouddriver.kubernetes.config.KubernetesConfigurationProperties;
+import com.netflix.spinnaker.clouddriver.kubernetes.description.ApiResourceInfo;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.KubernetesPodMetric;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.KubernetesPodMetric.ContainerMetric;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesKind;
@@ -942,5 +943,178 @@ final class KubectlJobExecutorTest {
 
       return new JobRequest(commandLine, new ByteArrayInputStream(new byte[0]));
     }
+  }
+
+  @Test
+  void getApiResourcesWithMetadataReturnsEmptyListOnFailure() {
+    // given
+    when(jobExecutor.runJob(any(JobRequest.class)))
+        .thenReturn(
+            JobResult.<String>builder().result(Result.FAILURE).output("").error("error").build());
+
+    KubectlJobExecutor kubectlJobExecutor =
+        new KubectlJobExecutor(
+            jobExecutor, kubernetesConfigurationProperties, new SimpleMeterRegistry());
+
+    // when
+    List<ApiResourceInfo> result =
+        kubectlJobExecutor.getApiResourcesWithMetadata(mockKubernetesCredentials());
+
+    // then
+    assertThat(result).isEmpty();
+  }
+
+  @Test
+  void getApiResourcesWithMetadataReturnsEmptyListOnEmptyOutput() {
+    // given
+    when(jobExecutor.runJob(any(JobRequest.class)))
+        .thenReturn(
+            JobResult.<String>builder().result(Result.SUCCESS).output("").error("").build());
+
+    KubectlJobExecutor kubectlJobExecutor =
+        new KubectlJobExecutor(
+            jobExecutor, kubernetesConfigurationProperties, new SimpleMeterRegistry());
+
+    // when
+    List<ApiResourceInfo> result =
+        kubectlJobExecutor.getApiResourcesWithMetadata(mockKubernetesCredentials());
+
+    // then
+    assertThat(result).isEmpty();
+  }
+
+  @Test
+  void getApiResourcesWithMetadataParsesCoreResources() {
+    // given
+    String output =
+        "{"
+            + "\"kind\": \"APIResourceList\","
+            + "\"apiVersion\": \"v1\","
+            + "\"groupVersion\": \"v1\","
+            + "\"resources\": ["
+            + "  {\"name\": \"pods\", \"singularName\": \"pod\", \"namespaced\": true, \"version\": \"v1\", \"kind\": \"Pod\", \"verbs\": [\"list\"], \"shortNames\": [\"po\"]},"
+            + "  {\"name\": \"services\", \"singularName\": \"service\", \"namespaced\": true, \"version\": \"v1\", \"kind\": \"Service\", \"verbs\": [\"list\"], \"shortNames\": [\"svc\"]},"
+            + "  {\"name\": \"deployments\", \"singularName\": \"deployment\", \"namespaced\": true, \"group\": \"apps\", \"version\": \"v1\", \"kind\": \"Deployment\", \"verbs\": [\"list\"], \"shortNames\": [\"deploy\"]}"
+            + "]}";
+
+    when(jobExecutor.runJob(any(JobRequest.class)))
+        .thenReturn(
+            JobResult.<String>builder().result(Result.SUCCESS).output(output).error("").build());
+
+    KubectlJobExecutor kubectlJobExecutor =
+        new KubectlJobExecutor(
+            jobExecutor, kubernetesConfigurationProperties, new SimpleMeterRegistry());
+
+    // when
+    List<ApiResourceInfo> result =
+        kubectlJobExecutor.getApiResourcesWithMetadata(mockKubernetesCredentials());
+
+    // then
+    assertThat(result).hasSize(3);
+    assertThat(result.get(0).getName()).isEqualTo("pods");
+    assertThat(result.get(0).getGroupVersion()).isEqualTo("v1");
+    assertThat(result.get(0).isNamespaced()).isTrue();
+    assertThat(result.get(0).getKind()).isEqualTo("Pod");
+
+    assertThat(result.get(1).getName()).isEqualTo("services");
+    assertThat(result.get(2).getName()).isEqualTo("deployments");
+  }
+
+  @Test
+  void getApiResourcesWithMetadataParsesCustomResources() {
+    // given
+    String output =
+        "{"
+            + "\"kind\": \"APIResourceList\","
+            + "\"apiVersion\": \"v1\","
+            + "\"groupVersion\": \"stable.example.com/v1\","
+            + "\"resources\": ["
+            + "  {\"name\": \"crontabs\", \"singularName\": \"crontab\", \"namespaced\": true, \"group\": \"stable.example.com\", \"version\": \"v1\", \"kind\": \"CronTab\", \"verbs\": [\"list\"], \"shortNames\": [\"ct\"]},"
+            + "  {\"name\": \"workflows\", \"singularName\": \"workflow\", \"namespaced\": true, \"group\": \"argoproj.io\", \"version\": \"v1alpha1\", \"kind\": \"Workflow\", \"verbs\": [\"list\"], \"shortNames\": [\"wf\"]}"
+            + "]}";
+
+    when(jobExecutor.runJob(any(JobRequest.class)))
+        .thenReturn(
+            JobResult.<String>builder().result(Result.SUCCESS).output(output).error("").build());
+
+    KubectlJobExecutor kubectlJobExecutor =
+        new KubectlJobExecutor(
+            jobExecutor, kubernetesConfigurationProperties, new SimpleMeterRegistry());
+
+    // when
+    List<ApiResourceInfo> result =
+        kubectlJobExecutor.getApiResourcesWithMetadata(mockKubernetesCredentials());
+
+    // then
+    assertThat(result).hasSize(2);
+    assertThat(result.get(0).getName()).isEqualTo("crontabs");
+    assertThat(result.get(0).getGroupVersion()).isEqualTo("stable.example.com/v1");
+    assertThat(result.get(0).getKind()).isEqualTo("CronTab");
+
+    assertThat(result.get(1).getName()).isEqualTo("workflows");
+    assertThat(result.get(1).getGroupVersion()).isEqualTo("argoproj.io/v1alpha1");
+  }
+
+  @Test
+  void getApiResourcesWithMetadataFiltersInvalidResources() {
+    // given - JSON with one valid and one invalid resource (missing required fields)
+    String output =
+        "{"
+            + "\"kind\": \"APIResourceList\","
+            + "\"apiVersion\": \"v1\","
+            + "\"groupVersion\": \"v1\","
+            + "\"resources\": ["
+            + "  {\"name\": \"pods\", \"singularName\": \"pod\", \"namespaced\": true, \"version\": \"v1\", \"kind\": \"Pod\", \"verbs\": [\"list\"]},"
+            + "  {\"name\": \"invalid\"}," // Missing required fields
+            + "  {\"name\": \"services\", \"singularName\": \"service\", \"namespaced\": true, \"version\": \"v1\", \"kind\": \"Service\", \"verbs\": [\"list\"]}"
+            + "]}";
+
+    when(jobExecutor.runJob(any(JobRequest.class)))
+        .thenReturn(
+            JobResult.<String>builder().result(Result.SUCCESS).output(output).error("").build());
+
+    KubectlJobExecutor kubectlJobExecutor =
+        new KubectlJobExecutor(
+            jobExecutor, kubernetesConfigurationProperties, new SimpleMeterRegistry());
+
+    // when
+    List<ApiResourceInfo> result =
+        kubectlJobExecutor.getApiResourcesWithMetadata(mockKubernetesCredentials());
+
+    // then - verify that it filters invalid resources
+    assertThat(result).hasSize(2);
+    assertThat(result.get(0).getName()).isEqualTo("pods");
+    assertThat(result.get(1).getName()).isEqualTo("services");
+  }
+
+  @Test
+  void getApiResourcesWithMetadataHandlesClusterScopedResources() {
+    // given
+    String output =
+        "{"
+            + "\"kind\": \"APIResourceList\","
+            + "\"apiVersion\": \"v1\","
+            + "\"groupVersion\": \"v1\","
+            + "\"resources\": ["
+            + "  {\"name\": \"namespaces\", \"singularName\": \"namespace\", \"namespaced\": false, \"version\": \"v1\", \"kind\": \"Namespace\", \"verbs\": [\"list\"], \"shortNames\": [\"ns\"]},"
+            + "  {\"name\": \"nodes\", \"singularName\": \"node\", \"namespaced\": false, \"version\": \"v1\", \"kind\": \"Node\", \"verbs\": [\"list\"], \"shortNames\": [\"no\"]}"
+            + "]}";
+
+    when(jobExecutor.runJob(any(JobRequest.class)))
+        .thenReturn(
+            JobResult.<String>builder().result(Result.SUCCESS).output(output).error("").build());
+
+    KubectlJobExecutor kubectlJobExecutor =
+        new KubectlJobExecutor(
+            jobExecutor, kubernetesConfigurationProperties, new SimpleMeterRegistry());
+
+    // when
+    List<ApiResourceInfo> result =
+        kubectlJobExecutor.getApiResourcesWithMetadata(mockKubernetesCredentials());
+
+    // then
+    assertThat(result).hasSize(2);
+    assertThat(result.get(0).isNamespaced()).isFalse();
+    assertThat(result.get(1).isNamespaced()).isFalse();
   }
 }
