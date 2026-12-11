@@ -276,6 +276,36 @@ public class CreateBakeManifestTaskTest {
   }
 
   @Test
+  public void shouldRejectRemovedHelm2RendererWithHelpfulMessage() throws JsonProcessingException {
+    String stageJson =
+        "{\n"
+            + "  \"expectedArtifacts\": [\n"
+            + "    {\"id\": \"ea011068-f42e-4df0-8cf0-2fad1a6fc47e\",\n"
+            + "     \"matchArtifact\": {\"id\": \"86c1ef35\", \"name\": \"hi\", \"type\": \"embedded/base64\"}}\n"
+            + "  ],\n"
+            + "  \"inputArtifacts\": [\n"
+            + "    {\"account\": \"no-auth-http-account\",\n"
+            + "     \"artifact\": {\"id\": \"c4d18108\", \"reference\": \"chart.tgz\", \"type\": \"http/file\"}}\n"
+            + "  ],\n"
+            + "  \"name\": \"BakeManifest\",\n"
+            + "  \"outputName\": \"hi\",\n"
+            + "  \"type\": \"bakeManifest\",\n"
+            + "  \"templateRenderer\": \"HELM2\"\n"
+            + "}";
+
+    StageExecutionImpl stage = new StageExecutionImpl();
+    stage.setContext(mapper.readValue(stageJson, Map.class));
+    when(artifactUtils.getBoundArtifactForStage(any(), any(), any()))
+        .thenReturn(Artifact.builder().build());
+
+    Exception exception =
+        assertThrows(IllegalArgumentException.class, () -> createBakeManifestTask.execute(stage));
+    assertThat(exception.getMessage())
+        .isEqualTo(
+            "Template renderer HELM2 (Helm 2) is no longer supported. Use HELM4 (HELM3 is deprecated).");
+  }
+
+  @Test
   public void shouldNotThrowErrorIfTemplateRendererDoesExist() throws JsonProcessingException {
     String stageJson =
         "{\n"
