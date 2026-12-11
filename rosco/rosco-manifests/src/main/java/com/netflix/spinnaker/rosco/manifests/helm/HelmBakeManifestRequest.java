@@ -24,9 +24,8 @@ public class HelmBakeManifestRequest extends BakeManifestRequest {
   boolean rawOverrides;
 
   /**
-   * Helm v3 adds a new flag to include custom resource definition manifests in the templated
-   * output. In the previous versions crds were usually included as part of templates, so the `helm
-   * template` command always included them in the rendered output.
+   * Include custom resource definition manifests (from a chart's crds/ directory) in the templated
+   * output via `--include-crds`.
    */
   boolean includeCRDs;
 
