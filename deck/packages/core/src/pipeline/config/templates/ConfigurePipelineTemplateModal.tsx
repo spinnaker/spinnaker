@@ -160,15 +160,14 @@ export class ConfigurePipelineTemplateModal extends React.Component<
     }
   }
 
-  private renderInheritanceOption(
-    label: string,
-    key: keyof ITemplateInheritance,
-  ): React.ReactElement<HTMLLabelElement> {
+  private renderInheritanceOption(label: string, key: keyof ITemplateInheritance): React.ReactElement<HTMLDivElement> {
     const { inheritance } = this.state.configuration;
     return (
-      <label className="checkbox">
-        <input type="checkbox" checked={inheritance[key]} onChange={this.toggleInheritance(key)} /> {label}
-      </label>
+      <div className="checkbox">
+        <label>
+          <input type="checkbox" checked={inheritance[key]} onChange={this.toggleInheritance(key)} /> {label}
+        </label>
+      </div>
     );
   }
 
