@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# Add /usr/local/bin to path so helm and helm3 can be found,
+# Add /usr/local/bin to path so helm3 and helm4 can be found,
 # otherwise their installation returns a non-zero exit code
 # causing this script to fail,
 PATH=$PATH:/usr/local/bin
@@ -52,11 +52,12 @@ install_packer() {
   done
 }
 
-install_helm() {
-  wget https://raw.githubusercontent.com/kubernetes/helm/master/scripts/get
-  chmod +x get
-  ./get --version v2.17.0
-  rm get
+install_helm4() {
+  wget https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4
+  chmod +x get-helm-4
+  ./get-helm-4
+  rm get-helm-4
+  mv /usr/local/bin/helm /usr/local/bin/helm4
 }
 
 install_helm3() {
@@ -70,6 +71,6 @@ install_helm3() {
 create_temp_dir
 install_packer
 install_helm3
-install_helm
+install_helm4
 remove_temp_dir
 install --mode=755 --owner=spinnaker --group=spinnaker --directory  /var/log/spinnaker/rosco
