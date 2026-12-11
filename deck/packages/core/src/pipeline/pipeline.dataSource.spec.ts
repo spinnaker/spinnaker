@@ -2,6 +2,7 @@ import type { Application } from '../application/application.model';
 import { ApplicationModelBuilder } from '../application/applicationModel.builder';
 import { ApplicationDataSourceRegistry } from '../application/service/ApplicationDataSourceRegistry';
 import { PipelineConfigService } from './config/services/PipelineConfigService';
+import { SETTINGS } from '../config/settings';
 import { registerPipelineDataSources } from './pipeline.dataSource';
 
 describe('Pipeline Data Source', function () {
@@ -176,6 +177,53 @@ describe('Pipeline Data Source', function () {
 
       expect(errorsHandled).toBe(2);
       expect(successesHandled).toBe(0);
+    });
+
+    describe('feature.strategies', function () {
+      let originalStrategies: boolean;
+
+      beforeEach(function () {
+        originalStrategies = SETTINGS.feature.strategies;
+        vi.spyOn(PipelineConfigService, 'getPipelinesForApplication').mockReturnValue(Promise.resolve([]));
+      });
+
+      afterEach(function () {
+        SETTINGS.feature.strategies = originalStrategies;
+      });
+
+      async function loadPipelineConfigs() {
+        await configureApplication();
+        const refreshComplete = waitForRefresh(application.getDataSource('pipelineConfigs'));
+        application.getDataSource('pipelineConfigs').activate();
+        await refreshComplete;
+      }
+
+      it('fetches strategy configs when the setting is undefined', async function () {
+        delete SETTINGS.feature.strategies;
+        const strategies = [{ id: 'strategy-1' }];
+        vi.spyOn(PipelineConfigService, 'getStrategiesForApplication').mockReturnValue(
+          Promise.resolve(strategies as any),
+        );
+        await loadPipelineConfigs();
+        expect(PipelineConfigService.getStrategiesForApplication).toHaveBeenCalledWith('app');
+        expect((application as any).strategyConfigs.data).toEqual(strategies);
+      });
+
+      it('fetches strategy configs when the setting is true', async function () {
+        SETTINGS.feature.strategies = true;
+        vi.spyOn(PipelineConfigService, 'getStrategiesForApplication').mockReturnValue(Promise.resolve([]));
+        await loadPipelineConfigs();
+        expect(PipelineConfigService.getStrategiesForApplication).toHaveBeenCalledWith('app');
+      });
+
+      it('skips the strategy fetch and uses an empty list when the setting is false', async function () {
+        SETTINGS.feature.strategies = false;
+        vi.spyOn(PipelineConfigService, 'getStrategiesForApplication').mockReturnValue(Promise.resolve([]));
+        await loadPipelineConfigs();
+        expect(PipelineConfigService.getStrategiesForApplication).not.toHaveBeenCalled();
+        expect((application as any).strategyConfigs.data).toEqual([]);
+        expect(application.getDataSource('pipelineConfigs').loaded).toBe(true);
+      });
     });
   });
 });
