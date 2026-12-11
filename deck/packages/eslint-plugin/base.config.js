@@ -34,7 +34,6 @@ module.exports = [
         ...globals.vitest,
         expectAsync: true,
         fail: true,
-        $: true,
         _: true,
       },
     },
