@@ -14,7 +14,6 @@ import type { IRouterInjectedProps } from '../navigation/routerContext';
 import { withRouter } from '../navigation/routerContext';
 import { diagnosticLogger } from '../utils/diagnosticLogger';
 import { TaskMonitor, TaskMonitorWrapper } from '../task';
-import { SpelText } from '../widgets/spelText/SpelText';
 
 const TestModal = (_props: IModalComponentProps): JSX.Element => null;
 
@@ -202,23 +201,25 @@ describe('ReactModal router context', () => {
   });
 
   it('provides default runtime services to SpelText rendered by ExpectedArtifactModal', async () => {
-    const runtimeServices = { executionService: {} } as DeckRuntimeServices;
-    const spelMount = vi.spyOn(SpelText.prototype, 'componentDidMount');
+    const getLastExecution = vi.fn().mockResolvedValue(null);
+    const runtimeServices = ({
+      executionService: { getLastExecutionForApplicationByConfigId: getLastExecution },
+    } as unknown) as DeckRuntimeServices;
     vi.spyOn(AccountService, 'getArtifactAccounts').mockReturnValue(
       Promise.resolve([{ name: 'custom-artifact', types: ['custom/object'] }]),
     );
     ReactModal.setDefaultRuntimeServices(runtimeServices);
     const modal = ExpectedArtifactModal.show({
       expectedArtifact: ExpectedArtifactService.createEmptyArtifact(),
-      pipeline: { stages: [] } as any,
+      pipeline: { id: 'pipeline-id', application: 'app', stages: [] } as any,
     } as any);
     const settlement = modal.catch((reason) => reason);
 
     try {
       await new Promise((resolve) => setTimeout(resolve, 0));
 
-      expect(spelMount).toHaveBeenCalled();
-      expect((spelMount.mock.instances.at(-1) as SpelText).context?.services).toBe(runtimeServices);
+      expect(document.querySelector('.spel-text input')).toBeInTheDocument();
+      expect(getLastExecution).toHaveBeenCalledWith('app', 'pipeline-id');
     } finally {
       ReactModal.dismissAll('test-cleanup');
       await settlement;
