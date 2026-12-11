@@ -836,7 +836,7 @@ export function PipelineConfigPageComponent({
         pipelineId: templateModel.pipeline.id,
         pipelineTemplateConfig: cloneDeep(templateModel.pipeline),
       } as any,
-      { dialogClassName: 'modal-lg' },
+      { dialogClassName: 'wizard-modal modal-lg' },
     )
       .then(({ plan, config }: { plan: IPipeline; config: IPipeline }) => {
         if (!isCurrentInvocation()) {
