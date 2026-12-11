@@ -22,8 +22,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("helm")
 @Data
 public class RoscoHelmConfigurationProperties {
+  /** Deprecated: Helm 3 support will be removed in a future release. Use Helm 4. */
   private String v3ExecutablePath = "helm3";
-  private String v2ExecutablePath = "helm";
+
+  private String v4ExecutablePath = "helm4";
 
   /**
    * The threshold for determining whether to include overrides directly in the Helm command or
