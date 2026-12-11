@@ -69,6 +69,13 @@ public class TaskControllerConfigurationProperties {
 
   FailedStagesProperties failedStages;
 
+  /**
+   * If true (default), getPipelinesForApplication also fetches strategy configs from front50 and
+   * includes executions of those strategies. If false, the front50 getStrategies call is skipped
+   * and strategy executions are not returned by that endpoint.
+   */
+  boolean includeStrategyExecutions = true;
+
   public boolean getOptimizeExecutionRetrieval() {
     return this.optimizeExecutionRetrieval;
   }
@@ -76,6 +83,15 @@ public class TaskControllerConfigurationProperties {
   // need to set this explicitly so that it works in kotlin tests
   public void setOptimizeExecutionRetrieval(boolean optimizeExecutionRetrieval) {
     this.optimizeExecutionRetrieval = optimizeExecutionRetrieval;
+  }
+
+  public boolean getIncludeStrategyExecutions() {
+    return this.includeStrategyExecutions;
+  }
+
+  // need to set this explicitly so that it works in kotlin tests
+  public void setIncludeStrategyExecutions(boolean includeStrategyExecutions) {
+    this.includeStrategyExecutions = includeStrategyExecutions;
   }
 
   public int getDaysOfExecutionHistory() {
