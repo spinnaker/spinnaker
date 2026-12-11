@@ -10,13 +10,15 @@ import com.netflix.spinnaker.rosco.manifests.BakeManifestEnvironment;
 import com.netflix.spinnaker.rosco.manifests.BakeManifestService;
 import java.io.IOException;
 import java.util.Base64;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 @Component
+@Slf4j
 public class HelmBakeManifestService extends BakeManifestService<HelmBakeManifestRequest> {
   private final HelmTemplateUtils helmTemplateUtils;
   private static final ImmutableSet<String> supportedTemplates =
-      ImmutableSet.of(TemplateRenderer.HELM2.toString(), TemplateRenderer.HELM3.toString());
+      ImmutableSet.of(TemplateRenderer.HELM3.toString(), TemplateRenderer.HELM4.toString());
 
   public HelmBakeManifestService(HelmTemplateUtils helmTemplateUtils, JobExecutor jobExecutor) {
     super(jobExecutor);
@@ -34,6 +36,12 @@ public class HelmBakeManifestService extends BakeManifestService<HelmBakeManifes
   }
 
   public Artifact bake(HelmBakeManifestRequest bakeManifestRequest) throws IOException {
+    if (TemplateRenderer.HELM3.equals(bakeManifestRequest.getTemplateRenderer())) {
+      log.warn(
+          "The HELM3 template renderer is deprecated and will be removed in a future release. "
+              + "Migrate to HELM4.");
+    }
+
     try (BakeManifestEnvironment env = BakeManifestEnvironment.create()) {
       BakeRecipe recipe = helmTemplateUtils.buildBakeRecipe(env, bakeManifestRequest);
 
