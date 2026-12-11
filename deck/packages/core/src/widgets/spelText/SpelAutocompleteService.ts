@@ -1,3 +1,5 @@
+import { escape } from 'lodash';
+
 import { JsonListBuilder } from './JsonListBuilder';
 import type { IExecution, IPipeline, IStage } from '../../domain';
 import type { ExecutionService } from '../../pipeline';
@@ -143,10 +145,12 @@ export class SpelAutocompleteService {
   }
 
   private leafTemplateFn(stage: any) {
-    return `${
-      stage.leaf
-    } <span class="glyphicon glyphicon-triangle-right spel-value-separator"/> <span class="marker value"
-      title="${stage.value}">${stage.value.length > 90 ? `${stage.value.slice(0, 90)}...` : stage.value}</span>`;
+    const value = String(stage.value);
+    const shortValue = value.length > 90 ? `${value.slice(0, 90)}...` : value;
+    return `${escape(
+      stage.leaf,
+    )} <span class="glyphicon glyphicon-triangle-right spel-value-separator"></span> <span class="marker value"
+      title="${escape(value)}">${escape(shortValue)}</span>`;
   }
 
   private addExecutionForAutocomplete(execution: IExecution, textcompleteConfig: ITextcompleteConfigElement[]) {
@@ -338,7 +342,7 @@ export class SpelAutocompleteService {
               codedHelperParamsCopy.filter((param: any) => param.name.includes(term) || param.type.includes(term)),
             );
           },
-          template: (value: IHelperParam) => `<span class="marker ${value.type}"/> ${value.name}`,
+          template: (value: IHelperParam) => `<span class="marker ${escape(value.type)}"></span> ${escape(value.name)}`,
           replace: (param: IHelperParam) => `${param.name}`,
         },
       ];
@@ -371,7 +375,7 @@ export class SpelAutocompleteService {
           search: (term: string, callback: (value: string[]) => void) => {
             callback(helperFunctionsCopy.filter((helper: string) => helper.startsWith(term)));
           },
-          template: (value: string) => `<span class="marker function"/> #${value}`,
+          template: (value: string) => `<span class="marker function"></span> #${value}`,
           replace: (helper: string) => (helper === 'toJson' ? [`#${helper}(`, ')'] : [`#${helper}( '`, `' )`]),
         },
       ];

@@ -1,6 +1,5 @@
 import type { Mock } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
-import $ from 'jquery';
 import React from 'react';
 
 import type { IPipeline } from '../../../domain';
@@ -101,7 +100,7 @@ describe('PipelineGraph', () => {
       { container },
     );
     // Layout measures each node's label
-    const measureLabel = vi.spyOn($.fn, 'height');
+    const measureLabel = vi.spyOn(container.querySelector('g.placeholder div'), 'innerHTML', 'set');
 
     rerender(
       <PipelineGraph
@@ -125,7 +124,7 @@ describe('PipelineGraph', () => {
       { container },
     );
     // Layout measures each node's label, including the configuration node
-    const measureLabel = vi.spyOn($.fn, 'height');
+    const measureLabel = vi.spyOn(container.querySelector('g.placeholder div'), 'innerHTML', 'set');
     const update = (next: IPipeline) =>
       rerender(<PipelineGraph pipeline={next} viewState={viewState} onNodeClick={onNodeClick} />);
 
