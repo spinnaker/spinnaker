@@ -4,7 +4,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { RenderResult } from '@testing-library/react';
 import { setupUser } from '../../utils/testUtils/userEvent';
 import ace from 'ace-builds';
-import $ from 'jquery';
 import { cloneDeep } from 'lodash';
 import React from 'react';
 
@@ -565,7 +564,7 @@ describe('PipelineConfigPage', () => {
   it('uses the pipeline config page as the scroll container for page navigation', async () => {
     const app = createApp([pipeline('target-id', 'Requested Pipeline')]);
     $stateParams.pipelineId = 'target-id';
-    const closest = vi.spyOn($.fn, 'closest');
+    const closest = vi.spyOn(Element.prototype, 'closest');
 
     renderPage(app);
     await waitForPipeline('Requested Pipeline');
