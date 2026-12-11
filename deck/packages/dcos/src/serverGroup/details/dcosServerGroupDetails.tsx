@@ -2,7 +2,14 @@ import React from 'react';
 import { Observable } from 'rxjs';
 
 import type { IServerGroupDetailsProps, IServerGroupDetailsSectionProps } from '@spinnaker/core';
-import { AccountTag, CollapsibleSection, ServerGroupReader, timestamp } from '@spinnaker/core';
+import {
+  AccountTag,
+  ActionsDropdown,
+  ActionsDropdownItem,
+  CollapsibleSection,
+  ServerGroupReader,
+  timestamp,
+} from '@spinnaker/core';
 
 import { DcosJsonLink, DcosLink, DcosMapSection } from '../../common/DcosDetails';
 import { DcosCloneServerGroupModal } from '../configure/DcosCloneServerGroupModal';
@@ -73,18 +80,9 @@ export function DcosServerGroupActions({ app, serverGroup }: any) {
   };
 
   return (
-    <div className="dropdown">
-      <button className="btn btn-sm btn-primary dropdown-toggle" data-toggle="dropdown">
-        Server Group Actions <span className="caret" />
-      </button>
-      <ul className="dropdown-menu dropdown-menu-right">
-        <li>
-          <a className="clickable" onClick={clone}>
-            Clone
-          </a>
-        </li>
-      </ul>
-    </div>
+    <ActionsDropdown id="dcos-server-group-actions-dropdown" title="Server Group Actions" pullRight={true}>
+      <ActionsDropdownItem onClick={clone}>Clone</ActionsDropdownItem>
+    </ActionsDropdown>
   );
 }
 
