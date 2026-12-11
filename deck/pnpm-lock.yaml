@@ -223,9 +223,6 @@ importers:
       globals:
         specifier: ^17.2.0
         version: 17.6.0
-      jquery:
-        specifier: 3.7.1
-        version: 3.7.1
       jsdom:
         specifier: 30.0.1
         version: 30.0.1
@@ -324,9 +321,6 @@ importers:
       '@types/classnames':
         specifier: 2.2.0
         version: 2.2.0
-      '@types/jquery':
-        specifier: 3.5.32
-        version: 3.5.32
       '@types/lodash':
         specifier: 4.14.64
         version: 4.14.64
@@ -399,9 +393,6 @@ importers:
       graphql:
         specifier: 15.5.0
         version: 15.5.0
-      jquery:
-        specifier: 3.7.1
-        version: 3.7.1
       lodash:
         specifier: 4.18.1
         version: 4.18.1
@@ -767,12 +758,6 @@ importers:
       human-readable-ids:
         specifier: 1.0.4
         version: 1.0.4
-      jquery:
-        specifier: 3.7.1
-        version: 3.7.1
-      jquery-textcomplete:
-        specifier: 1.6.1
-        version: 1.6.1
       js-worker-search:
         specifier: npm:js-worker-search-uuid-fix@^1.4.2
         version: js-worker-search-uuid-fix@1.4.2
@@ -897,9 +882,6 @@ importers:
       '@types/dompurify':
         specifier: ^2.3.3
         version: 2.4.0
-      '@types/jquery':
-        specifier: 3.5.32
-        version: 3.5.32
       '@types/js-yaml':
         specifier: 3.5.30
         version: 3.5.30
@@ -4013,9 +3995,6 @@ packages:
   '@types/jest@29.5.14':
     resolution: {integrity: sha512-ZN+4sdnLUbo8EVvVc2ao0GFW6oVrQRPn4K2lglySj7APvSrgzxHiNNK99us4WDMi57xxA2yggblIAMNhXOotLQ==}
 
-  '@types/jquery@3.5.32':
-    resolution: {integrity: sha512-b9Xbf4CkMqS02YH8zACqN1xzdxc3cO735Qe5AbSUFmyOiaWAbcpqh9Wna+Uk0vgACvoQHpWDg2rGdHkYPLmCiQ==}
-
   '@types/js-yaml@3.5.30':
     resolution: {integrity: sha512-VaR8pHTi2rD9zUcDAsVQw5sIFicg6fiE4yEulRo7enMc9gfvj6bV1mVv/fSfPWEow4ES1B2IHtDZBBW81NdTAA==}
 
@@ -4126,9 +4105,6 @@ packages:
 
   '@types/semver@7.7.1':
     resolution: {integrity: sha512-FmgJfu+MOcQ370SD0ev7EI8TlCAfKYU+B4m5T3yXc1CiRN94g/SZPtsCkk506aUDtlMnFZvasDwHHUcZUEaYuA==}
-
-  '@types/sizzle@2.3.10':
-    resolution: {integrity: sha512-TC0dmN0K8YcWEAEfiPi5gJP14eJe30TTGjkvek3iM/1NdHHsdCA/Td6GvNndMOo/iSnIsZ4HuuhrYPDAmbxzww==}
 
   '@types/stack-utils@2.0.3':
     resolution: {integrity: sha512-9aEbYZ3TbYMznPdcdr3SmIrLXwC/AKZXQeCf9Pgao5CKb8CyHuEX5jzWPTkvregvhRJHcpRO6BFoGW9ycaOkYw==}
@@ -6884,12 +6860,6 @@ packages:
     peerDependenciesMeta:
       node-notifier:
         optional: true
-
-  jquery-textcomplete@1.6.1:
-    resolution: {integrity: sha512-lJ3AGurHSUAFXgtN0/GW1IvK1vXy27cQBohvSrqNtX27/7xUWtec9zJtwv+92tBez4uY25W97uNwUI519qhsXA==}
-
-  jquery@3.7.1:
-    resolution: {integrity: sha512-m4avr8yL8kmFN8psrbFFFmB/If14iN5o9nw/NgnnM+kybDJpRsAynV2BsfpTYrTRysYUdADVD7CkUUizgkpLfg==}
 
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
@@ -12610,10 +12580,6 @@ snapshots:
       expect: 29.7.0
       pretty-format: 29.7.0
 
-  '@types/jquery@3.5.32':
-    dependencies:
-      '@types/sizzle': 2.3.10
-
   '@types/js-yaml@3.5.30': {}
 
   '@types/js-yaml@4.0.9': {}
@@ -12727,8 +12693,6 @@ snapshots:
   '@types/scheduler@0.16.8': {}
 
   '@types/semver@7.7.1': {}
-
-  '@types/sizzle@2.3.10': {}
 
   '@types/stack-utils@2.0.3': {}
 
@@ -16241,10 +16205,6 @@ snapshots:
       - babel-plugin-macros
       - supports-color
       - ts-node
-
-  jquery-textcomplete@1.6.1: {}
-
-  jquery@3.7.1: {}
 
   js-tokens@4.0.0: {}
 
