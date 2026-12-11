@@ -290,41 +290,6 @@ class StandaloneContainerTest {
             ARRAY_TEMPLATE_VARIABLE,
             "{bar5_overrides}")),
 
-    /** Represents expected helm template output with scientific notion. */
-    TEMPLATE_OUTPUT_WITH_SCIENTIFIC_NOTION(
-        Map.of(
-            SIMPLE_TEMPLATE_VARIABLE_KEY,
-            // In helm2, any numeric value greater than or equal to 1,000,000 will be treated as a
-            // float
-            // for both --set and --values. Consequently, the Helm template output value
-            // will be in scientific notation.
-            "1e+06",
-            NESTED_TEMPLATE_VARIABLE_KEY,
-            999999,
-            INDEXED_TEMPLATE_VARIABLE_KEY,
-            "bar2_overrides",
-            DOTTED_TEMPLATE_VARIABLE_KEY_NON_NESTED,
-            "bar3_overrides",
-            ARRAY_TEMPLATE_VARIABLE,
-            "{bar5_overrides}")),
-
-    TEMPLATE_OUTPUT_WITH_NEGATIVE_SCIENTIFIC_NOTION(
-        Map.of(
-            SIMPLE_TEMPLATE_VARIABLE_KEY,
-            // In helm2, any numeric value greater than or equal to 1,000,000 will be treated as a
-            // float
-            // for both --set and --values. Consequently, the Helm template output value
-            // will be in scientific notation.
-            "-1e+06",
-            NESTED_TEMPLATE_VARIABLE_KEY,
-            -999999,
-            INDEXED_TEMPLATE_VARIABLE_KEY,
-            "bar2_overrides",
-            DOTTED_TEMPLATE_VARIABLE_KEY_NON_NESTED,
-            "bar3_overrides",
-            ARRAY_TEMPLATE_VARIABLE,
-            "{bar5_overrides}")),
-
     /**
      * Represents values from an external source, such as a separate values file not included within
      * the Helm chart itself. These values are meant to simulate the scenario where values are
@@ -377,20 +342,24 @@ class StandaloneContainerTest {
             false,
             false),
         Arguments.of(
+            HelmTemplateValues.OVERRIDES,
+            true,
+            BakeManifestRequest.TemplateRenderer.HELM4,
+            HelmTemplateValues.OVERRIDES,
+            false,
+            false),
+        Arguments.of(
             HelmTemplateValues.OVERRIDES_NO_LARGE_NUMBERS,
             true,
             BakeManifestRequest.TemplateRenderer.HELM3,
             HelmTemplateValues.OVERRIDES_NO_LARGE_NUMBERS,
             false,
             false),
-
-        // default values.yml + overrides through --values + no external values yaml -> values of
-        // helm variables is from overrides
         Arguments.of(
-            HelmTemplateValues.OVERRIDES,
+            HelmTemplateValues.OVERRIDES_NO_LARGE_NUMBERS,
             true,
-            BakeManifestRequest.TemplateRenderer.HELM2,
-            HelmTemplateValues.OVERRIDES,
+            BakeManifestRequest.TemplateRenderer.HELM4,
+            HelmTemplateValues.OVERRIDES_NO_LARGE_NUMBERS,
             false,
             false),
         // default values.yml + overrides through --set-string + no external values yaml -> values
@@ -405,7 +374,7 @@ class StandaloneContainerTest {
         Arguments.of(
             HelmTemplateValues.OVERRIDES,
             false,
-            BakeManifestRequest.TemplateRenderer.HELM2,
+            BakeManifestRequest.TemplateRenderer.HELM4,
             HelmTemplateValues.OVERRIDES,
             false,
             false),
@@ -421,7 +390,7 @@ class StandaloneContainerTest {
         Arguments.of(
             HelmTemplateValues.EMPTY,
             false,
-            BakeManifestRequest.TemplateRenderer.HELM2,
+            BakeManifestRequest.TemplateRenderer.HELM4,
             HelmTemplateValues.DEFAULT,
             false,
             false),
@@ -437,7 +406,7 @@ class StandaloneContainerTest {
         Arguments.of(
             HelmTemplateValues.OVERRIDES,
             true,
-            BakeManifestRequest.TemplateRenderer.HELM2,
+            BakeManifestRequest.TemplateRenderer.HELM4,
             HelmTemplateValues.OVERRIDES,
             true,
             false),
@@ -453,7 +422,7 @@ class StandaloneContainerTest {
         Arguments.of(
             HelmTemplateValues.OVERRIDES,
             false,
-            BakeManifestRequest.TemplateRenderer.HELM2,
+            BakeManifestRequest.TemplateRenderer.HELM4,
             HelmTemplateValues.OVERRIDES,
             true,
             false),
@@ -468,8 +437,8 @@ class StandaloneContainerTest {
             false),
         Arguments.of(
             HelmTemplateValues.EMPTY,
-            true,
-            BakeManifestRequest.TemplateRenderer.HELM2,
+            false,
+            BakeManifestRequest.TemplateRenderer.HELM4,
             HelmTemplateValues.EXTERNAL,
             true,
             false),
@@ -484,40 +453,38 @@ class StandaloneContainerTest {
             false,
             true),
         Arguments.of(
-            HelmTemplateValues.OVERRIDES_STRING_LARGE_NUMBER,
-            true,
-            BakeManifestRequest.TemplateRenderer.HELM3,
-            HelmTemplateValues.OVERRIDES_STRING_LARGE_NUMBER,
-            false,
-            true),
-        Arguments.of(
-            HelmTemplateValues.OVERRIDES_NEGATIVE_NUMBERS,
-            true,
-            BakeManifestRequest.TemplateRenderer.HELM3,
-            HelmTemplateValues.OVERRIDES_NEGATIVE_NUMBERS,
-            false,
-            true),
-        Arguments.of(
-            HelmTemplateValues.OVERRIDES_NEGATIVE_NUMBERS,
-            true,
-            BakeManifestRequest.TemplateRenderer.HELM2,
-            HelmTemplateValues.TEMPLATE_OUTPUT_WITH_NEGATIVE_SCIENTIFIC_NOTION,
-            false,
-            true),
-        // default values.yml + overrides through --values + no external values yaml -> values of
-        // helm variables is from overrides
-        Arguments.of(
             HelmTemplateValues.OVERRIDES,
             true,
-            BakeManifestRequest.TemplateRenderer.HELM2,
-            HelmTemplateValues.TEMPLATE_OUTPUT_WITH_SCIENTIFIC_NOTION,
+            BakeManifestRequest.TemplateRenderer.HELM4,
+            HelmTemplateValues.OVERRIDES,
             false,
             true),
         Arguments.of(
             HelmTemplateValues.OVERRIDES_STRING_LARGE_NUMBER,
             true,
-            BakeManifestRequest.TemplateRenderer.HELM2,
-            HelmTemplateValues.TEMPLATE_OUTPUT_WITH_SCIENTIFIC_NOTION,
+            BakeManifestRequest.TemplateRenderer.HELM3,
+            HelmTemplateValues.OVERRIDES_STRING_LARGE_NUMBER,
+            false,
+            true),
+        Arguments.of(
+            HelmTemplateValues.OVERRIDES_STRING_LARGE_NUMBER,
+            true,
+            BakeManifestRequest.TemplateRenderer.HELM4,
+            HelmTemplateValues.OVERRIDES_STRING_LARGE_NUMBER,
+            false,
+            true),
+        Arguments.of(
+            HelmTemplateValues.OVERRIDES_NEGATIVE_NUMBERS,
+            true,
+            BakeManifestRequest.TemplateRenderer.HELM3,
+            HelmTemplateValues.OVERRIDES_NEGATIVE_NUMBERS,
+            false,
+            true),
+        Arguments.of(
+            HelmTemplateValues.OVERRIDES_NEGATIVE_NUMBERS,
+            true,
+            BakeManifestRequest.TemplateRenderer.HELM4,
+            HelmTemplateValues.OVERRIDES_NEGATIVE_NUMBERS,
             false,
             true),
         // default values.yml + overrides through --set-string + no external values yaml -> values
@@ -532,8 +499,8 @@ class StandaloneContainerTest {
         Arguments.of(
             HelmTemplateValues.OVERRIDES,
             false,
-            BakeManifestRequest.TemplateRenderer.HELM2,
-            HelmTemplateValues.TEMPLATE_OUTPUT_WITH_SCIENTIFIC_NOTION,
+            BakeManifestRequest.TemplateRenderer.HELM4,
+            HelmTemplateValues.OVERRIDES,
             false,
             true),
         // default values.yml + empty overrides + no external values yaml -> values of helm
@@ -548,7 +515,7 @@ class StandaloneContainerTest {
         Arguments.of(
             HelmTemplateValues.EMPTY,
             false,
-            BakeManifestRequest.TemplateRenderer.HELM2,
+            BakeManifestRequest.TemplateRenderer.HELM4,
             HelmTemplateValues.DEFAULT,
             false,
             true),
@@ -564,8 +531,8 @@ class StandaloneContainerTest {
         Arguments.of(
             HelmTemplateValues.OVERRIDES,
             true,
-            BakeManifestRequest.TemplateRenderer.HELM2,
-            HelmTemplateValues.TEMPLATE_OUTPUT_WITH_SCIENTIFIC_NOTION,
+            BakeManifestRequest.TemplateRenderer.HELM4,
+            HelmTemplateValues.OVERRIDES,
             true,
             true),
         // default values.yml + overrides through --set-string +  external values yaml -> values of
@@ -580,8 +547,8 @@ class StandaloneContainerTest {
         Arguments.of(
             HelmTemplateValues.OVERRIDES,
             false,
-            BakeManifestRequest.TemplateRenderer.HELM2,
-            HelmTemplateValues.TEMPLATE_OUTPUT_WITH_SCIENTIFIC_NOTION,
+            BakeManifestRequest.TemplateRenderer.HELM4,
+            HelmTemplateValues.OVERRIDES,
             true,
             true),
         // default values.yml + empty overrides + external values yaml -> values of helm variables
@@ -596,7 +563,7 @@ class StandaloneContainerTest {
         Arguments.of(
             HelmTemplateValues.EMPTY,
             false,
-            BakeManifestRequest.TemplateRenderer.HELM2,
+            BakeManifestRequest.TemplateRenderer.HELM4,
             HelmTemplateValues.EXTERNAL,
             true,
             true));
@@ -614,8 +581,8 @@ class StandaloneContainerTest {
    * @param useValuesFileForOverrides true to test with a rosco container configured to use a values
    *     file for overrides. false to test with a rosco container configured to use
    *     --set/--set-string.
-   * @param helmVersion The version of Helm being tested (e.g. "TemplateRenderer.HELM2",
-   *     TemplateRenderer.HELM3), which may affect the rendering behavior and the handling of values
+   * @param helmVersion The version of Helm being tested (e.g. TemplateRenderer.HELM3,
+   *     TemplateRenderer.HELM4), which may affect the rendering behavior and the handling of values
    *     and overrides.
    * @param expectedTemplateValues The HelmTemplateValues enum representing the
    *     expectedTemplateValues set of values after the Helm chart rendering process. This is used
