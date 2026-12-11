@@ -8,6 +8,8 @@ import type {
 } from '@spinnaker/core';
 import {
   AccountTag,
+  ActionsDropdown,
+  ActionsDropdownItem,
   CollapsibleSection,
   ConfirmationModalService,
   LoadBalancerWriter,
@@ -89,23 +91,10 @@ export function DcosLoadBalancerActions({ app, loadBalancer }: ILoadBalancerActi
   };
 
   return (
-    <div className="dropdown">
-      <button className="btn btn-sm btn-primary dropdown-toggle" data-toggle="dropdown">
-        Load Balancer Actions <span className="caret" />
-      </button>
-      <ul className="dropdown-menu dropdown-menu-right">
-        <li>
-          <a className="clickable" onClick={edit}>
-            Edit
-          </a>
-        </li>
-        <li>
-          <a className="clickable" onClick={remove}>
-            Delete
-          </a>
-        </li>
-      </ul>
-    </div>
+    <ActionsDropdown id="dcos-load-balancer-actions-dropdown" title="Load Balancer Actions" pullRight={true}>
+      <ActionsDropdownItem onClick={edit}>Edit</ActionsDropdownItem>
+      <ActionsDropdownItem onClick={remove}>Delete</ActionsDropdownItem>
+    </ActionsDropdown>
   );
 }
 
