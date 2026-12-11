@@ -48,6 +48,8 @@ export interface IFeatures {
   roscoMode?: boolean;
   slack?: boolean;
   snapshots?: boolean;
+  // When false, the pipelineConfigs data source skips fetching strategy configs. Undefined is treated as enabled.
+  strategies?: boolean;
   savePipelinesStageEnabled?: boolean;
   functions?: boolean;
   kubernetesRawResources?: boolean;
