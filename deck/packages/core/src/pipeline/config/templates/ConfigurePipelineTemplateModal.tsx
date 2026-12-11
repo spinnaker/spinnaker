@@ -21,6 +21,8 @@ import './templateVariableRegistrations';
 import { PipelineTemplateV2Service } from './v2/pipelineTemplateV2.service';
 import { Spinner } from '../../../widgets';
 
+import '../../../modal/wizard/modalWizard.less';
+
 export interface IConfigurePipelineTemplateModalResult {
   plan: IPipeline;
   config: IPipeline;
@@ -35,8 +37,13 @@ export interface IConfigurePipelineTemplateModalProps
   pipelineTemplateConfig: IPipelineTemplateConfig | IPipelineTemplateConfigV2;
 }
 
+const INHERITANCE_STEP = 'template-inheritance';
+
+type VariableGroup = ITemplateConfigurationState['variableMetadataGroups'][number];
+
 interface IConfigurePipelineTemplateModalState {
   configuration?: ITemplateConfigurationState;
+  currentStep?: string;
   loading: boolean;
   loadingError: boolean;
   planErrors?: IPipelineTemplatePlanError[];
@@ -55,6 +62,7 @@ export class ConfigurePipelineTemplateModal extends React.Component<
     submitting: false,
   };
 
+  private stepsRef = React.createRef<HTMLDivElement>();
   private mounted = false;
   private submissionInProgress = false;
   private completed = false;
@@ -160,6 +168,71 @@ export class ConfigurePipelineTemplateModal extends React.Component<
     }
   }
 
+  private getStepElements(): HTMLElement[] {
+    return Array.from(this.stepsRef.current?.querySelectorAll<HTMLElement>('[data-step]') || []);
+  }
+
+  /** Scrolls the form to the given step and marks it as the current one in the navigator. */
+  private goToStep = (step: string): void => {
+    const steps = this.stepsRef.current;
+    const target = this.getStepElements().find((element) => element.dataset.step === step);
+    if (steps && target) {
+      steps.scrollTop += target.getBoundingClientRect().top - steps.getBoundingClientRect().top;
+    }
+    this.setState({ currentStep: step });
+  };
+
+  /** Highlights the step at the top of the scrolled form, and the last step once scrolled to the bottom. */
+  private handleStepsScroll = (event: React.UIEvent<HTMLDivElement>): void => {
+    const steps = event.currentTarget;
+    const elements = this.getStepElements();
+    if (!elements.length) {
+      return;
+    }
+    const stepsTop = steps.getBoundingClientRect().top;
+    const atBottom = steps.scrollTop > 0 && steps.scrollTop + steps.clientHeight >= steps.scrollHeight - 1;
+    const current = atBottom
+      ? elements[elements.length - 1]
+      : elements.reduce(
+          (found, element) => (element.getBoundingClientRect().top - stepsTop <= 1 ? element : found),
+          elements[0],
+        );
+    if (current.dataset.step !== this.state.currentStep) {
+      this.setState({ currentStep: current.dataset.step });
+    }
+  };
+
+  private groupHasErrors(group: VariableGroup): boolean {
+    const { variables } = this.state.configuration;
+    return group.variableMetadata.some((metadata) => {
+      const variable = variables.find((current) => current.name === metadata.name);
+      return !!variable && !variable.hideErrors && !!variable.errors?.length;
+    });
+  }
+
+  private renderNavigation(): React.ReactElement<HTMLUListElement> {
+    const { variableMetadataGroups } = this.state.configuration;
+    const currentStep = this.state.currentStep || variableMetadataGroups[0].name;
+    const steps = [
+      ...variableMetadataGroups.map((group) => ({
+        key: group.name,
+        status: this.groupHasErrors(group) ? 'dirty' : 'done',
+      })),
+      { key: INHERITANCE_STEP, status: 'done' },
+    ];
+    return (
+      <ul className="steps-indicator wizard-navigation" data-test-id="template-modal-navigation">
+        {steps.map((step) => (
+          <li key={step.key} className={`${step.status} ${step.key === currentStep ? 'current' : ''}`}>
+            <a className="clickable" onClick={() => this.goToStep(step.key)}>
+              {step.key === INHERITANCE_STEP ? 'Inheritance' : step.key}
+            </a>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
   private renderInheritanceOption(label: string, key: keyof ITemplateInheritance): React.ReactElement<HTMLDivElement> {
     const { inheritance } = this.state.configuration;
     return (
@@ -211,30 +284,49 @@ export class ConfigurePipelineTemplateModal extends React.Component<
             </div>
           )}
           {configuration && !planErrors && (
-            <>
-              {configuration.variableMetadataGroups.map((group) => (
-                <section className="pipeline-template-variable-group" data-group={group.name} key={group.name}>
-                  <h4>{group.name}</h4>
-                  {group.variableMetadata.map((metadata) => (
-                    <Variable
-                      key={metadata.name}
-                      variableMetadata={metadata}
-                      variable={variables.find((variable) => variable.name === metadata.name)}
-                      onChange={this.handleVariableChange}
-                    />
-                  ))}
-                </section>
-              ))}
-              {noVariables && <div className="alert alert-info">This template has no variables to configure.</div>}
-              <div className="alert alert-info pipeline-template-inheritance">
-                <strong>Inherit the following configuration from the template</strong>
-                {!configuration.isV2 &&
-                  this.renderInheritanceOption('Expected Artifacts', 'inheritTemplateExpectedArtifacts')}
-                {configuration.isV2 && this.renderInheritanceOption('Notifications', 'inheritTemplateNotifications')}
-                {this.renderInheritanceOption('Parameters', 'inheritTemplateParameters')}
-                {this.renderInheritanceOption('Triggers', 'inheritTemplateTriggers')}
+            <div className="form-horizontal">
+              <div className="row">
+                {!noVariables && <div className="col-md-3 hidden-sm hidden-xs">{this.renderNavigation()}</div>}
+                <div className={noVariables ? 'col-md-12' : 'col-md-9 col-sm-12'}>
+                  <div className="steps" ref={this.stepsRef} onScroll={this.handleStepsScroll}>
+                    {configuration.variableMetadataGroups.map((group) => (
+                      <section
+                        className="pipeline-template-variable-group"
+                        data-group={group.name}
+                        data-step={group.name}
+                        key={group.name}
+                      >
+                        <div className="wizard-subheading">
+                          <h4>{group.name}</h4>
+                        </div>
+                        <div className="wizard-page-body">
+                          {group.variableMetadata.map((metadata) => (
+                            <Variable
+                              key={metadata.name}
+                              variableMetadata={metadata}
+                              variable={variables.find((variable) => variable.name === metadata.name)}
+                              onChange={this.handleVariableChange}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    ))}
+                    {noVariables && (
+                      <div className="alert alert-info">This template has no variables to configure.</div>
+                    )}
+                    <div className="alert alert-info pipeline-template-inheritance" data-step={INHERITANCE_STEP}>
+                      <strong>Inherit the following configuration from the template</strong>
+                      {!configuration.isV2 &&
+                        this.renderInheritanceOption('Expected Artifacts', 'inheritTemplateExpectedArtifacts')}
+                      {configuration.isV2 &&
+                        this.renderInheritanceOption('Notifications', 'inheritTemplateNotifications')}
+                      {this.renderInheritanceOption('Parameters', 'inheritTemplateParameters')}
+                      {this.renderInheritanceOption('Triggers', 'inheritTemplateTriggers')}
+                    </div>
+                  </div>
+                </div>
               </div>
-            </>
+            </div>
           )}
         </Modal.Body>
         {!loading && !loadingError && (
