@@ -978,7 +978,8 @@ public class KubectlJobExecutor {
     List<String> command = kubectlAuthPrefix(credentials);
     command.add("api-resources");
     command.add("--verbs=list");
-    // Use JSON output for more robust parsing
+    // Use JSON output for more robust parsing.
+    // `kubectl api-resources -o=json` was introduced in kubectl v1.34.
     command.add("-o=json");
 
     JobResult<String> status = executeKubectlCommand(credentials, command);
