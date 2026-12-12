@@ -39,7 +39,7 @@ class SpinnakerServiceVersionManager(
       return true
     }
     try {
-      log.info("Loading plugin version {} and requires {}", version, requires)
+      log.debug("Loading plugin version {} and requires {}", version, requires)
       val requirements =
         VersionRequirementsParser
           .parseAll(requires)
