@@ -1,0 +1,18 @@
+{
+  "attributes": {
+    "accounts": "prod-us",
+    "cloudProviders": "kubernetes",
+    "createTs": "1519160914577",
+    "dataSources": { "disabled": [], "enabled": ["canaryConfigs", "serverGroups", "loadBalancers", "securityGroups"] },
+    "email": "team@example.com",
+    "instancePort": 80,
+    "lastModifiedBy": "anonymous",
+    "name": "payments",
+    "platformHealthOnly": true,
+    "providerSettings": { "gce": { "associatePublicIpAddress": false } },
+    "updateTs": "1544636963981",
+    "user": "[anonymous]"
+  },
+  "clusters": {},
+  "name": "payments"
+}
