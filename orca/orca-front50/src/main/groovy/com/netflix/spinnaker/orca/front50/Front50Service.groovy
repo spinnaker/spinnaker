@@ -43,6 +43,9 @@ interface Front50Service {
   @GET("v2/applications")
   Call<Collection<Application>> getAllApplications()
 
+  @GET('v2/applications?restricted=false')
+  Call<Collection<Application>> getAllApplicationsUnrestricted()
+
   @POST("v2/applications")
   Call<ResponseBody> create(@Body Application application)
 

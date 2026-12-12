@@ -23,11 +23,13 @@ dependencies {
   implementation(project(":keiko-core"))
 
   implementation(project(":orca-core"))
+  implementation(project(":orca-front50"))
   implementation(project(":orca-interlink"))
   implementation(project(":orca-queue"))
 
   implementation("io.spinnaker.kork:kork-sql")
   implementation("io.spinnaker.kork:kork-telemetry")
+  implementation("io.spinnaker.kork:kork-retrofit")
   implementation("com.netflix.spectator:spectator-api")
   implementation("io.spinnaker.kork:kork-core")
   implementation "io.github.resilience4j:resilience4j-vavr"
@@ -57,6 +59,7 @@ dependencies {
   testImplementation("org.testcontainers:testcontainers-mysql")
   testImplementation("org.testcontainers:testcontainers-postgresql")
   testImplementation("io.spinnaker.kork:kork-web")
+  testImplementation("com.squareup.retrofit2:retrofit-mock")
 
   testRuntimeOnly("com.mysql:mysql-connector-j")
   testRuntimeOnly("org.postgresql:postgresql")
