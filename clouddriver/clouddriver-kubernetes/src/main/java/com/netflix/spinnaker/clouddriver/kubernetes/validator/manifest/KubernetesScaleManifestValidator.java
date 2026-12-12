@@ -22,6 +22,8 @@ import static com.netflix.spinnaker.clouddriver.orchestration.AtomicOperations.S
 import com.netflix.spinnaker.clouddriver.deploy.DescriptionValidator;
 import com.netflix.spinnaker.clouddriver.deploy.ValidationErrors;
 import com.netflix.spinnaker.clouddriver.kubernetes.KubernetesOperation;
+import com.netflix.spinnaker.clouddriver.kubernetes.config.KubernetesConfigurationProperties;
+import com.netflix.spinnaker.clouddriver.kubernetes.description.KubernetesCoordinates;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesScaleManifestDescription;
 import com.netflix.spinnaker.clouddriver.kubernetes.validator.KubernetesValidationUtil;
 import com.netflix.spinnaker.clouddriver.security.AccountCredentialsProvider;
@@ -34,6 +36,7 @@ import org.springframework.stereotype.Component;
 public class KubernetesScaleManifestValidator
     extends DescriptionValidator<KubernetesScaleManifestDescription> {
   @Autowired AccountCredentialsProvider provider;
+  @Autowired KubernetesConfigurationProperties configurationProperties;
 
   @Override
   public void validate(
@@ -41,7 +44,17 @@ public class KubernetesScaleManifestValidator
       KubernetesScaleManifestDescription description,
       ValidationErrors errors) {
     KubernetesValidationUtil util = new KubernetesValidationUtil("scaleKubernetesManifest", errors);
-    util.validateCredentials(
-        provider, description.getAccount(), description.getPointCoordinates().getNamespace());
+    KubernetesCoordinates coordinates = description.getPointCoordinates();
+    if (!configurationProperties.isAllowDefaultNamespaceFallback()
+        && !util.validateNamespaceForKind(
+            "Scale",
+            description.getAccount(),
+            description.getCredentials().getCredentials(),
+            coordinates.getKind(),
+            description.getLocation(),
+            coordinates.getName())) {
+      return;
+    }
+    util.validateCredentials(provider, description.getAccount(), coordinates.getNamespace());
   }
 }

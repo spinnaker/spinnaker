@@ -22,6 +22,8 @@ import static com.netflix.spinnaker.clouddriver.orchestration.AtomicOperations.R
 import com.netflix.spinnaker.clouddriver.deploy.DescriptionValidator;
 import com.netflix.spinnaker.clouddriver.deploy.ValidationErrors;
 import com.netflix.spinnaker.clouddriver.kubernetes.KubernetesOperation;
+import com.netflix.spinnaker.clouddriver.kubernetes.config.KubernetesConfigurationProperties;
+import com.netflix.spinnaker.clouddriver.kubernetes.description.KubernetesCoordinates;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.servergroup.KubernetesResizeServerGroupDescription;
 import com.netflix.spinnaker.clouddriver.kubernetes.validator.KubernetesValidationUtil;
 import com.netflix.spinnaker.clouddriver.security.AccountCredentialsProvider;
@@ -34,6 +36,7 @@ import org.springframework.stereotype.Component;
 public class KubernetesResizeServerGroupValidator
     extends DescriptionValidator<KubernetesResizeServerGroupDescription> {
   @Autowired AccountCredentialsProvider provider;
+  @Autowired KubernetesConfigurationProperties configurationProperties;
 
   @Override
   public void validate(
@@ -42,8 +45,18 @@ public class KubernetesResizeServerGroupValidator
       ValidationErrors errors) {
     KubernetesValidationUtil util =
         new KubernetesValidationUtil("deployKubernetesManifest", errors);
-    if (!util.validateCredentials(
-        provider, description.getAccount(), description.getCoordinates().getNamespace())) {
+    KubernetesCoordinates coordinates = description.getCoordinates();
+    if (!configurationProperties.isAllowDefaultNamespaceFallback()
+        && !util.validateNamespaceForKind(
+            "Resize",
+            description.getAccount(),
+            description.getCredentials().getCredentials(),
+            coordinates.getKind(),
+            description.getRegion(),
+            coordinates.getName())) {
+      return;
+    }
+    if (!util.validateCredentials(provider, description.getAccount(), coordinates.getNamespace())) {
       return;
     }
 
