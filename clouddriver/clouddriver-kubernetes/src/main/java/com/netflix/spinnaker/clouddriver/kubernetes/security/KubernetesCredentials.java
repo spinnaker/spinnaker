@@ -41,6 +41,7 @@ import com.netflix.spinnaker.clouddriver.kubernetes.config.KubernetesCachingPoli
 import com.netflix.spinnaker.clouddriver.kubernetes.config.LinkedDockerRegistryConfiguration;
 import com.netflix.spinnaker.clouddriver.kubernetes.config.RawResourcesEndpointConfig;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.AccountResourcePropertyRegistry;
+import com.netflix.spinnaker.clouddriver.kubernetes.description.ApiResourceInfo;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.GlobalResourcePropertyRegistry;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.JsonPatch;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.KubernetesCoordinates;
@@ -83,6 +84,7 @@ import org.springframework.stereotype.Component;
 public class KubernetesCredentials {
   private static final Logger log = LoggerFactory.getLogger(KubernetesCredentials.class);
   private static final int CRD_EXPIRY_SECONDS = 30;
+  private static final int API_RESOURCES_EXPIRY_SECONDS = 300;
   private static final int NAMESPACE_EXPIRY_SECONDS = 30;
 
   private final Registry registry;
@@ -139,6 +141,10 @@ public class KubernetesCredentials {
   private final PermissionValidator permissionValidator;
   private final Supplier<ImmutableMap<KubernetesKind, KubernetesKindProperties>> crdSupplier =
       Suppliers.memoizeWithExpiration(this::crdSupplier, CRD_EXPIRY_SECONDS, TimeUnit.SECONDS);
+  private final Supplier<ImmutableMap<KubernetesKind, KubernetesKindProperties>>
+      apiResourcesSupplier =
+          Suppliers.memoizeWithExpiration(
+              this::apiResourcesSupplier, API_RESOURCES_EXPIRY_SECONDS, TimeUnit.SECONDS);
   private final Memoizer<ImmutableList<String>> liveNamespaceSupplier =
       Memoizer.memoizeWithExpiration(
           this::namespaceSupplier, NAMESPACE_EXPIRY_SECONDS, TimeUnit.SECONDS);
@@ -190,7 +196,8 @@ public class KubernetesCredentials {
                     cr ->
                         KubernetesResourceProperties.fromCustomResource(
                             cr, customResourceStatusEvaluator))
-                .collect(toImmutableList()));
+                .collect(toImmutableList()),
+            this::discoverResourceProperties);
     this.kubernetesSpinnakerKindMap = kubernetesSpinnakerKindMap;
 
     this.kubectlExecutable = managedAccount.getKubectlExecutable();
@@ -306,7 +313,29 @@ public class KubernetesCredentials {
 
   private Optional<KubernetesKindProperties> getCrdProperties(
       @Nonnull KubernetesKind kubernetesKind) {
-    return Optional.ofNullable(crdSupplier.get().get(kubernetesKind));
+    // First try CRD discovery (more specific)
+    Optional<KubernetesKindProperties> crdResult =
+        Optional.ofNullable(crdSupplier.get().get(kubernetesKind));
+    if (crdResult.isPresent()) {
+      return crdResult;
+    }
+
+    // Fall back to API resources discovery (broader)
+    return Optional.ofNullable(apiResourcesSupplier.get().get(kubernetesKind));
+  }
+
+  /**
+   * Discovers resource properties for a given kind by triggering CRD and API resource discovery.
+   * This method is called by AccountResourcePropertyRegistry when looking up a handler for a kind
+   * that hasn't been discovered yet. It triggers the lazy suppliers which populate the global
+   * registry maps as a side effect.
+   *
+   * @param kind the Kubernetes kind to discover
+   */
+  private void discoverResourceProperties(@Nonnull KubernetesKind kind) {
+    // Trigger discovery by calling getCrdProperties, which calls both crdSupplier and
+    // apiResourcesSupplier. These suppliers update the global registry maps as a side effect.
+    getCrdProperties(kind);
   }
 
   @Nonnull
@@ -328,10 +357,17 @@ public class KubernetesCredentials {
 
   @Nonnull
   private ImmutableMap<KubernetesKind, KubernetesKindProperties> crdSupplier() {
-    // Short-circuit if the account is not configured (or does not have permission) to read CRDs
-    if (!isValidKind(KubernetesKind.CUSTOM_RESOURCE_DEFINITION)) {
+    // Short-circuit if CRD kind is not in the allowed kinds list or is explicitly omitted
+    // Note: We can't use isValidKind() here because it would create a circular dependency
+    // (isValidKind -> getKindStatus -> kindRegistry.isKindRegistered -> crdLookup -> crdSupplier ->
+    // isValidKind)
+    if (!kinds.isEmpty() && !kinds.contains(KubernetesKind.CUSTOM_RESOURCE_DEFINITION)) {
       return ImmutableMap.of();
     }
+    if (omitKinds.contains(KubernetesKind.CUSTOM_RESOURCE_DEFINITION)) {
+      return ImmutableMap.of();
+    }
+
     try {
       ImmutableMap<KubernetesKind, KubernetesKindProperties> crds =
           list(KubernetesKind.CUSTOM_RESOURCE_DEFINITION, "").stream()
@@ -353,6 +389,49 @@ public class KubernetesCredentials {
     } catch (KubectlException e) {
       // not logging here -- it will generate a lot of noise in cases where crds aren't
       // available/registered in the first place
+      return ImmutableMap.of();
+    }
+  }
+
+  /**
+   * Auto-discovers all available Kubernetes API resources using kubectl api-resources and registers
+   * them for use in Spinnaker operations. Only registers resources that don't already have built-in
+   * handlers.
+   *
+   * @return Map of KubernetesKind to KubernetesKindProperties for all discovered API resources
+   */
+  private ImmutableMap<KubernetesKind, KubernetesKindProperties> apiResourcesSupplier() {
+    try {
+      log.debug("Auto-discovering API resources for account {}", accountName);
+      List<ApiResourceInfo> apiResources = jobExecutor.getApiResourcesWithMetadata(this);
+
+      // Filter out resources that already have built-in handlers
+      ImmutableMap<KubernetesKind, KubernetesKindProperties> apiResourceMap =
+          apiResources.stream()
+              .map(
+                  info ->
+                      KubernetesKindProperties.create(info.toKubernetesKind(), info.isNamespaced()))
+              .filter(
+                  props ->
+                      !globalResourcePropertyRegistry.hasGlobalHandler(props.getKubernetesKind()))
+              .collect(
+                  toImmutableMap(KubernetesKindProperties::getKubernetesKind, Function.identity()));
+
+      List<KubernetesHandler> apiResourceHandlers =
+          apiResourceMap.keySet().stream()
+              .map(kind -> new KubernetesCustomResourceHandler(kind, customResourceStatusEvaluator))
+              .collect(toImmutableList());
+      this.globalResourcePropertyRegistry.updateApiResourceProperties(apiResourceHandlers);
+
+      log.info(
+          "Auto-discovered {} API resources for account {} (excluding {} built-in resources)",
+          apiResourceMap.size(),
+          accountName,
+          apiResources.size() - apiResourceMap.size());
+      return apiResourceMap;
+    } catch (Exception e) {
+      log.warn(
+          "Failed to auto-discover API resources for account {}: {}", accountName, e.getMessage());
       return ImmutableMap.of();
     }
   }

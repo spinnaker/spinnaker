@@ -21,6 +21,7 @@ import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSetMultimap;
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonSyntaxException;
 import com.google.gson.stream.JsonReader;
 import com.netflix.spinnaker.clouddriver.data.task.Task;
@@ -29,6 +30,7 @@ import com.netflix.spinnaker.clouddriver.jobs.JobRequest;
 import com.netflix.spinnaker.clouddriver.jobs.JobResult;
 import com.netflix.spinnaker.clouddriver.jobs.local.ReaderConsumer;
 import com.netflix.spinnaker.clouddriver.kubernetes.config.KubernetesConfigurationProperties;
+import com.netflix.spinnaker.clouddriver.kubernetes.description.ApiResourceInfo;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.JsonPatch;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.KubernetesPatchOptions;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.KubernetesPodMetric;
@@ -52,6 +54,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import javax.annotation.WillClose;
@@ -955,6 +958,67 @@ public class KubectlJobExecutor {
     }
 
     return null;
+  }
+
+  /**
+   * Get detailed information about available Kubernetes API resources including metadata.
+   *
+   * <p>This method calls `kubectl api-resources` with JSON output to get full metadata including
+   * API version and whether resources are namespaced. This is used for auto-discovery and
+   * registration of all available Kubernetes resources.
+   *
+   * @param credentials k8s account credentials
+   * @return list of ApiResourceInfo objects containing resource metadata
+   */
+  public List<ApiResourceInfo> getApiResourcesWithMetadata(KubernetesCredentials credentials) {
+    log.info(
+        "Getting Kubernetes API resources with metadata for account {}",
+        credentials.getAccountName());
+
+    List<String> command = kubectlAuthPrefix(credentials);
+    command.add("api-resources");
+    command.add("--verbs=list");
+    // Use JSON output for more robust parsing.
+    // `kubectl api-resources -o=json` was introduced in kubectl v1.34.
+    command.add("-o=json");
+
+    JobResult<String> status = executeKubectlCommand(credentials, command);
+
+    if (status.getResult() != JobResult.Result.SUCCESS) {
+      log.warn(
+          "Failed to get API resources with metadata for account {}: {}",
+          credentials.getAccountName(),
+          status.getError());
+      return new ArrayList<>();
+    }
+
+    String output = status.getOutput();
+    if (Strings.isNullOrEmpty(output)) {
+      return new ArrayList<>();
+    }
+
+    // Parse the JSON output
+    try {
+      JsonObject json = gson.fromJson(output, JsonObject.class);
+      if (json == null || !json.has("resources")) {
+        log.warn(
+            "Invalid JSON response from kubectl api-resources for account {}",
+            credentials.getAccountName());
+        return new ArrayList<>();
+      }
+
+      return StreamSupport.stream(json.getAsJsonArray("resources").spliterator(), false)
+          .filter(element -> element.isJsonObject())
+          .map(element -> ApiResourceInfo.fromJson(element.getAsJsonObject()))
+          .filter(Objects::nonNull)
+          .collect(Collectors.toList());
+    } catch (Exception e) {
+      log.warn(
+          "Failed to parse API resources JSON for account {}: {}",
+          credentials.getAccountName(),
+          e.getMessage());
+      return new ArrayList<>();
+    }
   }
 
   private ReaderConsumer<ImmutableList<KubernetesManifest>> parseManifestList() {

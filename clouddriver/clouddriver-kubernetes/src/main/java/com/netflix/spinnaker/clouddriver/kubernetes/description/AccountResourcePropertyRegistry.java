@@ -24,6 +24,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesKind;
 import java.util.Collection;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import javax.annotation.Nonnull;
 import javax.annotation.ParametersAreNonnullByDefault;
@@ -33,14 +34,17 @@ import org.springframework.stereotype.Component;
 public class AccountResourcePropertyRegistry implements ResourcePropertyRegistry {
   private final GlobalResourcePropertyRegistry globalResourcePropertyRegistry;
   private final ImmutableMap<KubernetesKind, KubernetesResourceProperties> propertyMap;
+  private final Consumer<KubernetesKind> discoveryFunction;
 
   private AccountResourcePropertyRegistry(
       GlobalResourcePropertyRegistry globalResourcePropertyRegistry,
-      Collection<KubernetesResourceProperties> resourceProperties) {
+      Collection<KubernetesResourceProperties> resourceProperties,
+      Consumer<KubernetesKind> discoveryFunction) {
     this.globalResourcePropertyRegistry = globalResourcePropertyRegistry;
     this.propertyMap =
         resourceProperties.stream()
             .collect(toImmutableMap(p -> p.getHandler().kind(), Function.identity()));
+    this.discoveryFunction = discoveryFunction;
   }
 
   @Override
@@ -50,6 +54,10 @@ public class AccountResourcePropertyRegistry implements ResourcePropertyRegistry
     if (accountResult != null) {
       return accountResult;
     }
+
+    // Trigger account-specific discovery (CRDs and API resources for this account)
+    // This updates the global registry as a side effect
+    discoveryFunction.accept(kind);
 
     return globalResourcePropertyRegistry.get(kind);
   }
@@ -72,9 +80,10 @@ public class AccountResourcePropertyRegistry implements ResourcePropertyRegistry
     }
 
     public AccountResourcePropertyRegistry create(
-        Collection<KubernetesResourceProperties> resourceProperties) {
+        Collection<KubernetesResourceProperties> resourceProperties,
+        Consumer<KubernetesKind> discoveryFunction) {
       return new AccountResourcePropertyRegistry(
-          globalResourcePropertyRegistry, resourceProperties);
+          globalResourcePropertyRegistry, resourceProperties, discoveryFunction);
     }
   }
 }
