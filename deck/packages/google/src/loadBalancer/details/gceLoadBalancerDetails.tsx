@@ -3,6 +3,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AccountService,
   AccountTag,
+  ActionsDropdown,
+  ActionsDropdownItem,
   CloudProviderRegistry,
   CollapsibleSection,
   ConfirmationModalService,
@@ -388,26 +390,21 @@ export function GceLoadBalancerActions({ app, loadBalancer }: { app: any; loadBa
   };
 
   return (
-    <div className="dropdown" id="gce-load-balancer-actions-dropdown">
-      <button className="btn btn-sm btn-primary dropdown-toggle" data-toggle="dropdown" type="button">
-        Load Balancer Actions
-      </button>
-      <ul className="dropdown-menu">
-        <ManagedMenuItem application={app} resource={loadBalancer} onClick={editLoadBalancer}>
-          Edit Load Balancer
+    <ActionsDropdown id="gce-load-balancer-actions-dropdown" title="Load Balancer Actions">
+      <ManagedMenuItem application={app} resource={loadBalancer} onClick={editLoadBalancer}>
+        Edit Load Balancer
+      </ManagedMenuItem>
+      {!hasInstances && (
+        <ManagedMenuItem application={app} resource={loadBalancer} onClick={deleteLoadBalancer}>
+          Delete Load Balancer
         </ManagedMenuItem>
-        {!hasInstances && (
-          <ManagedMenuItem application={app} resource={loadBalancer} onClick={deleteLoadBalancer}>
-            Delete Load Balancer
-          </ManagedMenuItem>
-        )}
-        {hasInstances && (
-          <li className="disabled" title="You must detach all instances before deleting this load balancer.">
-            <a>Delete Load Balancer</a>
-          </li>
-        )}
-      </ul>
-    </div>
+      )}
+      {hasInstances && (
+        <ActionsDropdownItem disabled={true} title="You must detach all instances before deleting this load balancer.">
+          Delete Load Balancer
+        </ActionsDropdownItem>
+      )}
+    </ActionsDropdown>
   );
 }
 

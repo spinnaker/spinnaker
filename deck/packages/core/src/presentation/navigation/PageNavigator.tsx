@@ -1,10 +1,9 @@
-import { isFunction, throttle } from 'lodash';
+import { throttle } from 'lodash';
 import React from 'react';
 
 import type { IRouterInjectedProps } from '../../navigation/routerContext';
 import { withRouter } from '../../navigation/routerContext';
 import { ScrollToService } from '../../utils/scrollTo/scrollTo.service';
-import { UUIDGenerator } from '../../utils/uuid.service';
 
 import './pageNavigation.less';
 
@@ -22,20 +21,19 @@ export interface IPageNavigatorProps {
 }
 
 export interface IPageNavigatorState {
-  id: string;
   currentPageKey: string;
   pages: INavigationPage[];
 }
 
 class PageNavigatorComponent extends React.Component<IPageNavigatorProps & IRouterInjectedProps, IPageNavigatorState> {
-  private element: JQuery;
-  private container: any;
-  private navigator: any;
+  private element: HTMLDivElement;
+  private container: HTMLElement | null = null;
+  private navigator: HTMLElement | null = null;
+  private scrollListener = throttle(() => this.handleScroll(), 20);
 
   constructor(props: IPageNavigatorProps & IRouterInjectedProps) {
     super(props);
     this.state = {
-      id: UUIDGenerator.generateUuid(),
       currentPageKey: null,
       pages: [],
     };
@@ -43,14 +41,11 @@ class PageNavigatorComponent extends React.Component<IPageNavigatorProps & IRout
 
   public componentDidMount(): void {
     const { children, deepLinkParam, hideNavigation, scrollableContainer } = this.props;
-    this.container = this.element.closest(scrollableContainer);
-    if (isFunction(this.container.bind) && !hideNavigation) {
-      this.container.bind(
-        this.getEventKey(),
-        throttle(() => this.handleScroll(), 20),
-      );
+    this.container = this.element.closest<HTMLElement>(scrollableContainer);
+    if (this.container && !hideNavigation) {
+      this.container.addEventListener('scroll', this.scrollListener);
     }
-    this.navigator = this.element.find('.page-navigation');
+    this.navigator = this.element.querySelector<HTMLElement>('.page-navigation');
     if (deepLinkParam && this.props.stateParams[deepLinkParam]) {
       this.setCurrentSection(this.props.stateParams[deepLinkParam]);
     }
@@ -73,53 +68,49 @@ class PageNavigatorComponent extends React.Component<IPageNavigatorProps & IRout
   }
 
   public componentWillUnmount(): void {
-    if (isFunction(this.container.unbind) && !this.props.hideNavigation) {
-      this.container.unbind(this.getEventKey());
-    }
+    this.container?.removeEventListener('scroll', this.scrollListener);
+    this.scrollListener.cancel();
   }
 
   private setCurrentSection(key: string): void {
     this.setState({ currentPageKey: key });
     this.syncLocation(key);
-    ScrollToService.scrollTo(`[data-page-id=${key}]`, this.props.scrollableContainer, this.container.offset().top);
-    this.container.find('.highlighted').removeClass('highlighted');
-    this.container.find(`[data-page-id=${key}]`).addClass('highlighted');
-  }
-
-  private getEventKey(): string {
-    return `scroll.pageNavigation.${this.state.id}`;
+    if (!this.container) {
+      return;
+    }
+    const containerTop = this.container.getBoundingClientRect().top + window.scrollY;
+    ScrollToService.scrollTo(`[data-page-id="${key}"]`, this.props.scrollableContainer, containerTop);
+    this.container.querySelectorAll('.highlighted').forEach((section) => section.classList.remove('highlighted'));
+    this.container.querySelector(`[data-page-id="${key}"]`)?.classList.add('highlighted');
   }
 
   private handleScroll(): void {
-    const navigatorRect = this.element.get(0).getBoundingClientRect();
-    const scrollableContainerTop = this.container.get(0).getBoundingClientRect().top;
+    if (!this.container || !this.navigator) {
+      return;
+    }
+    const navigatorRect = this.element.getBoundingClientRect();
+    const scrollableContainerTop = this.container.getBoundingClientRect().top;
 
     const currentPage = this.state.pages.find((p) => {
-      const content = this.container.find(`[data-page-content=${p.key}]`);
-      if (content.length) {
-        return content.get(0).getBoundingClientRect().bottom > scrollableContainerTop;
-      }
-      return false;
+      const content = this.container.querySelector(`[data-page-content="${p.key}"]`);
+      return content ? content.getBoundingClientRect().bottom > scrollableContainerTop : false;
     });
     if (currentPage) {
       this.setState({ currentPageKey: currentPage.key });
       this.syncLocation(currentPage.key);
-      this.navigator.find('li').removeClass('current');
-      this.navigator.find(`[data-page-navigation-link=${currentPage.key}]`).addClass('current');
+      this.navigator.querySelectorAll('li').forEach((link) => link.classList.remove('current'));
+      this.navigator.querySelector(`[data-page-navigation-link="${currentPage.key}"]`)?.classList.add('current');
     }
 
+    const { style } = this.navigator;
     if (navigatorRect.top < scrollableContainerTop) {
-      this.navigator.css({
-        position: 'fixed',
-        width: this.navigator.get(0).getBoundingClientRect().width,
-        top: scrollableContainerTop,
-      });
+      style.position = 'fixed';
+      style.width = `${this.navigator.getBoundingClientRect().width}px`;
+      style.top = `${scrollableContainerTop}px`;
     } else {
-      this.navigator.css({
-        position: 'relative',
-        top: 0,
-        width: '100%',
-      });
+      style.position = 'relative';
+      style.top = '0px';
+      style.width = '100%';
     }
   }
 
@@ -132,7 +123,7 @@ class PageNavigatorComponent extends React.Component<IPageNavigatorProps & IRout
 
   private refCallback = (element: HTMLDivElement): void => {
     if (element) {
-      this.element = $(element);
+      this.element = element;
     }
   };
 
