@@ -149,7 +149,13 @@ class CompleteStageHandler(
           stage.endTime = clock.millis()
         }
 
-        stage.includeExpressionEvaluationSummary()
+        if (
+          !stage.context.containsKey("ignoreExpressionEvaluationSummary") ||
+          stage.context["ignoreExpressionEvaluationSummary"] == false
+        ) {
+          stage.includeExpressionEvaluationSummary()
+        }
+
         repository.storeStage(stage)
 
         try {
