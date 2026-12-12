@@ -31,6 +31,7 @@ import com.netflix.spectator.api.NoopRegistry
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus
 import com.netflix.spinnaker.orca.jackson.OrcaObjectMapper
 import com.netflix.spinnaker.orca.notifications.NotificationClusterLock
+import com.netflix.spinnaker.orca.notifications.scheduling.PipelineDependencyCleanupOperator
 import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl
 import com.netflix.spinnaker.orca.pipeline.model.StageExecutionImpl
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository
@@ -149,6 +150,52 @@ abstract class OldPipelineCleanupPollingNotificationAgentSpec extends Specificat
     // preserve any execution more recent than `thresholdDays` _AND_
     // the most recent `minimumPipelineExecutions` older than `thresholdDays`
     allExecutions*.name.sort() == ["#09", "#49", "#51", "#52", "#53", "#54", "#55"]
+  }
+
+  def "should run pipeline dependency cleanup per chunk right before that chunk is deleted"() {
+    given:
+    def app = "app"
+    (1..10).each {
+      executionRepository.store(buildExecution(app, 10 + it))
+    }
+    executionRepository.store(buildExecution(app, 1))
+    executionRepository.store(buildExecution(app, 2))
+
+    def calls = []
+    def operator = Mock(PipelineDependencyCleanupOperator) {
+      cleanup(_) >> { List<List<String>> args ->
+        def ids = args[0]
+        // the chunk handed to the operator must not have been deleted yet
+        def stillStored = executionRepository.retrievePipelinesForApplication(app).toList().blockingGet()*.id.toSet()
+        calls << [ids: ids, allStillStored: stillStored.containsAll(ids)]
+      }
+    }
+    def chunkedAgent = new OldPipelineCleanupPollingNotificationAgent(
+      Mock(NotificationClusterLock),
+      currentDatabase.context,
+      Clock.systemDefaultZone(),
+      new NoopRegistry(),
+      executionRepository,
+      new OldPipelineCleanupAgentConfigurationProperties(
+        0L,
+        10L, // threshold days
+        5,  // minimum pipeline executions
+        2,  // chunk size
+        ["exceptionalApp"],
+        50
+      ),
+      new OrcaSqlProperties(),
+      [operator]
+    )
+
+    when:
+    chunkedAgent.tick()
+
+    then:
+    // 5 executions are removed (#16..#20 are older than the 5 most recent old ones kept): chunks of 2, 2, 1
+    calls*.ids*.size() == [2, 2, 1]
+    calls*.ids.flatten().toSet().size() == 5
+    calls.every { it.allStillStored }
   }
 
   PipelineExecutionImpl buildExecution(String application, int daysOffset) {
