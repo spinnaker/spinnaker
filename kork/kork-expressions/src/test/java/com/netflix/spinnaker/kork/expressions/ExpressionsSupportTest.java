@@ -20,6 +20,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.netflix.spinnaker.kork.artifacts.ArtifactTypes;
 import com.netflix.spinnaker.kork.artifacts.artifactstore.ArtifactDecorator;
 import com.netflix.spinnaker.kork.artifacts.artifactstore.ArtifactReferenceURI;
@@ -153,6 +155,52 @@ public class ExpressionsSupportTest {
             "Hello world",
             Base64.getEncoder().encodeToString("Hello world".getBytes()),
             "${#fetchReference(artifact.reference)}"));
+  }
+
+  /** A context object whose getters are declared with Guava immutable collection types. */
+  public static class GuavaBackedContext {
+    public ImmutableMap<String, String> getLabels() {
+      return ImmutableMap.of("env", "prod");
+    }
+
+    public ImmutableList<String> getRegions() {
+      return ImmutableList.of("us-west-2", "us-east-1");
+    }
+  }
+
+  @ParameterizedTest
+  @MethodSource("guavaImmutableCollectionArgs")
+  public void guavaImmutableCollectionsAreReturnable(String expr, Object expected) {
+    Map<String, Object> testContext =
+        Map.of(
+            "ctx", new GuavaBackedContext(),
+            "labels", ImmutableMap.of("env", "prod"),
+            "regions", ImmutableList.of("us-west-2", "us-east-1"));
+    ExpressionEvaluationSummary summary = new ExpressionEvaluationSummary();
+
+    Object evaluated =
+        new ExpressionTransform(parserContext, parser, Function.identity())
+            .transform(
+                expr,
+                new ExpressionsSupport(null, new ExpressionProperties())
+                    .buildEvaluationContext(testContext, true),
+                summary,
+                Map.of());
+
+    assertThat(summary.getFailureCount()).as(summary.toString()).isZero();
+    assertThat(evaluated).isEqualTo(expected);
+  }
+
+  public static Stream<Arguments> guavaImmutableCollectionArgs() {
+    return Stream.of(
+        // value held directly in the context map
+        Arguments.of("${labels['env']}", "prod"),
+        Arguments.of("${regions[1]}", "us-east-1"),
+        // getters declared to return the Guava abstract types
+        Arguments.of("${ctx.labels['env']}", "prod"),
+        Arguments.of("${ctx.regions[0]}", "us-west-2"),
+        Arguments.of("${ctx.labels}", ImmutableMap.of("env", "prod")),
+        Arguments.of("${ctx.regions}", ImmutableList.of("us-west-2", "us-east-1")));
   }
 
   @Test
