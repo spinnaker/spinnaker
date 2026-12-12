@@ -182,6 +182,123 @@ describe('ConfigurePipelineTemplateModal', () => {
     wrapper.unmount();
   });
 
+  describe('step navigator', () => {
+    const groupedTemplate = () =>
+      template([
+        { name: 'first', type: 'string', group: 'Deploy', defaultValue: 'a' },
+        { name: 'second', type: 'string', group: 'Notify', defaultValue: 'b' },
+        { name: 'required', type: 'string', group: 'Notify' },
+      ]);
+
+    const navigationEntries = (wrapper: any) => wrapper.find('.wizard-navigation li');
+    const entryNamed = (wrapper: any, name: string) =>
+      navigationEntries(wrapper)
+        .filterWhere((entry: any) => entry.text() === name)
+        .first();
+    const currentEntries = (wrapper: any): string[] =>
+      navigationEntries(wrapper)
+        .filterWhere((entry: any) => entry.hasClass('current'))
+        .map((entry: any) => entry.text());
+
+    /** The DOM has no layout under test: give the scroll container and each step a position relative to its top. */
+    const mockLayout = (wrapper: any, tops: { [step: string]: number }) => {
+      const steps = wrapper.find('.steps').getDOMNode() as HTMLElement;
+      steps.getBoundingClientRect = () => ({ top: 0 } as DOMRect);
+      steps.querySelectorAll<HTMLElement>('[data-step]').forEach((element) => {
+        element.getBoundingClientRect = () => ({ top: tops[element.dataset.step] } as DOMRect);
+      });
+      let scrollTop = 0;
+      Object.defineProperty(steps, 'scrollTop', {
+        configurable: true,
+        get: () => scrollTop,
+        set: (value) => (scrollTop = value),
+      });
+      return steps;
+    };
+
+    const mountGrouped = async () => {
+      spyOn(PipelineTemplateReader, 'getPipelineTemplateFromSourceUrl').and.returnValue(
+        Promise.resolve(groupedTemplate()),
+      );
+      const mounted = mountModal(v1Config());
+      await act(flush);
+      mounted.wrapper.update();
+      return mounted.wrapper;
+    };
+
+    it('lists every variable group plus the inheritance box, with the first one current', async () => {
+      const wrapper = await mountGrouped();
+
+      expect(navigationEntries(wrapper).map((entry: any) => entry.text())).toEqual(['Deploy', 'Notify', 'Inheritance']);
+      expect(currentEntries(wrapper)).toEqual(['Deploy']);
+
+      wrapper.unmount();
+    });
+
+    it('is not shown when the template has no variables', async () => {
+      spyOn(PipelineTemplateReader, 'getPipelineTemplateFromSourceUrl').and.returnValue(Promise.resolve(template([])));
+      const { wrapper } = mountModal(v1Config());
+      await act(flush);
+      wrapper.update();
+
+      expect(wrapper.text()).toContain('This template has no variables to configure.');
+      expect(wrapper.find('.wizard-navigation').exists()).toBe(false);
+
+      wrapper.unmount();
+    });
+
+    it('scrolls the form to a group when its entry is clicked', async () => {
+      const wrapper = await mountGrouped();
+      const steps = mockLayout(wrapper, { Deploy: 0, Notify: 400, 'template-inheritance': 900 });
+
+      entryNamed(wrapper, 'Notify').find('a').simulate('click');
+      wrapper.update();
+
+      expect(steps.scrollTop).toBe(400);
+      expect(currentEntries(wrapper)).toEqual(['Notify']);
+
+      wrapper.unmount();
+    });
+
+    it('highlights the group at the top while scrolling, and the last entry at the bottom', async () => {
+      const wrapper = await mountGrouped();
+      const steps = mockLayout(wrapper, { Deploy: -500, Notify: -20, 'template-inheritance': 380 });
+
+      wrapper.find('.steps').simulate('scroll');
+      wrapper.update();
+      expect(currentEntries(wrapper)).toEqual(['Notify']);
+
+      steps.scrollTop = 600;
+      Object.defineProperty(steps, 'clientHeight', { configurable: true, value: 300 });
+      Object.defineProperty(steps, 'scrollHeight', { configurable: true, value: 900 });
+      wrapper.find('.steps').simulate('scroll');
+      wrapper.update();
+      expect(currentEntries(wrapper)).toEqual(['Inheritance']);
+
+      wrapper.unmount();
+    });
+
+    it('marks a group with a visible validation error', async () => {
+      const wrapper = await mountGrouped();
+
+      expect(entryNamed(wrapper, 'Notify').hasClass('dirty')).toBe(false);
+      await act(async () => {
+        findVariable(wrapper, 'required').prop('onChange')({ name: 'required', type: 'string', value: 'x' });
+        await flush();
+      });
+      await act(async () => {
+        findVariable(wrapper, 'required').prop('onChange')({ name: 'required', type: 'string', value: '' });
+        await flush();
+      });
+      wrapper.update();
+
+      expect(entryNamed(wrapper, 'Notify').hasClass('dirty')).toBe(true);
+      expect(entryNamed(wrapper, 'Deploy').hasClass('dirty')).toBe(false);
+
+      wrapper.unmount();
+    });
+  });
+
   it('omits Cancel for new templates with variables', async () => {
     spyOn(PipelineTemplateReader, 'getPipelineTemplateFromSourceUrl').and.returnValue(
       Promise.resolve(template([{ name: 'value', type: 'string', defaultValue: 'valid' }])),
