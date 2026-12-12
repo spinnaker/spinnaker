@@ -19,14 +19,21 @@ package com.netflix.spinnaker.gate.security.basic;
 import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig;
 import com.netflix.spinnaker.kork.annotations.VisibleForTesting;
+import com.netflix.spinnaker.security.SpinnakerAuthorities;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.security.autoconfigure.SecurityProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
@@ -39,12 +46,27 @@ public class BasicAuthConfig {
 
   @VisibleForTesting protected final AuthConfig authConfig;
 
-  private final BasicAuthProvider authProvider;
+  private final UserDetailsService userDetailsService;
 
   @Autowired
   public BasicAuthConfig(AuthConfig authConfig, SecurityProperties securityProperties) {
     this.authConfig = authConfig;
-    this.authProvider = new BasicAuthProvider(securityProperties);
+    this.userDetailsService = singleUser(securityProperties);
+  }
+
+  /** The one user configured with {@code spring.security.user.*}. */
+  private static UserDetailsService singleUser(SecurityProperties securityProperties) {
+    SecurityProperties.User user = securityProperties.getUser();
+    if (user == null) {
+      throw new AuthenticationServiceException("User credentials are not configured");
+    }
+    return new InMemoryUserDetailsManager(
+        User.withUsername(user.getName())
+            .password(
+                PasswordEncoderFactories.createDelegatingPasswordEncoder()
+                    .encode(user.getPassword()))
+            .authorities(SpinnakerAuthorities.forRolesAndAccounts(List.of("USER"), null))
+            .build());
   }
 
   @Bean
@@ -68,7 +90,7 @@ public class BasicAuthConfig {
                     .loginPage("/login")
                     .permitAll())
         .requestCache(cache -> cache.requestCache(requestCache))
-        .authenticationProvider(authProvider)
+        .userDetailsService(userDetailsService)
         .httpBasic(
             basic ->
                 basic.authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint("/login")));

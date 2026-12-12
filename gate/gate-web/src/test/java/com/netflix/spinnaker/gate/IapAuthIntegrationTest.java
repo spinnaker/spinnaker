@@ -24,7 +24,6 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableSet;
-import com.google.common.io.BaseEncoding;
 import com.netflix.spinnaker.fiat.model.Authorization;
 import com.netflix.spinnaker.fiat.model.UserPermission;
 import com.netflix.spinnaker.fiat.model.resources.Account;
@@ -40,13 +39,18 @@ import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
+import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import com.sun.net.httpserver.HttpServer;
 import java.net.CookieManager;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.ECPrivateKey;
@@ -56,6 +60,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,6 +68,8 @@ import org.junit.jupiter.api.TestInfo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -71,7 +78,7 @@ import retrofit2.mock.Calls;
 /**
  * Integration test for IAP authentication that verifies the full security filter chain properly
  * authenticates users and maintains authentication context across requests with cached JWT
- * signatures.
+ * signatures. The IAP public keys are served as a JWK set from a local HTTP server.
  */
 @SpringBootTest(classes = Main.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(
@@ -100,36 +107,69 @@ class IapAuthIntegrationTest {
 
   @MockitoBean DownstreamServicesHealthIndicator downstreamServicesHealthIndicator;
 
-  @MockitoSpyBean IapAuthenticationFilter iapAuthenticationFilter;
-
   @MockitoBean FiatService fiatService;
 
   @MockitoSpyBean FiatPermissionEvaluator fiatPermissionEvaluator;
 
   @MockitoBean Front50Service front50Service;
 
-  private KeyPair testKeyPair;
-  private String publicKeyId;
+  private static final String PUBLIC_KEY_ID = "test-key-id";
+  private static final KeyPair testKeyPair = generateKeyPair();
+  private static final HttpServer jwksServer = startJwksServer();
+
+  @DynamicPropertySource
+  static void iapVerifyKeyUrl(DynamicPropertyRegistry registry) {
+    registry.add(
+        "google.iap.iapVerifyKeyUrl",
+        () -> "http://localhost:" + jwksServer.getAddress().getPort() + "/jwks");
+  }
+
+  @AfterAll
+  static void stopJwksServer() {
+    jwksServer.stop(0);
+  }
+
+  private static KeyPair generateKeyPair() {
+    try {
+      KeyPairGenerator gen = KeyPairGenerator.getInstance("EC");
+      gen.initialize(Curve.P_256.toECParameterSpec());
+      return gen.generateKeyPair();
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static HttpServer startJwksServer() {
+    try {
+      ECKey key =
+          new ECKey.Builder(Curve.P_256, (ECPublicKey) testKeyPair.getPublic())
+              .algorithm(JWSAlgorithm.ES256)
+              .keyID(PUBLIC_KEY_ID)
+              .build();
+      byte[] jwks = new JWKSet(key).toString().getBytes(StandardCharsets.UTF_8);
+      HttpServer server =
+          HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+      server.createContext(
+          "/jwks",
+          exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, jwks.length);
+            exchange.getResponseBody().write(jwks);
+            exchange.close();
+          });
+      server.start();
+      return server;
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
 
   @BeforeEach
-  void init(TestInfo testInfo) throws Exception {
+  void init(TestInfo testInfo) {
     System.out.println("--------------- Test " + testInfo.getDisplayName());
 
     when(clouddriverService.getAccountDetails()).thenReturn(Calls.response(List.of()));
     when(front50Service.getServiceAccounts()).thenReturn(Calls.response(List.of()));
-
-    // Generate EC key pair for signing JWTs
-    KeyPairGenerator gen = KeyPairGenerator.getInstance("EC");
-    gen.initialize(Curve.P_256.toECParameterSpec());
-    testKeyPair = gen.generateKeyPair();
-    publicKeyId = BaseEncoding.base64().encode(testKeyPair.getPublic().getEncoded());
-
-    // Populate the filter's key cache with our test public key
-    ECKey key =
-        new ECKey.Builder(Curve.P_256, (ECPublicKey) testKeyPair.getPublic())
-            .algorithm(JWSAlgorithm.ES256)
-            .build();
-    iapAuthenticationFilter.keyCache.put(publicKeyId, key);
   }
 
   @AfterEach
@@ -186,7 +226,7 @@ class IapAuthIntegrationTest {
   }
 
   @Test
-  void testSecondRequestWithCachedSignatureStillAuthenticates() throws Exception {
+  void testSecondRequestWithSessionStillAuthenticates() throws Exception {
     String jwtToken = createValidJWT(TEST_EMAIL);
 
     when(fiatService.loginUser(TEST_EMAIL)).thenReturn(Calls.response((Void) null));
@@ -205,17 +245,17 @@ class IapAuthIntegrationTest {
                         Set.of(new Role.View().setName("testRole").setSource(Role.Source.LDAP)))));
 
     HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
-    // First request - should authenticate and cache signature
+    // First request - should authenticate and log in to Fiat
     assertThat(callGate(client, "http://localhost:" + port + "/auth/user", jwtToken))
         .containsEntry("email", TEST_EMAIL);
 
-    // Second request with same JWT and session (cookies) - should use cached signature
+    // Second request with same JWT and session (cookies) - the session keeps the user
     assertThat(callGate(client, "http://localhost:" + port + "/auth/user", jwtToken))
-        .as("Second request with cached signature should still authenticate the user")
+        .as("Second request with the session should still authenticate the user")
         .containsEntry("email", TEST_EMAIL)
         .containsEntry("username", TEST_EMAIL);
 
-    // With cached signature, login is only called once (first request)
+    // With the session, login is only called once (first request)
     // But getUserPermission may be called multiple times by FiatPermissionEvaluator
     verify(fiatService, times(1)).loginUser(TEST_EMAIL);
   }
@@ -244,13 +284,12 @@ class IapAuthIntegrationTest {
     HttpClient client = HttpClient.newBuilder().build();
     HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
 
-    // Expired JWT should not crash the application (error is logged but request continues)
-    // The exact behavior depends on security configuration
-    assertThat(response.statusCode()).isNotEqualTo(500); // Just verify it doesn't crash
+    // A token the resource server rejects is challenged, not treated as anonymous
+    assertThat(response.statusCode()).isEqualTo(401);
   }
 
   private String createValidJWT(String email) throws Exception {
-    JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(publicKeyId).build();
+    JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(PUBLIC_KEY_ID).build();
 
     JWTClaimsSet claims =
         new JWTClaimsSet.Builder()
@@ -269,7 +308,7 @@ class IapAuthIntegrationTest {
   }
 
   private String createExpiredJWT(String email) throws Exception {
-    JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(publicKeyId).build();
+    JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(PUBLIC_KEY_ID).build();
 
     JWTClaimsSet claims =
         new JWTClaimsSet.Builder()

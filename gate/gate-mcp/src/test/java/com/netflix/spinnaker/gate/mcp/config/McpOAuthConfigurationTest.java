@@ -24,7 +24,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.netflix.spinnaker.gate.mcp.security.McpProtectedResourceMetadataController;
 import com.netflix.spinnaker.gate.mcp.security.McpResourceUrls;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
@@ -76,10 +75,7 @@ class McpOAuthConfigurationTest {
   private final WebApplicationContextRunner baseRunner =
       new WebApplicationContextRunner()
           .withUserConfiguration(
-              SsoLikeSecurity.class,
-              FakeEndpoints.class,
-              McpOAuthConfiguration.class,
-              McpProtectedResourceMetadataController.class);
+              SsoLikeSecurity.class, FakeEndpoints.class, McpOAuthConfiguration.class);
 
   private final WebApplicationContextRunner runner =
       baseRunner.withPropertyValues("mcp.server.enabled=true");
@@ -100,7 +96,6 @@ class McpOAuthConfigurationTest {
     baseRunner.run(
         context -> {
           assertThat(context).doesNotHaveBean(McpResourceUrls.class);
-          assertThat(context).doesNotHaveBean(McpProtectedResourceMetadataController.class);
           mockMvc(context)
               .perform(mcpPost("/mcp"))
               .andExpect(status().is3xxRedirection())
@@ -152,23 +147,22 @@ class McpOAuthConfigurationTest {
   }
 
   @Test
-  void metadataIsServedAnonymouslyAtBothWellKnownPaths() {
+  void metadataIsServedAnonymouslyAtTheWellKnownPaths() {
     runner.run(
         context -> {
           MockMvc mockMvc = mockMvc(context);
-          for (String path :
-              List.of(
-                  "/.well-known/oauth-protected-resource",
-                  "/.well-known/oauth-protected-resource/mcp")) {
-            mockMvc
-                .perform(get(path))
-                .andExpect(status().isOk())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.resource").value("http://localhost/mcp"))
-                .andExpect(jsonPath("$.bearer_methods_supported[0]").value("header"))
-                .andExpect(jsonPath("$.authorization_servers").doesNotExist())
-                .andExpect(jsonPath("$.scopes_supported").doesNotExist());
-          }
+          mockMvc
+              .perform(get("/.well-known/oauth-protected-resource/mcp"))
+              .andExpect(status().isOk())
+              .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+              .andExpect(jsonPath("$.resource").value("http://localhost/mcp"))
+              .andExpect(jsonPath("$.bearer_methods_supported[0]").value("header"))
+              .andExpect(jsonPath("$.authorization_servers").doesNotExist())
+              .andExpect(jsonPath("$.scopes_supported").doesNotExist());
+          mockMvc
+              .perform(get("/.well-known/oauth-protected-resource"))
+              .andExpect(status().isOk())
+              .andExpect(jsonPath("$.resource").value("http://localhost"));
         });
   }
 

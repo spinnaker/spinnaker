@@ -17,13 +17,17 @@
 package com.netflix.spinnaker.gate.security.oauth2;
 
 import com.netflix.spinnaker.gate.config.AuthConfig;
+import com.netflix.spinnaker.gate.config.BearerTokenSessions;
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig;
 import com.netflix.spinnaker.gate.security.UserProfileMapping;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -32,15 +36,32 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
+import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
-import org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.user.OAuth2User;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtDecoderInitializationException;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
+import org.springframework.security.oauth2.server.resource.authentication.OpaqueTokenAuthenticationProvider;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.stereotype.Component;
@@ -51,7 +72,7 @@ import org.springframework.web.client.RestTemplate;
 @EnableWebSecurity
 @SpinnakerAuthConfig
 @Conditional(OAuthConfigEnabled.class)
-@EnableConfigurationProperties(ExternalAuthTokenFilterConfigurationProperties.class)
+@EnableConfigurationProperties(BearerTokenProperties.class)
 public class OAuth2SsoConfig {
 
   @Autowired private AuthConfig authConfig;
@@ -59,13 +80,22 @@ public class OAuth2SsoConfig {
   @Autowired private SpinnakerOIDCUserInfoService oidcUserInfoService;
   @Autowired private ClientRegistrationRepository clientRegistrationRepository;
   @Autowired private OAuthUserInfoServiceHelper userInfoServiceHelper;
-  @Autowired private UserInfoMapping userInfoMapping;
+  @Autowired private BearerTokenProperties bearerTokenProperties;
 
   @Autowired
   private OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokenResponseClient;
 
-  @Autowired
-  private ExternalAuthTokenFilterConfigurationProperties externalAuthTokenFilterProperties;
+  /**
+   * The decoder Spring Boot builds from {@code spring.security.oauth2.resourceserver.jwt.*}. It is
+   * absent unless one of those keys, such as {@code issuer-uri} or {@code jwk-set-uri}, is set.
+   */
+  @Autowired private ObjectProvider<JwtDecoder> jwtDecoder;
+
+  /** Adds the {@code security.oauth2.resource-server.required-scopes} check to Boot's decoder. */
+  @Bean
+  OAuth2TokenValidator<Jwt> requiredScopesValidator() {
+    return new RequiredScopesValidator(bearerTokenProperties.getRequiredScopes());
+  }
 
   @Bean
   // ManagedDeliverySchemaEndpointConfiguration#schemaSecurityFilterChain should go first
@@ -77,15 +107,6 @@ public class OAuth2SsoConfig {
     requestCache.setMatchingRequestParameterName(null);
 
     httpSecurity
-        .securityContext(
-            context ->
-                // Spring Security 6 defaults to requireExplicitSave=true, but
-                // ExternalAuthTokenFilter relies on the Spring Security 5 behavior of
-                // persisting the SecurityContext after every request: without the implicit
-                // save, every Bearer-token request repeats the provider user-info
-                // round-trip and API clients never receive a session
-                // (https://github.com/spinnaker/spinnaker/issues/7994).
-                context.requireExplicitSave(false))
         .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
         .requestCache(cache -> cache.requestCache(requestCache))
         .oauth2Login(
@@ -113,43 +134,95 @@ public class OAuth2SsoConfig {
                   .tokenEndpoint(token -> token.accessTokenResponseClient(tokenResponseClient));
             });
     if (registrationId != null) {
-      RestTemplate restTemplate = createRestTemplateWithTimeouts();
-      ExternalAuthTokenFilterConfigurationProperties.Jwt jwt =
-          externalAuthTokenFilterProperties.getJwt();
-      JwtDecoder jwtDecoder = null;
-      String jwtUsernameClaim = null;
-      if (jwt.isEnabled()) {
-        jwtDecoder = ExternalJwtDecoderFactory.create(jwt);
-        // A validated JWT must carry this claim to identify the user; otherwise the filter rejects
-        // it instead of attempting a Fiat login with a null username.
-        jwtUsernameClaim = userInfoMapping.getUsername();
-        log.info(
-            "ExternalAuthTokenFilter validates JWT bearer tokens from issuer {} for audiences {} "
-                + "(user-info fallback: {}, username claim: {})",
-            jwt.getIssuerUri(),
-            jwt.getAudiences(),
-            jwt.isUserInfoFallback(),
-            jwtUsernameClaim);
-      }
-      ExternalAuthTokenFilter externalAuthTokenFilter =
-          new ExternalAuthTokenFilter(
-              clientRegistrationRepository,
-              userInfoServiceHelper,
-              registrationId,
-              restTemplate,
-              jwtDecoder,
-              jwt.isUserInfoFallback(),
-              jwtUsernameClaim);
-      httpSecurity.addFilterBefore(externalAuthTokenFilter, OAuth2LoginAuthenticationFilter.class);
+      AuthenticationManager bearerTokenAuthenticationManager =
+          bearerTokenAuthenticationManager(
+              ((InMemoryClientRegistrationRepository) clientRegistrationRepository)
+                  .findByRegistrationId(registrationId));
+      BearerTokenSessions.oauth2ResourceServer(
+          httpSecurity,
+          resourceServer ->
+              resourceServer
+                  .bearerTokenResolver(
+                      ignoringBearerTokenOfAuthenticatedSession(new DefaultBearerTokenResolver()))
+                  .authenticationManagerResolver(request -> bearerTokenAuthenticationManager));
+      httpSecurity.addFilterAfter(
+          new AuthenticatedLoginRedirectFilter(), BearerTokenAuthenticationFilter.class);
     }
 
     return httpSecurity.build();
   }
 
+  /**
+   * A request that already carries an authenticated session is not authenticated again from its
+   * bearer token, which would repeat the user-info call or the Fiat login on every request of a
+   * client that keeps both its session cookie and its token.
+   */
+  private static BearerTokenResolver ignoringBearerTokenOfAuthenticatedSession(
+      BearerTokenResolver delegate) {
+    return request -> {
+      Authentication current = SecurityContextHolder.getContext().getAuthentication();
+      boolean authenticated =
+          current != null
+              && current.isAuthenticated()
+              && !(current instanceof AnonymousAuthenticationToken);
+      return authenticated ? null : delegate.resolve(request);
+    };
+  }
+
+  /**
+   * Authenticates a bearer token as a JWT for this Gate when a decoder is configured, and as an
+   * opaque token at the user-info endpoint otherwise or as the fallback. {@link ProviderManager}
+   * tries the next provider when one rejects the token.
+   */
+  private AuthenticationManager bearerTokenAuthenticationManager(ClientRegistration registration) {
+    List<AuthenticationProvider> providers = new ArrayList<>();
+    JwtDecoder decoder = jwtDecoder.getIfAvailable();
+    if (decoder != null) {
+      JwtAuthenticationProvider jwtProvider =
+          new JwtAuthenticationProvider(withInitializationFailureAsJwtException(decoder));
+      jwtProvider.setJwtAuthenticationConverter(
+          new SpinnakerJwtAuthenticationConverter(userInfoServiceHelper, registration));
+      providers.add(jwtProvider);
+      log.info(
+          "Bearer tokens are validated as JWTs (user-info fallback: {})",
+          bearerTokenProperties.isUserInfoFallback());
+    }
+    if (decoder == null || bearerTokenProperties.isUserInfoFallback()) {
+      OpaqueTokenAuthenticationProvider opaqueProvider =
+          new OpaqueTokenAuthenticationProvider(
+              new UserInfoTokenIntrospector(
+                  userInfoServiceHelper, registration, createRestTemplateWithTimeouts()));
+      // The default BearerTokenAuthentication is @Transient and never saved to the session.
+      opaqueProvider.setAuthenticationConverter(
+          (token, principal) ->
+              new OAuth2AuthenticationToken(
+                  (OAuth2User) principal,
+                  principal.getAuthorities(),
+                  registration.getRegistrationId()));
+      providers.add(opaqueProvider);
+    }
+    return new ProviderManager(providers);
+  }
+
+  /**
+   * A decoder that can't be built, typically because issuer discovery failed, throws a
+   * RuntimeException that would escape as a 500. Report it as a rejected token instead, so that the
+   * user-info fallback still serves opaque tokens while discovery is failing.
+   */
+  private static JwtDecoder withInitializationFailureAsJwtException(JwtDecoder decoder) {
+    return token -> {
+      try {
+        return decoder.decode(token);
+      } catch (JwtDecoderInitializationException e) {
+        throw new JwtException("The JWT decoder could not be initialized: " + e.getMessage(), e);
+      }
+    };
+  }
+
   private RestTemplate createRestTemplateWithTimeouts() {
     return new RestTemplateBuilder()
-        .connectTimeout(Duration.ofMillis(externalAuthTokenFilterProperties.getConnectTimeoutMs()))
-        .readTimeout(Duration.ofMillis(externalAuthTokenFilterProperties.getReadTimeoutMs()))
+        .connectTimeout(Duration.ofMillis(bearerTokenProperties.getConnectTimeoutMs()))
+        .readTimeout(Duration.ofMillis(bearerTokenProperties.getReadTimeoutMs()))
         .build();
   }
 
@@ -159,7 +232,7 @@ public class OAuth2SsoConfig {
     }
     log.warn(
         "ClientRegistrationRepository is not an InMemoryClientRegistrationRepository (found: {}). "
-            + "ExternalAuthTokenFilter will not be enabled.",
+            + "Bearer token authentication will not be enabled.",
         clientRegistrationRepository.getClass().getName());
     return null;
   }

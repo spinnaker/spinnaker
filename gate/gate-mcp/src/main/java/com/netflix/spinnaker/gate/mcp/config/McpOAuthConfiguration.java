@@ -16,7 +16,6 @@
 
 package com.netflix.spinnaker.gate.mcp.config;
 
-import com.netflix.spinnaker.gate.mcp.security.McpBearerChallengeEntryPoint;
 import com.netflix.spinnaker.gate.mcp.security.McpBearerChallengeFilter;
 import com.netflix.spinnaker.gate.mcp.security.McpResourceUrls;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,10 +27,12 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.oauth2.server.resource.web.OAuth2ProtectedResourceMetadataFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.ExceptionTranslationFilter;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
-import org.springframework.security.web.util.matcher.OrRequestMatcher;
 
 /**
  * Makes Gate's MCP endpoint usable by OAuth-capable MCP clients (Claude Code, Claude Desktop, MCP
@@ -41,9 +42,9 @@ import org.springframework.security.web.util.matcher.OrRequestMatcher;
  *   <li>an unauthenticated request to the MCP endpoint gets {@code 401} with a {@code
  *       WWW-Authenticate: Bearer resource_metadata="..."} challenge instead of the SSO chain's
  *       browser redirect to the login page;
- *   <li>the RFC 9728 protected-resource metadata document that challenge points at ({@link
- *       com.netflix.spinnaker.gate.mcp.security.McpProtectedResourceMetadataController}) is served
- *       without authentication.
+ *   <li>the RFC 9728 protected-resource metadata document that challenge points at, served by
+ *       Spring Security's {@link OAuth2ProtectedResourceMetadataFilter}, is readable without
+ *       authentication.
  * </ul>
  *
  * <p>Kept apart from {@link McpServerAutoConfiguration} because it needs Spring Security's {@link
@@ -71,27 +72,38 @@ public class McpOAuthConfiguration {
    */
   @Bean
   public Customizer<HttpSecurity> mcpBearerChallengeCustomizer(McpResourceUrls urls) {
+    BearerTokenAuthenticationEntryPoint challenge = new BearerTokenAuthenticationEntryPoint();
+    challenge.setResourceMetadataParameterResolver(urls::metadataUrl);
     McpBearerChallengeFilter filter =
         new McpBearerChallengeFilter(
-            PathPatternRequestMatcher.withDefaults().matcher(urls.mcpEndpoint()),
-            new McpBearerChallengeEntryPoint(urls));
+            PathPatternRequestMatcher.withDefaults().matcher(urls.mcpEndpoint()), challenge);
     return http -> http.addFilterAfter(filter, ExceptionTranslationFilter.class);
   }
 
   /**
-   * Permits anonymous access to the protected-resource metadata, which a client must be able to
-   * read before it has a token. Ordered like {@code
+   * Serves the protected-resource metadata, which a client must be able to read before it has a
+   * token, at the well-known path and at the path-suffixed form RFC 9728 section 3.1 derives from
+   * the resource URL. Ordered like {@code
    * ManagedDeliverySchemaEndpointConfiguration#schemaSecurityFilterChain}, ahead of the SSO chains.
    */
   @Bean
   @Order(1)
   public SecurityFilterChain mcpProtectedResourceMetadataSecurityFilterChain(
-      HttpSecurity http, McpResourceUrls urls) throws Exception {
-    PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
+      HttpSecurity http, McpServerProperties properties, McpResourceUrls urls) throws Exception {
+    OAuth2ProtectedResourceMetadataFilter metadata = new OAuth2ProtectedResourceMetadataFilter();
+    metadata.setProtectedResourceMetadataCustomizer(
+        builder -> {
+          // Without an external URL the filter derives the resource from the request.
+          if (urls.externalResource() != null) {
+            builder.resource(urls.externalResource());
+          }
+          properties.getAuthorizationServers().forEach(builder::authorizationServer);
+          properties.getScopesSupported().forEach(builder::scope);
+        });
     return http.securityMatcher(
-            new OrRequestMatcher(
-                paths.matcher(McpResourceUrls.METADATA_PATH), paths.matcher(urls.metadataPath())))
+            PathPatternRequestMatcher.withDefaults().matcher(McpResourceUrls.METADATA_PATH + "/**"))
         .authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
+        .addFilterBefore(metadata, AuthorizationFilter.class)
         .build();
   }
 }

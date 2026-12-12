@@ -62,12 +62,12 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
  * #7994</a>.
  *
  * <p>Under Spring Security 6 the default {@code requireExplicitSave=true} stopped persisting the
- * {@code SecurityContext} that {@link ExternalAuthTokenFilter} establishes, so every Bearer-token
- * request repeated the provider's user-info round-trip and API clients never received a session.
- * {@link OAuth2SsoConfig} restores the implicit save, and these tests drive the real filter chain
- * to prove it: the first Bearer-token request hits the user-info endpoint exactly once and stores
- * the authentication in the session, and subsequent requests served from that session never call
- * the user-info endpoint again.
+ * {@code SecurityContext} of a Bearer-token request, so every request repeated the provider's
+ * user-info round-trip and API clients never received a session. {@link OAuth2SsoConfig} saves the
+ * context to the session explicitly, and these tests drive the real filter chain to prove it: the
+ * first Bearer-token request hits the user-info endpoint exactly once and stores the authentication
+ * in the session, and subsequent requests served from that session never call the user-info
+ * endpoint again.
  */
 class OAuth2SsoSessionPersistenceTest {
 
@@ -125,7 +125,7 @@ class OAuth2SsoSessionPersistenceTest {
               assertThat(ctx).hasSingleBean(SecurityFilterChain.class);
               FilterChainProxy proxy = new FilterChainProxy(ctx.getBean(SecurityFilterChain.class));
 
-              // Stub the helper from the context: the filter needs it to turn the
+              // Stub the helper from the context: the introspector needs it to turn the
               // user-info attributes into a Spinnaker user.
               OAuthUserInfoServiceHelper helper = ctx.getBean(OAuthUserInfoServiceHelper.class);
               when(helper.toOAuth2User(any(), any()))
@@ -134,8 +134,8 @@ class OAuth2SsoSessionPersistenceTest {
                           new SimpleOAuth2User(
                               ((OAuth2User) invocation.getArgument(0)).getAttributes()));
 
-              // First request: a Bearer token and no session. The filter authenticates via
-              // the user-info endpoint, and the chain must persist the result.
+              // First request: a Bearer token and no session. The bearer token filter
+              // authenticates via the user-info endpoint, and the chain must persist the result.
               MockHttpServletRequest firstRequest =
                   new MockHttpServletRequest("GET", "/applications");
               firstRequest.addHeader("Authorization", "Bearer first-token");
@@ -182,6 +182,37 @@ class OAuth2SsoSessionPersistenceTest {
                   .as("the downstream chain should still see the session's authentication")
                   .isNotNull();
               assertThat(seenAuthentication.get().getName()).isEqualTo("user@example.com");
+            });
+  }
+
+  @Test
+  void bearerTokenIsIgnoredWhenTheSessionIsAlreadyAuthenticated() {
+    sessionPersistenceRunner()
+        .run(
+            ctx -> {
+              FilterChainProxy proxy = new FilterChainProxy(ctx.getBean(SecurityFilterChain.class));
+
+              OAuthUserInfoServiceHelper helper = ctx.getBean(OAuthUserInfoServiceHelper.class);
+              when(helper.toOAuth2User(any(), any()))
+                  .thenAnswer(
+                      invocation ->
+                          new SimpleOAuth2User(
+                              ((OAuth2User) invocation.getArgument(0)).getAttributes()));
+
+              MockHttpSession session = new MockHttpSession();
+              for (int i = 0; i < 3; i++) {
+                MockHttpServletRequest request = new MockHttpServletRequest("GET", "/applications");
+                request.addHeader("Authorization", "Bearer same-token");
+                request.setSession(session);
+                MockHttpServletResponse response = new MockHttpServletResponse();
+                proxy.doFilter(
+                    request, response, (req, res) -> ((HttpServletResponse) res).setStatus(200));
+                assertThat(response.getStatus()).isEqualTo(200);
+              }
+
+              assertThat(USER_INFO_HITS.get())
+                  .as("only the request that starts the session authenticates the token")
+                  .isEqualTo(1);
             });
   }
 
