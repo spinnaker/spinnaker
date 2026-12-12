@@ -1748,6 +1748,228 @@ object CompleteStageHandlerTest : SubjectSpek<CompleteStageHandler>({
       }
     }
   }
-})
+<<<<<<< HEAD
+=======
 
+  describe("handling transient Redis exceptions") {
+    given("a JedisConnectionException is thrown during startNext()") {
+      val pipeline = pipeline {
+        application = "foo"
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks[0].status = SUCCEEDED
+          status = RUNNING
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+        whenever(queue.push(isA<CompleteExecution>())) doThrow JedisConnectionException("Read timed out")
+      }
+
+      afterGroup(::resetMocks)
+
+      var thrownException: Exception? = null
+
+      on("receiving a message") {
+        try {
+          subject.handle(message)
+        } catch (e: Exception) {
+          thrownException = e
+        }
+      }
+
+      it("rethrows the exception so the message is not acked") {
+        assertThat(thrownException).isInstanceOf(JedisConnectionException::class.java)
+      }
+
+      it("restores stage status to the original value") {
+        assertThat(pipeline.stageByRef("1").status).isEqualTo(RUNNING)
+      }
+    }
+  }
+
+  describe("expression evaluation summary handling") {
+    describe("when ignoreExpressionEvaluationSummary is not set") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks.first().status = SUCCEEDED
+          status = RUNNING
+          context["expressionEvaluationSummary"] = mapOf(
+            "failedExpression" to listOf(
+              mapOf(
+                "description" to "Failed to evaluate expression",
+                "level" to "ERROR"
+              )
+            )
+          )
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving the message") {
+        subject.handle(message)
+      }
+
+      it("calls includeExpressionEvaluationSummary") {
+        verify(repository).storeStage(
+          check { stage ->
+            assertThat(stage.context).containsKey("exception")
+            val exception = stage.context["exception"] as Map<*, *>
+            val details = exception["details"] as Map<*, *>
+            val errors = details["errors"] as List<*>
+            assertThat(errors).contains("Failed to evaluate expression")
+          }
+        )
+      }
+    }
+
+    describe("when ignoreExpressionEvaluationSummary is set to false") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks.first().status = SUCCEEDED
+          status = RUNNING
+          context["ignoreExpressionEvaluationSummary"] = false
+          context["expressionEvaluationSummary"] = mapOf(
+            "failedExpression" to listOf(
+              mapOf(
+                "description" to "Failed to evaluate expression",
+                "level" to "ERROR"
+              )
+            )
+          )
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving the message") {
+        subject.handle(message)
+      }
+
+      it("calls includeExpressionEvaluationSummary") {
+        verify(repository).storeStage(
+          check { stage ->
+            assertThat(stage.context).containsKey("exception")
+            val exception = stage.context["exception"] as Map<*, *>
+            val details = exception["details"] as Map<*, *>
+            val errors = details["errors"] as List<*>
+            assertThat(errors).contains("Failed to evaluate expression")
+          }
+        )
+      }
+    }
+
+    describe("when ignoreExpressionEvaluationSummary is set to true") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks.first().status = SUCCEEDED
+          status = RUNNING
+          context["ignoreExpressionEvaluationSummary"] = true
+          context["expressionEvaluationSummary"] = mapOf(
+            "failedExpression" to listOf(
+              mapOf(
+                "description" to "Failed to evaluate expression",
+                "level" to "ERROR"
+              )
+            )
+          )
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving the message") {
+        subject.handle(message)
+      }
+
+      it("does not call includeExpressionEvaluationSummary") {
+        verify(repository).storeStage(
+          check { stage ->
+            // Should not have exception context added from expression evaluation
+            if (stage.context.containsKey("exception")) {
+              val exception = stage.context["exception"] as Map<*, *>
+              val details = exception["details"] as Map<*, *>?
+              if (details != null) {
+                val errors = details["errors"] as List<*>?
+                assertThat(errors).doesNotContain("Failed to evaluate expression")
+              }
+            }
+          }
+        )
+      }
+    }
+
+    describe("when stage has no expression evaluation summary") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks.first().status = SUCCEEDED
+          status = RUNNING
+          // No expressionEvaluationSummary in context
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving the message") {
+        subject.handle(message)
+      }
+
+      it("completes normally without adding exception context") {
+        verify(repository).storeStage(
+          check { stage ->
+            assertThat(stage.status).isEqualTo(SUCCEEDED)
+            assertThat(stage.endTime).isEqualTo(clock.millis())
+            // Should not have exception context from expression evaluation
+            if (stage.context.containsKey("exception")) {
+              val exception = stage.context["exception"] as Map<*, *>
+              val details = exception["details"] as Map<*, *>?
+              if (details != null) {
+                val errors = details["errors"] as List<*>?
+                assertThat(errors).isNullOrEmpty()
+              }
+            }
+          }
+        )
+      }
+    }
+  }
+>>>>>>> db330f9 (feat(orca): allow stages to skip the expression evaluation summary (#8620))
+})
 
