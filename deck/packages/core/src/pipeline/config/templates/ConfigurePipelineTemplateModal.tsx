@@ -168,12 +168,6 @@ export class ConfigurePipelineTemplateModal extends React.Component<
     }
   }
 
-<<<<<<< HEAD
-  private renderInheritanceOption(
-    label: string,
-    key: keyof ITemplateInheritance,
-  ): React.ReactElement<HTMLLabelElement> {
-=======
   private getStepElements(): HTMLElement[] {
     return Array.from(this.stepsRef.current?.querySelectorAll<HTMLElement>('[data-step]') || []);
   }
@@ -239,8 +233,10 @@ export class ConfigurePipelineTemplateModal extends React.Component<
     );
   }
 
-  private renderInheritanceOption(label: string, key: keyof ITemplateInheritance): React.ReactElement<HTMLDivElement> {
->>>>>>> 8d0fda8 (feat(deck): restore the step navigator in the template parameters modal (#8616))
+  private renderInheritanceOption(
+    label: string,
+    key: keyof ITemplateInheritance,
+  ): React.ReactElement<HTMLLabelElement> {
     const { inheritance } = this.state.configuration;
     return (
       <label className="checkbox">
