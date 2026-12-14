@@ -422,6 +422,17 @@ describe('<ApplicationConfig />', () => {
     expect(screen.getByText('readers (read)')).toBeInTheDocument();
   });
 
+  it('lays out the Chaos Monkey fields as a horizontal form, not an inline one', () => {
+    const { container } = renderConfig();
+    const chaos = section(container, 'chaos');
+
+    // `.form-inline .form-group` is inline-block, which squeezes the `form-group row` + `col-md-*` fields
+    const form = chaos.querySelector('.form-group.row')?.parentElement;
+    expect(form).toHaveClass('form-horizontal');
+    expect(form).not.toHaveClass('form-inline');
+    expect(chaos.querySelector('.form-inline')).not.toBeInTheDocument();
+  });
+
   it('renders functional React sections instead of migration blockers', () => {
     const { container } = renderConfig();
     expect(container).not.toHaveTextContent('still backed by');
@@ -654,6 +665,20 @@ describe('<ApplicationConfig />', () => {
     expect(within(links).getByText('Path')).toBeInTheDocument();
     expect(links.querySelector('input[placeholder="Label, e.g. Health"]')).toBeInTheDocument();
     expect(links.querySelector('input[placeholder="Path, e.g. /health"]')).toBeInTheDocument();
+  });
+
+  it('lets the links JSON textarea fill the full-screen edit modal', () => {
+    vi.spyOn(ReactModal, 'show').mockResolvedValue(buildApplication().attributes.instanceLinks);
+    const { container } = renderConfig();
+    fireEvent.click(within(section(container, 'links')).getByRole('button', { name: /edit as json/i }));
+    const [ModalComponent, modalProps, modalOptions] = (ReactModal.show as Mock).mock.lastCall;
+    const modal = render(<ModalComponent {...modalProps} />);
+
+    expect(modalOptions.dialogClassName).toContain('modal-fullscreen');
+    expect(modal.container.querySelector('form')).toHaveClass('flex-fill');
+    expect(modal.container.querySelector('.modal-body')).toHaveClass('flex-fill');
+    expect(formControl(modal.container, 'Links JSON').closest('.form-group')).toHaveClass('flex-fill');
+    expect(formControl(modal.container, 'Links JSON')).toHaveClass('flex-fill');
   });
 
   it('rejects non-array links JSON in the edit modal', () => {
