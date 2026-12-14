@@ -968,7 +968,7 @@ function ChaosMonkeyConfigSection({ application }: { application: Application })
   };
 
   return (
-    <div className="form-inline">
+    <div className="form-horizontal">
       <CheckboxField label="Enabled" checked={config.enabled} onChange={(value) => update({ enabled: value })} />
       <h5 className="first-header">Termination frequency</h5>
       <TextField

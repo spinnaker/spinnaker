@@ -422,6 +422,17 @@ describe('<ApplicationConfig />', () => {
     expect(screen.getByText('readers (read)')).toBeInTheDocument();
   });
 
+  it('lays out the Chaos Monkey fields as a horizontal form, not an inline one', () => {
+    const { container } = renderConfig();
+    const chaos = section(container, 'chaos');
+
+    // `.form-inline .form-group` is inline-block, which squeezes the `form-group row` + `col-md-*` fields
+    const form = chaos.querySelector('.form-group.row')?.parentElement;
+    expect(form).toHaveClass('form-horizontal');
+    expect(form).not.toHaveClass('form-inline');
+    expect(chaos.querySelector('.form-inline')).not.toBeInTheDocument();
+  });
+
   it('renders functional React sections instead of migration blockers', () => {
     const { container } = renderConfig();
     expect(container).not.toHaveTextContent('still backed by');
