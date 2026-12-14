@@ -869,13 +869,23 @@ function EditLinksJsonModal({ closeModal, dismissModal, sections }: IEditLinksJs
   };
 
   return (
-    <form role="form" className="container-fluid form-horizontal" noValidate onSubmit={applyJson}>
+    <form role="form" className="flex-fill" noValidate onSubmit={applyJson}>
       <ModalClose dismiss={dismissModal || (() => {})} />
       <Modal.Header>
         <Modal.Title>Edit Links JSON</Modal.Title>
       </Modal.Header>
-      <Modal.Body>
-        <TextAreaField label="Links JSON" value={jsonValue} onChange={setJsonValue} />
+      <Modal.Body className="flex-fill">
+        <div className="form-group flex-fill">
+          <label className="sr-only" htmlFor="links-json">
+            Links JSON
+          </label>
+          <textarea
+            id="links-json"
+            className="code form-control flex-fill"
+            value={jsonValue}
+            onChange={(e) => setJsonValue(e.target.value)}
+          />
+        </div>
         {jsonError && <div className="error-message">{jsonError}</div>}
       </Modal.Body>
       <Modal.Footer>
@@ -968,7 +978,7 @@ function ChaosMonkeyConfigSection({ application }: { application: Application })
   };
 
   return (
-    <div className="form-inline">
+    <div className="form-horizontal">
       <CheckboxField label="Enabled" checked={config.enabled} onChange={(value) => update({ enabled: value })} />
       <h5 className="first-header">Termination frequency</h5>
       <TextField
