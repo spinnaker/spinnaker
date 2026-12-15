@@ -76,19 +76,27 @@ describe('Modal', () => {
     expect(screen.getByText('Inner modal').closest('[aria-hidden="true"]')).toBeNull();
   });
 
-  it('stops portaled click events from bubbling to an ancestor trigger', () => {
+  it('stops portaled click events from bubbling to an ancestor trigger while letting native document listeners fire', () => {
     const parentClick = vi.fn();
-    render(
-      <div onClick={parentClick}>
-        <Modal isOpen={true} onRequestClose={vi.fn()} animation={false}>
-          <Modal.Body>
-            <button type="button">Inside</button>
-          </Modal.Body>
-        </Modal>
-      </div>,
-    );
+    const documentClick = vi.fn();
+    document.addEventListener('click', documentClick);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Inside' }));
-    expect(parentClick).not.toHaveBeenCalled();
+    try {
+      render(
+        <div onClick={parentClick}>
+          <Modal isOpen={true} onRequestClose={vi.fn()} animation={false}>
+            <Modal.Body>
+              <button type="button">Inside</button>
+            </Modal.Body>
+          </Modal>
+        </div>,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Inside' }));
+      expect(parentClick).not.toHaveBeenCalled();
+      expect(documentClick).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener('click', documentClick);
+    }
   });
 });

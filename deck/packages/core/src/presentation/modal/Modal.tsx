@@ -243,8 +243,17 @@ const ModalBase = ({
   };
 
   const handleOverlayClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    // Prevent synthetic React click events inside portaled modals from bubbling to ancestor triggers (e.g. a button wrapping <Modal>)
-    event.stopPropagation();
+    // Prevent synthetic React click events inside portaled modals from bubbling to React ancestor
+    // triggers (e.g. a button wrapping <Modal>) while allowing the native click event to reach
+    // document listeners such as react-bootstrap Dropdown's RootCloseWrapper.
+    const nativeEvent = event.nativeEvent;
+    const originalStopPropagation = nativeEvent.stopPropagation;
+    nativeEvent.stopPropagation = () => {};
+    try {
+      event.stopPropagation();
+    } finally {
+      nativeEvent.stopPropagation = originalStopPropagation;
+    }
   };
 
   const dialog = (
