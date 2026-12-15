@@ -97,7 +97,7 @@ export function InstanceTypeRow(props: IRowProps) {
             : 'Click to select instance type'
         }
         onClick={(e) => {
-          if (!$(e.target).is('input')) {
+          if (!(e.target instanceof HTMLInputElement)) {
             isRowSelected ? props.removeInstanceType(instanceType) : selectOrUpdateRow(instanceType, newWeightedCap);
           }
         }}

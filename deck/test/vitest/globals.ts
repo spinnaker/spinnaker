@@ -1,10 +1,7 @@
-// Side-effect module: establishes the jQuery browser globals BEFORE any other import runs.
-// ES modules hoist `import` statements, so this must be imported first (as a side-effect) to
-// guarantee `$`/`jQuery` exist on the global before dependents like Bootstrap are evaluated.
-import jQuery from 'jquery';
+// Side-effect module: establishes test globals BEFORE any other import runs.
+// ES modules hoist `import` statements, so this must be imported first (as a side-effect).
 import lodash from 'lodash';
 
-(globalThis as Record<string, unknown>).$ = (globalThis as Record<string, unknown>).jQuery = jQuery;
 // Deck's ESLint config declares `_` as a global; some legacy specs use bare `_` (lodash).
 (globalThis as Record<string, unknown>)._ = lodash;
 

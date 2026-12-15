@@ -18,6 +18,7 @@
 package com.netflix.spinnaker.front50.controllers;
 
 import static com.netflix.spinnaker.front50.api.model.pipeline.Pipeline.TYPE_TEMPLATED;
+import static com.netflix.spinnaker.front50.config.controllers.PipelineTemplateWriteConfig.AUTHORIZE_WRITE;
 import static com.netflix.spinnaker.front50.model.pipeline.TemplateConfiguration.TemplateSource.SPINNAKER_PREFIX;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -41,11 +42,13 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -76,7 +79,6 @@ public class V2PipelineTemplateController {
     return (List<PipelineTemplate>) getPipelineTemplateDAO().getPipelineTemplatesByScope(scopes);
   }
 
-  // TODO(jacobkiefer): Add fiat authz
   @RequestMapping(value = "versions", method = RequestMethod.GET)
   Map<String, List<PipelineTemplate>> listVersions(
       @RequestParam(required = false, value = "scopes") List<String> scopes) {
@@ -85,6 +87,7 @@ public class V2PipelineTemplateController {
         .collect(Collectors.groupingBy(PipelineTemplate::undecoratedId));
   }
 
+  @PreAuthorize(AUTHORIZE_WRITE)
   @RequestMapping(value = "", method = RequestMethod.POST)
   void save(
       @RequestParam(value = "tag", required = false) String tag,
@@ -98,26 +101,21 @@ public class V2PipelineTemplateController {
       validatePipelineTemplateTag(tag);
     }
 
-    if (StringUtils.isBlank(pipelineTemplate.getId())) {
-      throw new InvalidEntityException("A pipeline template requires an id");
-    }
-
-    String templateId;
-    boolean nonEmptyTag = StringUtils.isNotEmpty(tag);
-    if (nonEmptyTag) {
-      templateId = String.format("%s:%s", pipelineTemplate.undecoratedId(), tag);
-      // NOTE: We need to store the tag in the template blob to resolve the proper id later.
+    String baseId = pipelineTemplate.undecoratedId();
+    validateMutableId(baseId);
+    String templateId = formatId(baseId, tag, null);
+    pipelineTemplate.remove("digest");
+    if (StringUtils.isNotEmpty(tag)) {
       pipelineTemplate.setTag(tag);
-    } else {
-      templateId = pipelineTemplate.undecoratedId();
     }
 
     checkForDuplicatePipelineTemplate(templateId);
+    checkForWriteDependents(templateId, pipelineTemplate, tag);
     getPipelineTemplateDAO().create(templateId, pipelineTemplate);
-    saveLatest(pipelineTemplate, tag);
-    saveDigest(pipelineTemplate);
+    pipelineTemplate = saveDigest(saveLatest(pipelineTemplate, tag));
   }
 
+  @PreAuthorize(AUTHORIZE_WRITE)
   @RequestMapping(value = "{id}", method = RequestMethod.PUT)
   PipelineTemplate update(
       @PathVariable String id,
@@ -128,20 +126,27 @@ public class V2PipelineTemplateController {
       tag = pipelineTemplate.getTag();
     }
 
-    boolean nonEmptyTag = StringUtils.isNotEmpty(tag);
-    if (nonEmptyTag) {
+    if (StringUtils.isNotEmpty(tag)) {
       validatePipelineTemplateTag(tag);
     }
 
-    String templateId =
-        nonEmptyTag ? String.format("%s:%s", id, tag) : pipelineTemplate.undecoratedId();
+    String baseId = pipelineTemplate.undecoratedId();
+    validateMutableId(id);
+    validateMutableId(baseId);
+    PipelineTemplateDAO dao = getPipelineTemplateDAO();
+    if (!dao.storageKey(id).equals(dao.storageKey(baseId))) {
+      throw new InvalidEntityException("The path and body pipeline template ids must match");
+    }
+
+    String templateId = formatId(baseId, tag, null);
+    checkForWriteDependents(templateId, pipelineTemplate, tag);
+    pipelineTemplate.remove("digest");
     pipelineTemplate.setTag(tag);
     pipelineTemplate.setLastModified(System.currentTimeMillis());
     // TODO(jacobkiefer): setLastModifiedBy() user here for Fiat?
 
     getPipelineTemplateDAO().update(templateId, pipelineTemplate);
-    saveLatest(pipelineTemplate, tag);
-    saveDigest(pipelineTemplate);
+    pipelineTemplate = saveDigest(saveLatest(pipelineTemplate, tag));
     return pipelineTemplate;
   }
 
@@ -160,6 +165,7 @@ public class V2PipelineTemplateController {
     return foundTemplate;
   }
 
+  @PreAuthorize(AUTHORIZE_WRITE)
   @RequestMapping(value = "{id}", method = RequestMethod.DELETE)
   void delete(
       @PathVariable String id,
@@ -183,9 +189,11 @@ public class V2PipelineTemplateController {
 
   @VisibleForTesting
   List<String> getDependentConfigs(String templateId) {
-    List<String> dependentConfigIds = new ArrayList<>();
+    return getDependentConfigs(source -> source.startsWith(SPINNAKER_PREFIX + templateId));
+  }
 
-    String prefixedId = SPINNAKER_PREFIX + templateId;
+  private List<String> getDependentConfigs(Predicate<String> matchesReference) {
+    List<String> dependentConfigIds = new ArrayList<>();
 
     pipelineDAO.all().stream()
         .filter(pipeline -> pipeline.getType() != null && pipeline.getType().equals(TYPE_TEMPLATED))
@@ -201,7 +209,7 @@ public class V2PipelineTemplateController {
                 return;
               }
 
-              if (source != null && source.startsWith(prefixedId)) {
+              if (source != null && matchesReference.test(source)) {
                 dependentConfigIds.add(templatedPipeline.getId());
               }
             });
@@ -210,8 +218,27 @@ public class V2PipelineTemplateController {
 
   @VisibleForTesting
   void checkForDependentConfigs(String templateId) {
-    List<String> dependentConfigIds = getDependentConfigs(templateId);
-    if (dependentConfigIds.size() != 0) {
+    rejectDependentConfigs(getDependentConfigs(templateId));
+  }
+
+  private void checkForWriteDependents(
+      String templateId, PipelineTemplate pipelineTemplate, String tag) {
+    PipelineTemplateDAO dao = getPipelineTemplateDAO();
+    String target = dao.storageKey(templateId);
+    String latest = shouldWriteLatest(tag) ? dao.storageKey(latestId(pipelineTemplate)) : null;
+    rejectDependentConfigs(
+        getDependentConfigs(
+            source -> {
+              if (!source.startsWith(SPINNAKER_PREFIX)) {
+                return false;
+              }
+              String key = dao.storageKey(source.substring(SPINNAKER_PREFIX.length()));
+              return key.equals(target) || key.equals(latest);
+            }));
+  }
+
+  private void rejectDependentConfigs(List<String> dependentConfigIds) {
+    if (!dependentConfigIds.isEmpty()) {
       throw new InvalidRequestException(
           "The following pipeline configs"
               + " depend on this template: "
@@ -266,6 +293,15 @@ public class V2PipelineTemplateController {
     return pipelineTemplateDAO;
   }
 
+  private static void validateMutableId(String id) {
+    if (StringUtils.isBlank(id)) {
+      throw new InvalidEntityException("A pipeline template requires an id");
+    }
+    if (id.contains(":") || id.contains("@")) {
+      throw new InvalidEntityException("Use a base pipeline template id without a tag or digest");
+    }
+  }
+
   private void validatePipelineTemplateTag(String tag) {
     if (!VALID_TEMPLATE_TAGS.contains(tag)) {
       throw new InvalidRequestException(
@@ -290,7 +326,9 @@ public class V2PipelineTemplateController {
     }
   }
 
-  private void saveDigest(PipelineTemplate pipelineTemplate) {
+  private PipelineTemplate saveDigest(PipelineTemplate template) {
+    PipelineTemplate pipelineTemplate = new PipelineTemplate();
+    pipelineTemplate.putAll(template);
     // Clear front50 accounting information when computing digests.
     pipelineTemplate.remove("digest");
     String lastModifiedBy = pipelineTemplate.removeLastModifiedBy();
@@ -303,7 +341,7 @@ public class V2PipelineTemplateController {
       checkForDuplicatePipelineTemplate(digestId);
     } catch (DuplicateEntityException dee) {
       log.debug("Duplicate pipeline digest calculated, not updating key {}", digestId);
-      return;
+      return pipelineTemplate;
     }
 
     // Re-insert front50 last updated accounting info.
@@ -315,16 +353,26 @@ public class V2PipelineTemplateController {
     }
 
     getPipelineTemplateDAO().create(digestId, pipelineTemplate);
+    return pipelineTemplate;
   }
 
-  private void saveLatest(PipelineTemplate pipelineTemplate, String tag) {
-    boolean emptyTag = StringUtils.isEmpty(tag);
-    boolean nonLatestTag = !emptyTag && !tag.equals("latest");
-    if (emptyTag || nonLatestTag) {
-      String latestTemplateId = String.format("%s:latest", pipelineTemplate.undecoratedId());
-      pipelineTemplate.setTag("latest");
-      getPipelineTemplateDAO().update(latestTemplateId, pipelineTemplate);
-      log.debug("Wrote latest tag for template: {}", pipelineTemplate.undecoratedId());
+  private PipelineTemplate saveLatest(PipelineTemplate template, String tag) {
+    if (!shouldWriteLatest(tag)) {
+      return template;
     }
+    PipelineTemplate latest = new PipelineTemplate();
+    latest.putAll(template);
+    latest.setTag("latest");
+    getPipelineTemplateDAO().update(latestId(template), latest);
+    log.debug("Wrote latest tag for template: {}", template.undecoratedId());
+    return latest;
+  }
+
+  private static boolean shouldWriteLatest(String tag) {
+    return !"latest".equals(tag);
+  }
+
+  private static String latestId(PipelineTemplate pipelineTemplate) {
+    return String.format("%s:latest", pipelineTemplate.undecoratedId());
   }
 }

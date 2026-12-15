@@ -131,7 +131,7 @@ public class CreateBakeManifestTask implements RetryableTask {
     BakeManifestRequest request;
     switch (context.getTemplateRenderer().toUpperCase()) {
       case "HELM3":
-      case "HELM2":
+      case "HELM4":
         request =
             new HelmBakeManifestRequest(
                 context, resolvedInputArtifacts, outputArtifactName, overrides);
@@ -142,9 +142,15 @@ public class CreateBakeManifestTask implements RetryableTask {
                 context, resolvedInputArtifacts, outputArtifactName, overrides);
         break;
       case "KUSTOMIZE4":
+      case "KUSTOMIZE5":
         Artifact inputArtifact = resolvedInputArtifacts.get(0);
         request = new KustomizeBakeManifestRequest(context, inputArtifact, outputArtifactName);
         break;
+      case "HELM2":
+        throw new IllegalArgumentException(
+            "Template renderer "
+                + context.getTemplateRenderer()
+                + " (Helm 2) is no longer supported. Use HELM4 (HELM3 is deprecated).");
       case "KUSTOMIZE":
       case "KUSTOMIZE3":
         throw new IllegalArgumentException(

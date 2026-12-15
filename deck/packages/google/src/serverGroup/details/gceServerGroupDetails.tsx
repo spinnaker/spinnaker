@@ -3,6 +3,8 @@ import { Observable } from 'rxjs';
 
 import {
   AccountTag,
+  ActionsDropdown,
+  ActionsDropdownItem,
   CloudProviderRegistry,
   CollapsibleSection,
   ConfirmationModalService,
@@ -214,37 +216,20 @@ export function GceServerGroupActions({ app, serverGroup }: { app: any; serverGr
   };
 
   return (
-    <div className="dropdown" id="gce-server-group-actions-dropdown">
-      <button className="btn btn-sm btn-primary dropdown-toggle" data-toggle="dropdown" type="button">
-        Server Group Actions
-      </button>
-      <ul className="dropdown-menu">
-        {!serverGroup.isDisabled && (
-          <ManagedMenuItem resource={serverGroup} application={app} onClick={rollbackServerGroup}>
-            Rollback
-          </ManagedMenuItem>
-        )}
-        <ManagedMenuItem resource={serverGroup} application={app} onClick={resizeServerGroup}>
-          Resize
+    <ActionsDropdown id="gce-server-group-actions-dropdown" title="Server Group Actions">
+      {!serverGroup.isDisabled && (
+        <ManagedMenuItem resource={serverGroup} application={app} onClick={rollbackServerGroup}>
+          Rollback
         </ManagedMenuItem>
-        <li>
-          <a onClick={cloneServerGroup}>Clone</a>
-        </li>
-        {!serverGroup.isDisabled && (
-          <li>
-            <a onClick={disableServerGroup}>Disable</a>
-          </li>
-        )}
-        {serverGroup.isDisabled && (
-          <li>
-            <a onClick={enableServerGroup}>Enable</a>
-          </li>
-        )}
-        <li>
-          <a onClick={destroyServerGroup}>Destroy</a>
-        </li>
-      </ul>
-    </div>
+      )}
+      <ManagedMenuItem resource={serverGroup} application={app} onClick={resizeServerGroup}>
+        Resize
+      </ManagedMenuItem>
+      <ActionsDropdownItem onClick={cloneServerGroup}>Clone</ActionsDropdownItem>
+      {!serverGroup.isDisabled && <ActionsDropdownItem onClick={disableServerGroup}>Disable</ActionsDropdownItem>}
+      {serverGroup.isDisabled && <ActionsDropdownItem onClick={enableServerGroup}>Enable</ActionsDropdownItem>}
+      <ActionsDropdownItem onClick={destroyServerGroup}>Destroy</ActionsDropdownItem>
+    </ActionsDropdown>
   );
 }
 
