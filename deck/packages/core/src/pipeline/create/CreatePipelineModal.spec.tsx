@@ -7,6 +7,7 @@ import type { ICreatePipelineCommand, ICreatePipelineModalProps } from './Create
 import { CreatePipelineModal } from './CreatePipelineModal';
 import type { Application } from '../../application/application.model';
 import { PipelineConfigService } from '../config/services/PipelineConfigService';
+import { SETTINGS } from '../../config/settings';
 import type { IPipeline } from '../../domain/IPipeline';
 import { diagnosticLogger } from '../../utils/diagnosticLogger';
 
@@ -218,5 +219,63 @@ describe('CreatePipelineModal', () => {
       expect(component.state.saveErrorMessage).toBe(message);
       expect(pipelineSavedCallback).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('CreatePipelineModal strategy type option', () => {
+  let originalStrategies: boolean;
+  let container: HTMLDivElement;
+
+  const renderModal = (): void => {
+    const props: ICreatePipelineModalProps = {
+      application: createApplication(),
+      show: true,
+      showCallback: (): void => null,
+      pipelineSavedCallback: (): void => null,
+    };
+    act(() => {
+      ReactDOM.render(<CreatePipelineModal {...props} />, container);
+    });
+  };
+
+  // Opens every Select in the modal and checks whether any of them offers a "Strategy" option.
+  const hasStrategyOption = (): boolean =>
+    Array.from(document.body.querySelectorAll('.Select-control')).some((control) => {
+      act(() => {
+        control.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      });
+      return Array.from(document.body.querySelectorAll('.Select-option')).some(
+        (option) => option.textContent === 'Strategy',
+      );
+    });
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    originalStrategies = SETTINGS.feature.strategies;
+  });
+
+  afterEach(() => {
+    act(() => {
+      ReactDOM.unmountComponentAtNode(container);
+    });
+    SETTINGS.feature.strategies = originalStrategies;
+  });
+
+  it('does not offer the Strategy type when feature.strategies is false', () => {
+    SETTINGS.feature.strategies = false;
+    renderModal();
+    expect(hasStrategyOption()).toBe(false);
+  });
+
+  it('offers the Strategy type when feature.strategies is true', () => {
+    SETTINGS.feature.strategies = true;
+    renderModal();
+    expect(hasStrategyOption()).toBe(true);
+  });
+
+  it('offers the Strategy type when feature.strategies is undefined', () => {
+    SETTINGS.feature.strategies = undefined;
+    renderModal();
+    expect(hasStrategyOption()).toBe(true);
   });
 });

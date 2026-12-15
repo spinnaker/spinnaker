@@ -1,4 +1,5 @@
 import { REST } from '../../api';
+import { SETTINGS } from '../../config/settings';
 import { useLatestPromise } from '../../presentation';
 
 // Shape from back end
@@ -25,7 +26,15 @@ interface IQuietPeriod {
 }
 
 export function useQuietPeriod(): IQuietPeriod {
-  const result = useLatestPromise(() => QuietPeriodService.quietPeriodConfig(), []);
+  const featureEnabled = !!SETTINGS.feature?.quietPeriod;
+  // Hooks must run unconditionally; when the feature is off the factory resolves without hitting the REST endpoint.
+  const result = useLatestPromise(
+    () => (featureEnabled ? QuietPeriodService.quietPeriodConfig() : Promise.resolve<IQuietPeriodConfig>(undefined)),
+    [featureEnabled],
+  );
+  if (!featureEnabled) {
+    return { currentStatus: 'NO_QUIET_PERIOD', startTime: undefined, endTime: undefined };
+  }
   if (result.status !== 'RESOLVED') {
     return { currentStatus: 'UNKNOWN', startTime: undefined, endTime: undefined };
   }

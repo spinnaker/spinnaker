@@ -24,18 +24,19 @@ RUN apk --no-cache upgrade && \
 
 ENV PATH "/packer:$PATH"
 
-# Install Helm 3
+# Install Helm 3 (deprecated, use Helm 4)
 RUN wget https://raw.githubusercontent.com/kubernetes/helm/master/scripts/get-helm-3 && \
   chmod +x get-helm-3 && \
   ./get-helm-3 && \
   rm get-helm-3 && \
   mv /usr/local/bin/helm /usr/local/bin/helm3
 
-# Install Helm 2
-RUN wget https://raw.githubusercontent.com/kubernetes/helm/master/scripts/get && \
-  chmod +x get && \
-  ./get --version v2.17.0 && \
-  rm get
+# Install Helm 4
+RUN wget https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 && \
+  chmod +x get-helm-4 && \
+  ./get-helm-4 && \
+  rm get-helm-4 && \
+  mv /usr/local/bin/helm /usr/local/bin/helm4
 
 RUN mkdir kustomize && \
   curl -s -L https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize/v${KUSTOMIZE4_VERSION}/kustomize_v${KUSTOMIZE4_VERSION}_linux_${TARGETARCH}.tar.gz|\

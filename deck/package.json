@@ -46,7 +46,6 @@
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-react-hooks": "7.0.1",
     "globals": "^17.2.0",
-    "jquery": "3.7.1",
     "jsdom": "30.0.1",
     "kleur": "^4.1.4",
     "lerna": "^10.0.0",

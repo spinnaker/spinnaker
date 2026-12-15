@@ -56,6 +56,7 @@ import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.HashMap;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
@@ -111,6 +112,55 @@ final class KubernetesCredentialsTest {
             globalResourcePropertyRegistry,
             statusEvaluator);
     return factory.build(managedAccount);
+  }
+
+  private KubernetesCredentials credentialsWithNamespaces(
+      List<String> namespaces, List<String> omitNamespaces) {
+    ManagedAccount managedAccount = new ManagedAccount();
+    managedAccount.setName("my-account");
+    managedAccount.setNamespaces(namespaces);
+    managedAccount.setOmitNamespaces(omitNamespaces);
+    return getCredentials(
+        new SimpleMeterRegistry(),
+        mock(KubectlJobExecutor.class),
+        managedAccount,
+        CustomResourceStatusEvaluator.disabled(),
+        new GlobalResourcePropertyRegistry(
+            ImmutableList.of(),
+            new KubernetesUnregisteredCustomResourceHandler(
+                CustomResourceStatusEvaluator.disabled())));
+  }
+
+  @Test
+  void namespacesRestrictWhichNamespacesAreAllowed() {
+    KubernetesCredentials credentials = credentialsWithNamespaces(List.of("team-a"), List.of());
+
+    assertThat(credentials.isNamespaceAllowed("team-a")).isTrue();
+    assertThat(credentials.isNamespaceAllowed("team-b")).isFalse();
+    assertThat(credentials.isNamespaceAllowed("default")).isFalse();
+  }
+
+  @Test
+  void omitNamespacesAreNotAllowed() {
+    KubernetesCredentials credentials =
+        credentialsWithNamespaces(List.of(), List.of("kube-system"));
+
+    assertThat(credentials.isNamespaceAllowed("kube-system")).isFalse();
+    assertThat(credentials.isNamespaceAllowed("team-a")).isTrue();
+  }
+
+  @Test
+  void anyNamespaceIsAllowedWhenNoneAreConfigured() {
+    KubernetesCredentials credentials = credentialsWithNamespaces(List.of(), List.of());
+
+    assertThat(credentials.isNamespaceAllowed("anything")).isTrue();
+  }
+
+  @Test
+  void anEmptyNamespaceIsNeverRestricted() {
+    KubernetesCredentials credentials = credentialsWithNamespaces(List.of("team-a"), List.of());
+
+    assertThat(credentials.isNamespaceAllowed("")).isTrue();
   }
 
   private static final KubernetesKind WIDGET = KubernetesKind.fromString("Widget.example.com");

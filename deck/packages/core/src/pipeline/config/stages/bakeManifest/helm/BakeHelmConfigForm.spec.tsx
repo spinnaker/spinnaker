@@ -135,9 +135,9 @@ describe('<BakeHelmConfigForm />', () => {
     expect(await screen.findByText('Include CRDs')).toBeVisible();
   });
 
-  it('does not render the include crds checkbox if the template render is HELM2', async () => {
+  it('render the include crds checkbox if the template render is HELM4', async () => {
     const stage = ({
-      templateRenderer: 'HELM2',
+      templateRenderer: 'HELM4',
     } as unknown) as IStage;
 
     const props = getProps();
@@ -151,7 +151,26 @@ describe('<BakeHelmConfigForm />', () => {
       />,
     );
 
-    await screen.findByText('Template Artifact');
-    expect(screen.queryByText('Include CRDs')).not.toBeInTheDocument();
+    expect(await screen.findByText('Include CRDs')).toBeVisible();
+    expect(screen.queryByText(/Helm 3 is deprecated/)).not.toBeInTheDocument();
+  });
+
+  it('shows a deprecation warning if the template render is HELM3', async () => {
+    const stage = ({
+      templateRenderer: 'HELM3',
+    } as unknown) as IStage;
+
+    const props = getProps();
+
+    render(
+      <SpinFormik
+        initialValues={stage}
+        onSubmit={() => null}
+        validate={() => null}
+        render={(formik) => <BakeHelmConfigForm {...props} formik={formik} />}
+      />,
+    );
+
+    expect(await screen.findByText(/Helm 3 is deprecated/)).toBeVisible();
   });
 });

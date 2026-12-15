@@ -16,9 +16,11 @@
 package com.netflix.spinnaker.orca.clouddriver.pipeline.job;
 
 import com.netflix.spinnaker.kork.annotations.NonnullByDefault;
+import com.netflix.spinnaker.orca.api.pipeline.Task;
 import com.netflix.spinnaker.orca.api.pipeline.graph.TaskNode;
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Allows customization of the run job stage by cloud providers without modifying the class itself.
@@ -37,4 +39,15 @@ public interface RunJobStageDecorator {
    * is executed.
    */
   void modifyDestroyJobContext(RunJobStageContext context, Map<String, Object> destroyContext);
+
+  /**
+   * Returns the task that destroys the job when the stage is canceled. The task runs with the
+   * context built by {@link #modifyDestroyJobContext}. Return empty to destroy nothing, for example
+   * when the job has already finished.
+   *
+   * @param defaultTask the task that sends the generic {@code destroyJob} operation
+   */
+  default Optional<Task> getDestroyJobTask(RunJobStageContext context, Task defaultTask) {
+    return Optional.of(defaultTask);
+  }
 }
