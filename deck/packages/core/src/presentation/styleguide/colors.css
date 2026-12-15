@@ -1,0 +1,188 @@
+:root {
+  /* Main colors for the app: Logo colors, banner colors, main background */
+  --color-primary: #132c47;
+  --color-primary-g1: #1e4268;
+  --color-primary-g2: #2b5785;
+
+  /* Accent colors */
+  --color-accent: #0284c7;
+  --color-accent-g1: #7dd3fc;
+  --color-accent-g2: #e0f2fe;
+  --color-accent-g3: #f1f5f9;
+  --color-accent-g4: #f2fbff;
+  --color-accent-g5: #fafdff;
+  --color-accessory: #7e94a4;
+  --color-accessory-light: #c1d4db;
+
+  /* Raised surfaces: cards, modals, panels, table rows. */
+  --color-surface: var(--color-white);
+  --color-surface-raised: var(--color-white);
+  --color-field: var(--color-white);
+  --color-nav-active: #e0f2fe;
+
+  /* Neutral grays used as fills (usually under white text). The dark theme can't reuse the inverted text values. */
+  --color-fill-dovegray: var(--color-dovegray);
+  --color-fill-concrete: var(--color-concrete);
+  --color-fill-titanium: var(--color-titanium);
+  --color-fill-mineshaft: var(--color-mineshaft);
+  --color-fill-black: var(--color-black);
+
+  /* Deck semantic design tokens */
+  --deck-font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --deck-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --deck-surface: var(--color-surface);
+  --deck-surface-subtle: #f8fafc;
+  --deck-surface-tint: #eff6ff;
+  --deck-surface-hover: #f0f9ff;
+  --deck-border: #d8e2ee;
+  --deck-border-subtle: #f1f5f9;
+  --deck-border-muted: #e2e8f0;
+  --deck-border-strong: #b0bfd1;
+  --deck-border-accent: #bfdbfe;
+  --deck-border-icon: #bae6fd;
+
+  --deck-heading: #132c47;
+  --deck-text: #0f172a;
+  --deck-text-body: #243447;
+  --deck-text-secondary: #1e293b;
+  --deck-text-muted: #475569;
+  --deck-text-subtle: #526277;
+  --deck-accent-text: #0369a1;
+  --deck-accent-hover: #075985;
+  --deck-status-success-text: #2e7d32;
+  --deck-focus-ring: rgba(2, 132, 199, 0.18);
+  --deck-focus-on-dark: #7dd3fc;
+
+  /* Semantic component tokens */
+  --deck-btn-default-bg: var(--deck-surface);
+  --deck-btn-default-hover-bg: var(--deck-surface-subtle);
+  --deck-btn-default-hover-border: #94a3b8;
+  --deck-primary-btn-bg: var(--deck-accent-text);
+  --deck-primary-btn-hover-bg: var(--deck-accent-hover);
+  --deck-primary-btn-text: #ffffff;
+  --deck-badge-bg: #132c47;
+  --deck-badge-text: #ffffff;
+  --deck-badge-muted-bg: #e2e8f0;
+  --deck-badge-muted-text: #243447;
+  --deck-app-icon-bg: #132c47;
+  --deck-app-icon-color: #ffffff;
+  --deck-project-header-bg: #132c47;
+  --deck-project-header-subtle: #7dd3fc;
+  --deck-search-bg: #0b1c2e;
+  --deck-search-border: #2a4c72;
+  --deck-search-placeholder: #7ea3c7;
+  --deck-search-focus-bg: #ffffff;
+  --deck-search-focus-text: #0f172a;
+  --deck-danger-surface: #fef2f2;
+  --deck-danger-text: #991b1b;
+  --deck-danger-border: #fecaca;
+  --deck-tooltip-bg: #132c47;
+  --deck-tooltip-text: #ffffff;
+  --deck-graph-target-stroke: var(--color-accent-g1);
+
+  --deck-radius-sm: 4px;
+  --deck-radius-md: 6px;
+  --deck-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --deck-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
+  --deck-shadow-md: 0 2px 8px rgba(15, 23, 42, 0.06);
+  --deck-shadow-lg: 0 10px 28px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+
+  --color-success: #8aad6a;
+  --color-success-light: #bfdd9a;
+  --color-danger: #bb231e;
+  --color-danger-medium: #dd6967;
+  --color-danger-light: #f1c0bf;
+  --color-warning: #eebb3c;
+  --color-warning-light: #ffe7ab;
+  --color-alert: #df8d3b;
+  --color-alert-light: #fad6aa;
+
+  --color-validation-error: #ce0000;
+  --color-validation-error-light: #fcddde;
+  --color-validation-info: #0065b7;
+  --color-validation-info-light: #d8f2fa;
+  --color-validation-success: #007023;
+  --color-validation-success-light: #dbf1e3;
+  --color-validation-warning: #f7ce00;
+  --color-validation-warning-light: #faecac;
+
+  --color-status-inactive: #c0c0c0;
+  --color-status-neutral: #dbe5eb;
+  --color-status-info: #a8d8ff;
+  --color-status-progress: #a8d8ff;
+  --color-status-success: #8ad151;
+  --color-status-warning: #ffae25;
+  --color-status-error: #ff5353;
+  --color-status-archived: #dbcac0;
+
+  --color-status-inactive-light: #666666;
+  --color-status-neutral-light: #ebebeb;
+  --color-status-info-light: #e4f3ff;
+  --color-status-progress-light: #e4f3ff;
+  --color-status-success-light: #ceffce;
+  --color-status-warning-light: #fff1a0;
+  --color-status-error-light: #ffcfdd;
+  --color-status-archived-light: #f1ecea;
+
+  --color-icon-light: var(--color-white);
+  --color-icon-neutral: rgba(0, 0, 0, 0.5);
+  --color-icon-dark: var(--color-black);
+
+  --color-black: #000000;
+  --color-mineshaft: #393939;
+  --color-dovegray: #6a6a6a;
+  --color-concrete: #979797;
+  --color-titanium: #b3b3b3;
+  --color-silver: #cbd5e1;
+  --color-alto: #d8e2ee;
+  --color-seashell: #e1e1e1;
+  --color-cirrus: #efefef;
+  --color-alabaster: #f4f7fb;
+  --color-white: #ffffff;
+  --color-charcoal: #444444;
+  --color-porcelain: #cccccc;
+  --color-smoke: #f7f7f7;
+  --color-nobel: #999999;
+  --color-blumine: #31556c;
+  --color-regal: #1e3c5a;
+
+  /* Divider Colors - Used for borders and dividers*/
+  --color-divider: var(--color-alto);
+
+  /* Text colors */
+  --color-text-primary: var(--color-primary);
+  --color-text-secondary: var(--color-black);
+  --color-text-accent: var(--color-accent);
+  --color-text-caption: #475569;
+  --color-text-link: #0369a1;
+  --color-text-link-g1: #075985;
+  --color-text-on-dark: #ffffff;
+
+  --color-github-history-add: #eaffea;
+  --color-github-history-remove: #ffecec;
+}
+
+.theme-gray {
+  background-color: var(--color-seashell);
+}
+
+.color-text-primary {
+  color: var(--color-text-primary);
+}
+
+.color-text-secondary {
+  color: var(--color-text-secondary);
+}
+
+.color-text-accent {
+  color: var(--color-text-accent);
+}
+
+.color-text-caption {
+  color: var(--color-text-caption);
+}
+
+.color-text-on-dark {
+  color: var(--color-text-on-dark);
+}

@@ -1,106 +1,11 @@
 /*
- * Deck theme tokens, base controls, and light/dark theme switching.
+ * Deck base controls, Bootstrap overrides, and dark-theme token overrides.
+ * Light-theme color, typography, and --deck-* design tokens live in presentation/styleguide/colors.css.
  * Themes are CSS variable overrides keyed on <html data-theme="...">, applied by ./theme.ts.
- * Loaded after Bootstrap, @spinnaker/styleguide, and main.less.
+ * Loaded after Bootstrap, presentation/styleguide/app.css, and main.less.
  *
- * The light palette uses a royal-navy / cerulean blue system with bundled IBM Plex typography.
  * The dark palette is modeled on the Gate sign-in page (gate-core login/styles.css).
  */
-
-:root {
-  /* Brand & core palette */
-  --color-primary: #132c47;
-  --color-primary-g1: #1e4268;
-  --color-primary-g2: #2b5785;
-  --color-accent: #0284c7;
-  --color-accent-g1: #7dd3fc;
-  --color-accent-g2: #e0f2fe;
-  --color-accent-g3: #f1f5f9;
-  --color-alabaster: #f4f7fb;
-  --color-alto: #d8e2ee;
-  --color-silver: #cbd5e1;
-  --color-text-link: #0369a1;
-  --color-text-link-g1: #075985;
-  --button-border-radius: 4px;
-  --button-font-family: var(--deck-font-sans);
-
-  /* Raised surfaces: cards, modals, panels, table rows. */
-  --color-surface: var(--color-white);
-  --color-surface-raised: var(--color-white);
-  --color-field: var(--color-white);
-  --color-nav-active: #e0f2fe;
-
-  /* Neutral grays used as fills (usually under white text). The dark theme can't reuse the inverted text values. */
-  --color-fill-dovegray: var(--color-dovegray);
-  --color-fill-concrete: var(--color-concrete);
-  --color-fill-titanium: var(--color-titanium);
-  --color-fill-mineshaft: var(--color-mineshaft);
-  --color-fill-black: var(--color-black);
-
-  /* Typography */
-  --deck-font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --deck-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-
-  /* Semantic surfaces & borders */
-  --deck-surface: var(--color-surface);
-  --deck-surface-subtle: #f8fafc;
-  --deck-surface-tint: #eff6ff;
-  --deck-surface-hover: #f0f9ff;
-  --deck-border: #d8e2ee;
-  --deck-border-subtle: #f1f5f9;
-  --deck-border-muted: #e2e8f0;
-  --deck-border-strong: #b0bfd1;
-  --deck-border-accent: #bfdbfe;
-  --deck-border-icon: #bae6fd;
-
-  /* Semantic text & accents */
-  --deck-heading: #132c47;
-  --deck-text: #0f172a;
-  --deck-text-body: #243447;
-  --deck-text-secondary: #1e293b;
-  --deck-text-muted: #475569;
-  --deck-text-subtle: #526277;
-  --deck-accent-text: #0369a1;
-  --deck-accent-hover: #075985;
-  --deck-status-success-text: #2e7d32;
-  --deck-focus-ring: rgba(2, 132, 199, 0.18);
-  --deck-focus-on-dark: #7dd3fc;
-
-  /* Semantic component tokens */
-  --deck-btn-default-bg: var(--deck-surface);
-  --deck-btn-default-hover-bg: var(--deck-surface-subtle);
-  --deck-btn-default-hover-border: #94a3b8;
-  --deck-primary-btn-bg: var(--deck-accent-text);
-  --deck-primary-btn-hover-bg: var(--deck-accent-hover);
-  --deck-primary-btn-text: #ffffff;
-  --deck-badge-bg: #132c47;
-  --deck-badge-text: #ffffff;
-  --deck-badge-muted-bg: #e2e8f0;
-  --deck-badge-muted-text: #243447;
-  --deck-app-icon-bg: #132c47;
-  --deck-app-icon-color: #ffffff;
-  --deck-project-header-bg: #132c47;
-  --deck-project-header-subtle: #7dd3fc;
-  --deck-search-bg: #0b1c2e;
-  --deck-search-border: #2a4c72;
-  --deck-search-placeholder: #7ea3c7;
-  --deck-search-focus-bg: #ffffff;
-  --deck-search-focus-text: #0f172a;
-  --deck-danger-surface: #fef2f2;
-  --deck-danger-text: #991b1b;
-  --deck-danger-border: #fecaca;
-  --deck-tooltip-bg: #132c47;
-  --deck-tooltip-text: #ffffff;
-  --deck-graph-target-stroke: var(--color-accent-g1);
-
-  /* Radii & elevation */
-  --deck-radius-sm: 4px;
-  --deck-radius-md: 6px;
-  --deck-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --deck-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
-  --deck-shadow-md: 0 2px 8px rgba(15, 23, 42, 0.06);
-  --deck-shadow-lg: 0 10px 28px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
-}
 
 :root[data-theme='dark'] {
   color-scheme: dark;

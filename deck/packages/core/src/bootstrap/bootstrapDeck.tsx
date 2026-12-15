@@ -6,7 +6,6 @@ import '@fortawesome/fontawesome-free/css/fontawesome.css';
 import 'react-select/dist/react-select.css';
 import 'react-virtualized/styles.css';
 import 'react-virtualized-select/styles.css';
-import '@spinnaker/styleguide/public/styleguide.min.css';
 import '@fontsource/ibm-plex-sans/300.css';
 import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/500.css';
