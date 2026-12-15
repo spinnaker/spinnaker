@@ -472,6 +472,41 @@ This is the same shape as #8188 on purpose, so the two can share the paged/polle
 
 Proposed next step: prototype A+B+C against the summary API with the flag on, collect feedback, then choose; E is the likely end state and should be kept in mind when choosing C. Coordinate with other UI initiatives that should be bundled.
 
+### 8.1 Applications with hundreds of pipelines: grouping, tracking and configuration
+
+A flat, day-grouped list works for an application with a handful of pipelines and fails for one with hundreds: a few chatty pipelines hide the rest. The concept PR therefore adds two views over the same loaded summaries, and a small persisted preference.
+
+**Views and scopes**
+
+- **Timeline**: one list, grouped by time bucket (Running now, Last hour, Earlier today, Yesterday, Earlier this week, Older). Right for small applications.
+- **By pipeline**: one collapsible row per pipeline (latest status, a strip of its most recent outcomes, running/failed counts, time of last run); expanding shows its runs, bucketed the same way, five at a time.
+- **Scope**: *Tracked* (only pipelines the user ticked), *Needs attention* (a run is active or the latest run is TERMINAL) and *All*.
+- **Tracking**: a checkbox in the pipeline row and in the details pane ("Track this pipeline"). Tracked scope is a server-side filter: it sets the existing pipeline filter, which Deck already translates to `pipelineConfigIds` (section 3.1), so only tracked pipelines are loaded. A searchable multi-select picker covers ad-hoc filtering over hundreds of names.
+
+**Defaults adapt to size** (the user never has to configure anything to get a sane page):
+
+| Pipelines | View | Scope | Groups expanded |
+|---|---|---|---|
+| up to 15 | Timeline | All (Tracked if any are tracked) | n/a |
+| 16 to 60 | By pipeline | Needs attention (Tracked if any) | first 10 |
+| over 60 | By pipeline | Needs attention (Tracked if any) | none |
+
+Ticking a box never changes the scope the user is looking at; the scope is pinned the first time they act.
+
+**Persisted preferences (client only, this phase)**
+
+- Stored per application in browser storage under `spinnaker.executionExplorer.<application>` as versioned JSON: `{ version, tracked: [pipelineConfigId], scope?, view?, expanded?: { [pipelineConfigId]: boolean } }`.
+- Pipeline config ids are stored, not names, so a rename keeps the tracking; ids of deleted pipelines are pruned when the pipeline list loads.
+- Time buckets, status chips and the search text are not persisted; they are cheap to set and surprising to find already set.
+- An unknown `version` or unparsable value is ignored (defaults apply). "Copy settings" and "Import" move the JSON between browsers or people until a server-side home exists.
+- Limits to state plainly: per browser profile only, not shared, lost when storage is cleared.
+
+**Layering (deliberately deferred, designed now so it fits later)**: the effective value of each setting is *user local choice* > *application default* > *built-in scale default* (the table above). The application default would be set by whoever owns the application (the natural homes are application attributes or the tags work in front50) and would carry the same fields: default view/scope and a list of tracked ("pinned") pipelines. It is not built here; the local layer and the built-in defaults are written so a middle layer can be inserted without changing the stored format.
+
+**Known limits of the client-only step.** Counts, groups and "Needs attention" are computed over the executions that are loaded (the loader is capped at 5 pages of 100), so a pipeline whose recent runs were pushed out of the window by chattier pipelines can look quiet. The proper fix is a rollup (next).
+
+**Step 2, not built: a pipeline rollup endpoint.** `GET /applications/{app}/pipelines/summary/rollup` (Orca, via Gate) returning one small row per pipeline config: `{ pipelineConfigId, name, latest: {id, status, startTime, endTime}, recentStatuses: [last ~10], counts: { RUNNING, TERMINAL, SUCCEEDED, ... for the last 24h and 7d } }`. It is metadata only, computed from Orca's own execution store (no new storage and nothing shared across services), indexable on `(application, pipeline_config_id, start_time)`. With it, the By pipeline view and Needs attention become exact for any number of pipelines, and the execution list per pipeline is loaded only when a group is expanded. Open: whether to count over a time window in SQL or maintain a per-config latest-run row.
+
 ## 9. Open questions
 
 - Which databases do deployments use (MySQL/Postgres/Redis)?
