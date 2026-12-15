@@ -8,10 +8,26 @@
 
   .shadowed {
     margin: 0;
+    padding: 0;
     display: flex;
     flex: 1 1 auto;
-    background-color: var(--color-accent-g2);
+    background-color: var(--deck-surface-tint, #eff6ff);
+    border: 1px solid var(--deck-border-accent, #bfdbfe);
+    border-radius: var(--deck-radius-sm, 4px) var(--deck-radius-sm, 4px) 0 0;
     align-items: center;
+
+    .heading-tag {
+      margin-left: 0;
+      padding-left: 0;
+
+      .account-tag {
+        min-height: 34px;
+
+        &:first-child {
+          border-top-left-radius: 3px;
+        }
+      }
+    }
 
     &.in-migration {
       background-color: var(--color-status-warning-light);

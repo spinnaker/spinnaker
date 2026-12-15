@@ -1,17 +1,29 @@
 .user-menu {
   .dropdown-toggle {
-    background: transparent;
+    background-color: transparent;
     border: none;
-    border-radius: 0;
+    border-radius: var(--deck-radius-sm, 4px);
     box-shadow: none;
-    color: var(--color-white);
-    font-weight: 200;
-    padding: var(--padd);
+    color: rgba(241, 245, 249, 0.92);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 5px 8px;
+
+    &:hover,
+    &:focus {
+      color: var(--color-white);
+      background-color: rgba(255, 255, 255, 0.08);
+      outline: none;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--deck-focus-on-dark, #7dd3fc);
+      outline-offset: 1px;
+    }
   }
 
   .dropdown.open .dropdown-toggle,
-  .dropdown-toggle:active,
-  .dropdown-toggle:focus {
+  .dropdown-toggle:active {
     background: transparent;
     box-shadow: none;
     color: var(--color-white);
@@ -21,19 +33,18 @@
     top: 80%;
     // at least 200px, and never narrower than the toggle (long emails)
     min-width: ~'max(200px, 100%)';
-    padding: 8px 0;
+    padding: 6px;
     @media (max-width: 480px) {
       position: static;
     }
-    border: 0;
 
     > li > a {
-      padding: 6px 20px;
+      padding: 6px 12px;
       white-space: nowrap;
     }
 
     .divider {
-      margin: 8px 0;
+      margin: 6px 0;
     }
   }
 }
