@@ -56,6 +56,7 @@ export function groupByBucket(executions: IExecution[], now: number): ITimeBucke
 export interface IPipelineRef {
   id: string;
   name: string;
+  tags?: Array<{ name: string; value: string }>;
 }
 
 export interface IPipelineGroup {
@@ -89,7 +90,8 @@ export function buildPipelineGroups(
   executions: IExecution[],
   pipelines: IPipelineRef[],
   tracked: Set<string>,
-  keepEmptyTracked = true,
+  /** whether pipelines without a loaded run still get a group: tracked ones (true), every given pipeline ('all') or none */
+  keepEmpty: boolean | 'all' = true,
 ): IPipelineGroup[] {
   const byId = new Map<string, IPipelineGroup>();
   const ensure = (id: string, name: string) => {
@@ -109,7 +111,7 @@ export function buildPipelineGroups(
     }
     return byId.get(id);
   };
-  pipelines.filter((p) => tracked.has(p.id) && keepEmptyTracked).forEach((p) => ensure(p.id, p.name));
+  pipelines.filter((p) => keepEmpty === 'all' || (keepEmpty && tracked.has(p.id))).forEach((p) => ensure(p.id, p.name));
   const names = new Map(pipelines.map((p) => [p.id, p.name]));
   executions.forEach((e) => {
     const id = e.pipelineConfigId || e.name;

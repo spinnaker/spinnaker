@@ -104,12 +104,29 @@ const KINDS = [
   },
 ];
 
+const TEAMS = {
+  billing: 'payments',
+  ledger: 'payments',
+  checkout: 'payments',
+  search: 'commerce',
+  catalog: 'commerce',
+  inventory: 'commerce',
+  shipping: 'logistics',
+  notify: 'logistics',
+  identity: 'platform',
+  audit: 'platform',
+};
+
 /** `count` more pipeline definitions, named like a large organisation's (service-kind), for the "hundreds of pipelines" case */
 const generatedConfigs = (count) =>
   Array.from({ length: count }, (_, i) => {
     const service = `${SERVICES[i % SERVICES.length]}${Math.floor(i / (SERVICES.length * KINDS.length)) || ''}`;
     const kind = KINDS[Math.floor(i / SERVICES.length) % KINDS.length];
-    return { id: `cfg-gen-${i}`, name: `${service}-${kind.suffix}`, trigger: kind.trigger, stages: kind.stages };
+    const tags = [
+      { name: 'team', value: TEAMS[SERVICES[i % SERVICES.length]] },
+      { name: 'tier', value: kind.suffix === 'deploy-prod' ? 'prod' : 'nonprod' },
+    ];
+    return { id: `cfg-gen-${i}`, name: `${service}-${kind.suffix}`, trigger: kind.trigger, stages: kind.stages, tags };
   });
 
 const ulid = (n) => `01SUMMARY${String(n).padStart(8, '0')}`;
@@ -129,6 +146,7 @@ export function buildScenario({ now = Date.now(), seed = 42, total = 300, extraP
     lastModifiedBy: 'anonymous',
     limitConcurrent: false,
     name: c.name,
+    tags: c.tags || [{ name: 'team', value: 'payments' }],
     stages: c.stages.map((s, i) => ({
       name: s.split(':')[1],
       refId: String(i + 1),

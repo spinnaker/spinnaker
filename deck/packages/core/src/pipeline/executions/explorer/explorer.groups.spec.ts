@@ -1,6 +1,11 @@
 import { buildPipelineGroups, bucketKey, groupByBucket } from './explorer.groups';
 import {
+  availableTags,
   defaultsFor,
+  defaultTagKeys,
+  effectiveTags,
+  matchesTags,
+  tagKey,
   emptyPrefs,
   isExpanded,
   loadPrefs,
@@ -65,6 +70,7 @@ describe('pipeline groups', () => {
     expect(groups.map((g) => g.id)).toEqual(['b', 'a']);
     expect(groups[0].executions).toEqual([]);
     expect(buildPipelineGroups([], pipelines, new Set(['b']), false)).toEqual([]);
+    expect(buildPipelineGroups([], pipelines, new Set(['b']), 'all').map((g) => g.id)).toEqual(['b', 'a', 'c']);
   });
 
   it('summarizes recent outcomes oldest first, with counts', () => {
@@ -128,5 +134,42 @@ describe('explorer preferences', () => {
     const pruned = prunePrefs({ ...emptyPrefs(), tracked: ['a', 'gone'], expanded: { gone: true, a: false } }, ['a']);
     expect(pruned.tracked).toEqual(['a']);
     expect(pruned.expanded).toEqual({ a: false });
+  });
+});
+
+describe('tag filter', () => {
+  const tags = [
+    { name: 'team', value: 'payments' },
+    { name: 'tier', value: 'prod' },
+  ];
+
+  it('layers the user choice over the application default over nothing', () => {
+    const app = defaultTagKeys([
+      { tagName: 'team', tagValue: 'pay ments' },
+      { tagName: '', tagValue: 'x' },
+    ]);
+    expect(app).toEqual([tagKey('team', 'pay ments')]);
+    expect(effectiveTags(emptyPrefs(), app)).toEqual(app);
+    expect(effectiveTags({ ...emptyPrefs(), tags: [] }, app)).toEqual([]);
+    expect(effectiveTags({ ...emptyPrefs(), tags: ['a:b'] }, app)).toEqual(['a:b']);
+    expect(effectiveTags(emptyPrefs(), defaultTagKeys(undefined))).toEqual([]);
+  });
+
+  it('ands tag names and ors values of one name, like the pipeline filters', () => {
+    expect(matchesTags(undefined, [])).toBe(true);
+    expect(matchesTags(tags, [tagKey('team', 'payments')])).toBe(true);
+    expect(matchesTags(tags, [tagKey('team', 'payments'), tagKey('team', 'search')])).toBe(true);
+    expect(matchesTags(tags, [tagKey('team', 'payments'), tagKey('tier', 'dev')])).toBe(false);
+    expect(matchesTags(undefined, [tagKey('team', 'payments')])).toBe(false);
+  });
+
+  it('keeps the user choice in storage, and lists the tags available', () => {
+    const parsed = parsePrefs('{"version":1,"tracked":[],"tags":["team:payments",3,"team:payments"]}');
+    expect(parsed.tags).toEqual(['team:payments']);
+    expect(parsePrefs('{"version":1,"tracked":[]}').tags).toBeUndefined();
+    expect(availableTags([{ tags }, { tags: [{ name: 'team', value: 'search' }] }, {}])).toEqual({
+      names: ['team', 'tier'],
+      values: { team: ['payments', 'search'], tier: ['prod'] },
+    });
   });
 });

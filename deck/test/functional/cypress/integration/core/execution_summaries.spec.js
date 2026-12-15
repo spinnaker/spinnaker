@@ -12,6 +12,7 @@ describe('core: Execution summaries', () => {
   let fullListRequests;
   let explorer = false;
   let extraPipelines = 0;
+  let defaultFilteredTags;
 
   // a fresh page load; the flags are runtime settings, so they are switched on again each time
   const openApp = (query = '') => {
@@ -29,7 +30,10 @@ describe('core: Execution summaries', () => {
     summaryRequests = [];
     fullListRequests = [];
 
-    cy.intercept('/applications/payments?*', { fixture: 'core/execution_summaries/application.payments.json' });
+    cy.fixture('core/execution_summaries/application.payments.json').then((application) => {
+      application.attributes.defaultFilteredTags = defaultFilteredTags;
+      cy.intercept('/applications/payments?*', application);
+    });
     cy.intercept('/applications/payments/pipelineConfigs', scenario.pipelineConfigs);
     cy.intercept('/applications/payments/strategyConfigs', []);
     cy.intercept('/applications/payments/pipelines/summary*', (req) => {
@@ -262,6 +266,61 @@ describe('core: Execution summaries', () => {
       cy.get('.explorer-row', { timeout: 20000 }).should('exist');
       cy.get('.explorer-day-header').first().should('contain.text', 'Running now');
       cy.screenshot('explorer-large-app-timeline', { capture: 'viewport' });
+    });
+  });
+
+  describe('explorer with an application default filter tag', () => {
+    before(() => {
+      explorer = true;
+      extraPipelines = 150;
+      defaultFilteredTags = [{ tagName: 'team', tagValue: 'commerce' }];
+    });
+    after(() => {
+      explorer = false;
+      extraPipelines = 0;
+      defaultFilteredTags = undefined;
+    });
+
+    // the executions are loaded for exactly the tagged pipelines
+    const expectLoadedConfigs = (count) =>
+      cy.wrap(null).should(() => {
+        const scoped = summaryRequests.filter((q) => q.pipelineConfigIds);
+        const ids = scoped.length ? scoped[scoped.length - 1].pipelineConfigIds.split(',') : [];
+        expect(ids).to.have.length(count);
+      });
+
+    it('shows only pipelines and executions carrying the default tag, and says so', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('[data-tag-filter="team:commerce"]', { timeout: 20000 }).should('contain.text', 'application default');
+      cy.get('.explorer-pipeline', { timeout: 20000 }).should('have.length.greaterThan', 3);
+      cy.get('.explorer-pipeline-name').each(($el) => expect($el.text()).to.match(/^(search|catalog|inventory)\d*-/));
+      // the executions are loaded for the tagged pipelines, not for everything
+      expectLoadedConfigs(45);
+      cy.get('[data-scope="all"]').click();
+      cy.get('.explorer-pipeline').should('have.length', 45);
+      cy.get('.explorer-pipeline-header').first().click();
+      cy.get('.explorer-pipeline-runs .explorer-row').should('exist');
+      cy.screenshot('explorer-default-tag-filter', { capture: 'viewport' });
+    });
+
+    it('lets the user turn the default off, pick other tags and remembers the choice', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('[data-tag-filter]', { timeout: 20000 }).find('button').click();
+      cy.contains('.explorer-picker-actions button', 'No tag filter').click();
+      cy.get('[data-tag-filter=""]').should('contain.text', 'All tags');
+      cy.get('.explorer-pipeline-name').should('contain.text', 'Build and Test');
+      cy.get('[data-tag-filter=""] .explorer-picker-panel label').contains('logistics').click();
+      cy.get('[data-tag-filter="team:logistics"]').should('exist');
+      expectLoadedConfigs(30);
+      cy.screenshot('explorer-tag-filter-picker', { capture: 'viewport' });
+      openApp('?again');
+      cy.window().then((win) => (win.location.hash = '#/applications/payments/executions'));
+      cy.get('[data-tag-filter="team:logistics"]', { timeout: 20000 }).should('exist');
+      cy.get('[data-tag-filter]').find('button').click();
+      cy.contains('.explorer-picker-actions button', 'Application default').click();
+      cy.get('[data-tag-filter="team:commerce"]').should('contain.text', 'application default');
     });
   });
 });

@@ -4,12 +4,24 @@ import { ExecutionDetails } from './ExecutionDetails';
 import { ExecutionList } from './ExecutionList';
 import { PipelineGroupList } from './PipelineGroupList';
 import { PipelinePicker } from './PipelinePicker';
+import { TagFilter } from './TagFilter';
 import type { Application } from '../../../application';
 import type { IExecution } from '../../../domain';
 import type { IPipelineRef } from './explorer.groups';
 import { buildPipelineGroups } from './explorer.groups';
 import type { ExplorerScope, ExplorerView, IExplorerPrefs } from './explorer.state';
-import { isExpanded, loadPrefs, parsePrefs, prunePrefs, resolvePrefs, savePrefs } from './explorer.state';
+import {
+  availableTags,
+  defaultTagKeys,
+  effectiveTags,
+  isExpanded,
+  loadPrefs,
+  matchesTags,
+  parsePrefs,
+  prunePrefs,
+  resolvePrefs,
+  savePrefs,
+} from './explorer.state';
 import { countByChip, formatAgo, matchesText, STATUS_CHIPS } from './explorer.utils';
 import type { ISortFilter } from '../../../filterModel';
 import { ExecutionState } from '../../../state';
@@ -26,7 +38,7 @@ export interface IExecutionsExplorerProps {
 }
 
 function pipelineRefs(app: Application): IPipelineRef[] {
-  return ((app.pipelineConfigs.data || []) as any[]).map((p) => ({ id: p.id, name: p.name }));
+  return ((app.pipelineConfigs.data || []) as any[]).map((p) => ({ id: p.id, name: p.name, tags: p.tags }));
 }
 
 /** keeps the filters in the URL, otherwise selecting an execution (a state transition) resets them */
@@ -94,9 +106,11 @@ export function ExecutionsExplorer({
       );
       setPrefs(pruned);
       savePrefs(app.name, pruned);
+      const tagKeys = effectiveTags(pruned, defaultTagKeys(app.attributes?.defaultFilteredTags));
+      applyTags(tagKeys);
       // a pipeline filter that came in through the link wins over the remembered scope
       if (!urlHadPipelines.current && resolvePrefs(pruned, refs.length).scope === 'tracked') {
-        applyScope('tracked', pruned.tracked, refs);
+        applyScope('tracked', pruned.tracked, refs, tagKeys);
       }
     });
     return () => {
@@ -104,14 +118,48 @@ export function ExecutionsExplorer({
     };
   }, [app]);
 
-  const resolved = resolvePrefs(prefs, configs.length);
+  const applicationTags = defaultTagKeys(app.attributes?.defaultFilteredTags);
+  const activeTags = effectiveTags(prefs, applicationTags);
+  // the pipelines the page is about: everything below (groups, picker, counts, attention) is limited to them
+  const universe = activeTags.length ? configs.filter((c) => matchesTags(c.tags, activeTags)) : configs;
+  const universeIds = new Set(universe.map((c) => c.id));
+
+  /** Tags are a server-side filter (the pipeline config ids behind them are loaded), so keep the model in step. */
+  function applyTags(keys: string[]) {
+    const current = Object.keys(sortFilter.tags || {}).filter((k) => sortFilter.tags[k]);
+    if (keys.length !== current.length || keys.some((k) => !sortFilter.tags?.[k])) {
+      sortFilter.tags = Object.fromEntries(keys.map((k) => [k, true]));
+      changed(onFilterChange);
+    }
+  }
+  const setTags = (keys: string[] | undefined) => {
+    const next = { ...prefs, tags: keys };
+    if (keys === undefined) {
+      delete next.tags;
+    }
+    setPrefs(next);
+    savePrefs(app.name, next);
+    const effective = effectiveTags(next, applicationTags);
+    applyTags(effective);
+    applyScope(scope, next.tracked, configs, effective);
+  };
+
+  const resolved = resolvePrefs(prefs, universe.length);
   const scope: ExplorerScope = urlHadPipelines.current && !prefs.scope ? 'all' : resolved.scope;
   const view: ExplorerView = resolved.view;
   const tracked = new Set(prefs.tracked);
 
   /** Tracked scope is a server-side pipeline filter (so only those pipelines are loaded); other scopes clear it. */
-  function applyScope(next: ExplorerScope, trackedIds: string[], refs: IPipelineRef[] = configs) {
-    const names = next === 'tracked' ? refs.filter((r) => trackedIds.includes(r.id)).map((r) => r.name) : [];
+  function applyScope(
+    next: ExplorerScope,
+    trackedIds: string[],
+    refs: IPipelineRef[] = configs,
+    tagKeys: string[] = activeTags,
+  ) {
+    // with a tag filter the tags already select the pipelines to load (a tag filter and a pipeline filter are
+    // unioned by the server), so Tracked is applied to what loaded
+    const names =
+      next === 'tracked' && !tagKeys.length ? refs.filter((r) => trackedIds.includes(r.id)).map((r) => r.name) : [];
     const current = Object.keys(sortFilter.pipeline || {});
     if (names.length !== current.length || names.some((n) => !sortFilter.pipeline?.[n])) {
       sortFilter.pipeline = Object.fromEntries(names.map((n) => [n, true]));
@@ -132,16 +180,19 @@ export function ExecutionsExplorer({
   };
 
   const selectedChips = STATUS_CHIPS.filter((c) => c.statuses.some((s) => sortFilter.status?.[s]));
-  const counts = countByChip(executions);
   const chipStatuses = selectedChips.flatMap((c) => c.statuses);
   // the server filters the paged list, but running executions are merged in separately, so filter here as well
-  const visible = executions.filter(
+  const inUniverse = activeTags.length
+    ? executions.filter((e) => universeIds.has(e.pipelineConfigId || e.name))
+    : executions;
+  const counts = countByChip(inUniverse);
+  const visible = inUniverse.filter(
     (e) => (!chipStatuses.length || chipStatuses.includes(e.status)) && matchesText(e, text),
   );
   const selected = executions.find((e) => e.id === selectedId);
   // "needs attention" is judged on everything loaded, then narrowed by the chips and the search
   const attentionIds = new Set(
-    buildPipelineGroups(executions, configs, tracked, false)
+    buildPipelineGroups(inUniverse, universe, tracked, false)
       .filter((g) => g.attention)
       .map((g) => g.id),
   );
@@ -149,7 +200,10 @@ export function ExecutionsExplorer({
     const id = e.pipelineConfigId || e.name;
     return scope === 'tracked' ? tracked.has(id) : scope === 'attention' ? attentionIds.has(id) : true;
   });
-  const groups = buildPipelineGroups(scoped, configs, tracked, scope === 'tracked' && !text && !chipStatuses.length);
+  // the quiet pipelines are part of the picture when a tag narrowed the page to a manageable set
+  const quiet = !text && !chipStatuses.length;
+  const keepEmpty = scope === 'tracked' ? quiet : scope === 'all' && activeTags.length > 0 && quiet ? 'all' : false;
+  const groups = buildPipelineGroups(scoped, universe, tracked, keepEmpty);
 
   const toggleChip = (statuses: string[], on: boolean) => {
     sortFilter.status = {};
@@ -211,8 +265,15 @@ export function ExecutionsExplorer({
             </button>
           ))}
         </div>
+        <TagFilter
+          available={availableTags(configs)}
+          selected={activeTags}
+          applicationDefault={applicationTags}
+          usingDefault={prefs.tags === undefined && activeTags.length > 0}
+          onChange={setTags}
+        />
         <PipelinePicker
-          pipelines={configs}
+          pipelines={universe}
           selected={Object.keys(sortFilter.pipeline || {}).filter((k) => sortFilter.pipeline[k])}
           onChange={(names) => {
             sortFilter.pipeline = Object.fromEntries(names.map((n) => [n, true]));

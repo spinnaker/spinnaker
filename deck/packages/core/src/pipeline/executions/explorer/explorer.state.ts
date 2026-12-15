@@ -8,6 +8,11 @@ export interface IExplorerPrefs {
   tracked: string[];
   scope?: ExplorerScope;
   view?: ExplorerView;
+  /**
+   * tag filter keys (see tagKey). Absent: follow the application's default filter tags; an empty list means
+   * the user turned the tag filter off.
+   */
+  tags?: string[];
   /** explicit expand/collapse choices per pipeline config id; absent means "use the default" */
   expanded: { [pipelineId: string]: boolean };
 }
@@ -74,6 +79,9 @@ export function parsePrefs(text: string): IExplorerPrefs | null {
       : [];
     prefs.scope = SCOPES.includes(raw.scope) ? raw.scope : undefined;
     prefs.view = VIEWS.includes(raw.view) ? raw.view : undefined;
+    if (Array.isArray(raw.tags)) {
+      prefs.tags = Array.from(new Set<string>(raw.tags.filter((k: any) => typeof k === 'string'))).slice(0, 50);
+    }
     Object.keys(raw.expanded || {})
       .slice(0, 1000)
       .forEach((id) => typeof raw.expanded[id] === 'boolean' && (prefs.expanded[id] = raw.expanded[id]));
@@ -118,4 +126,52 @@ export function prunePrefs(prefs: IExplorerPrefs, existingIds: string[]): IExplo
     .filter((id) => exists.has(id))
     .forEach((id) => (expanded[id] = prefs.expanded[id]));
   return { ...prefs, tracked: prefs.tracked.filter((id) => exists.has(id)), expanded };
+}
+
+/** The key a tag has in the filter model (the same encoding the legacy tag filters use). */
+export const tagKey = (name: string, value: string) => `${encodeURIComponent(name)}:${encodeURIComponent(value)}`;
+
+/** Tags the application asks to be filtered by by default (application attribute defaultFilteredTags). */
+export function defaultTagKeys(defaults: Array<{ tagName: string; tagValue: string }> | undefined): string[] {
+  return (Array.isArray(defaults) ? defaults : [])
+    .filter((d) => d && d.tagName && d.tagValue)
+    .map((d) => tagKey(d.tagName, d.tagValue));
+}
+
+/** Layering: the user's own choice, then the application default, then no tag filter. */
+export const effectiveTags = (prefs: IExplorerPrefs, applicationDefault: string[]): string[] =>
+  prefs.tags !== undefined ? prefs.tags : applicationDefault;
+
+/**
+ * The same rule the pipeline filters use: different tag names are ANDed, several values of one name are ORed.
+ * No tags selected matches every pipeline.
+ */
+export function matchesTags(pipelineTags: Array<{ name: string; value: string }> | undefined, keys: string[]): boolean {
+  if (!keys.length) {
+    return true;
+  }
+  const wanted: { [name: string]: string[] } = {};
+  keys.forEach((key) => {
+    const [name, value] = key.split(':').map(decodeURIComponent);
+    (wanted[name] = wanted[name] || []).push(value);
+  });
+  return Object.keys(wanted).every((name) =>
+    (pipelineTags || []).some((tag) => tag.name === name && wanted[name].includes(tag.value)),
+  );
+}
+
+/** Tag names and the values they take across the given pipelines, for the tag picker. */
+export function availableTags(pipelines: Array<{ tags?: Array<{ name: string; value: string }> }>) {
+  const values: { [name: string]: string[] } = {};
+  pipelines.forEach((p) =>
+    (p.tags || []).forEach(({ name, value }) => {
+      values[name] = values[name] || [];
+      if (!values[name].includes(value)) {
+        values[name].push(value);
+      }
+    }),
+  );
+  const names = Object.keys(values).sort();
+  names.forEach((n) => values[n].sort());
+  return { names, values };
 }
