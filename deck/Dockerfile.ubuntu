@@ -1,4 +1,4 @@
-FROM ubuntu:resolute
+FROM ubuntu:resolute-20261123
 LABEL maintainer="sig-platform@spinnaker.io"
 
 WORKDIR /opt/deck
