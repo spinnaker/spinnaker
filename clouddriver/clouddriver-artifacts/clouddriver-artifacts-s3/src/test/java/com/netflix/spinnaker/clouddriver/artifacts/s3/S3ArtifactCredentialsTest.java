@@ -146,6 +146,11 @@ class S3ArtifactCredentialsTest {
 
   @Test
   void normalDownload() throws IOException {
+    // The registry is shared across tests, and other tests also call GetObject, so compare counts
+    // before and after rather than relying on test order.
+    long successBefore = getObjectCount("true");
+    long failureBefore = getObjectCount("false");
+
     S3ArtifactCredentials s3ArtifactCredentials =
         new S3ArtifactCredentials(account, s3Client, s3ArtifactProviderProperties);
     try (InputStream artifactStream = s3ArtifactCredentials.download(artifact)) {
@@ -153,10 +158,38 @@ class S3ArtifactCredentialsTest {
       assertEquals(CONTENTS, actual);
     }
 
-    // Verify that metrics were reported
-    Timer timer = registry.find("aws.sdk.v2.apiCallDuration").tag("success", "true").timer();
+    // Verify that exactly one successful GetObject call was timed
+    Timer timer = getObjectTimer("true");
     assertThat(timer).isNotNull();
-    assertThat(timer.count()).isEqualTo(1);
+    assertThat(timer.count()).isEqualTo(successBefore + 1);
+    assertThat(timer.totalTime(TimeUnit.NANOSECONDS)).isPositive();
+    assertThat(getObjectCount("false")).isEqualTo(failureBefore);
+
+    // The calls made in setupOnce went through the same interceptor
+    assertThat(
+            registry
+                .find("aws.sdk.v2.apiCallDuration")
+                .tags("service", "S3", "operation", "CreateBucket", "success", "true")
+                .timer())
+        .isNotNull();
+    assertThat(
+            registry
+                .find("aws.sdk.v2.apiCallDuration")
+                .tags("service", "S3", "operation", "PutObject", "success", "true")
+                .timer())
+        .isNotNull();
+  }
+
+  private static Timer getObjectTimer(String success) {
+    return registry
+        .find("aws.sdk.v2.apiCallDuration")
+        .tags("service", "S3", "operation", "GetObject", "success", success)
+        .timer();
+  }
+
+  private static long getObjectCount(String success) {
+    Timer timer = getObjectTimer(success);
+    return timer == null ? 0 : timer.count();
   }
 
   @Test
