@@ -18,8 +18,11 @@
 package com.netflix.spinnaker.clouddriver.kubernetes.caching.view.provider;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.common.collect.Lists;
@@ -71,6 +74,18 @@ final class KubernetesInstanceProviderTest {
     credentials = mock(KubernetesCredentials.class);
     provider = new KubernetesInstanceProvider(cacheUtils, accountResolver);
     when(accountResolver.getCredentials(ACCOUNT)).thenReturn(Optional.of(credentials));
+    when(credentials.isNamespaceAllowed(NAMESPACE)).thenReturn(true);
+  }
+
+  @Test
+  void getConsoleOutputInANamespaceTheAccountDoesNotPermitReadsNothing() {
+    when(credentials.isNamespaceAllowed("forbidden")).thenReturn(false);
+
+    List<ContainerLog> logs = provider.getConsoleOutput(ACCOUNT, "forbidden", POD_FULL_NAME);
+
+    assertThat(logs).isNull();
+    verify(credentials, never()).get(any(KubernetesCoordinates.class));
+    verify(credentials, never()).logs(anyString(), anyString(), anyString());
   }
 
   @Test
