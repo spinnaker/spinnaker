@@ -164,6 +164,17 @@ public abstract class KubeTestUtils {
     }
   }
 
+  /** The account the deploy request targets; reads must go through the same account. */
+  private static String accountOf(List<Map<String, Object>> reqBody) {
+    for (Map<String, Object> op : reqBody) {
+      Object deploy = op.get("deployManifest");
+      if (deploy instanceof Map && ((Map<?, ?>) deploy).get("account") != null) {
+        return ((Map<?, ?>) deploy).get("account").toString();
+      }
+    }
+    return ACCOUNT1_NAME;
+  }
+
   public static void deployAndWaitStable(
       String baseUrl, List<Map<String, Object>> reqBody, String targetNs, String... objectNames)
       throws InterruptedException {
@@ -181,6 +192,7 @@ public abstract class KubeTestUtils {
             + " but were: "
             + deployedObjectNames);
 
+    String account = accountOf(reqBody);
     for (String objectName : objectNames) {
       System.out.println(
           "> Sending get manifest request for object \"" + objectName + "\" to check stability");
@@ -190,7 +202,7 @@ public abstract class KubeTestUtils {
             String url =
                 baseUrl
                     + "/manifests/"
-                    + ACCOUNT1_NAME
+                    + account
                     + "/"
                     + (targetNs.isBlank() ? "default" : targetNs)
                     + "/"
