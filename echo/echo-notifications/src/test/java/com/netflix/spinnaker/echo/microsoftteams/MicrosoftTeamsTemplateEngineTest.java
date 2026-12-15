@@ -20,7 +20,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.netflix.spinnaker.echo.api.Notification;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -150,6 +152,117 @@ public class MicrosoftTeamsTemplateEngineTest {
 
     // Should not throw exception - validates JSON
     assertDoesNotThrow(() -> objectMapper.readTree(result));
+  }
+
+  @Test
+  void testSpecialCharactersAreEscapedAndRoundTrip() throws Exception {
+    String nasty = "line1\nline2 \"quoted\" back\\slash\ttab\r end";
+    Map<String, Object> context = new HashMap<>();
+    context.put("summary", nasty);
+    context.put("cardTitle", nasty);
+    context.put("themeColor", "0076D7");
+    context.put("applicationName", nasty);
+    context.put("executionName", nasty);
+    context.put("executionUrl", "http://localhost:9000");
+    context.put("eventName", nasty);
+    context.put("eventNameLabel", nasty);
+    context.put("description", nasty);
+    context.put("customMessage", nasty);
+    context.put("status", nasty);
+
+    JsonNode content =
+        objectMapper
+            .readTree(templateEngine.render("pipeline-notification", context))
+            .get("attachments")
+            .get(0)
+            .get("content");
+
+    JsonNode body = content.get("body");
+    assertEquals(nasty, body.get(0).get("items").get(0).get("text").asText());
+    assertEquals(nasty, body.get(1).get("text").asText());
+    JsonNode facts = body.get(2).get("facts");
+    assertEquals(6, facts.size());
+    for (JsonNode fact : facts) {
+      assertEquals(nasty, fact.get("value").asText());
+    }
+  }
+
+  @Test
+  void testEventNotificationEscapesSpecialCharacters() throws Exception {
+    String nasty = "a\nb \"c\" d\\e\tf";
+    Map<String, Object> context = new HashMap<>();
+    context.put("summary", nasty);
+    context.put("message", nasty);
+    context.put("themeColor", "0076D7");
+    context.put("executionUrl", "http://localhost:9000");
+
+    String result = templateEngine.render("event-notification", context);
+
+    assertTrue(objectMapper.readTree(result).toString().contains("a\\nb"));
+  }
+
+  @Test
+  void testInputContextIsNotMutated() throws Exception {
+    String nasty = "x\ny \"z\"";
+    Map<String, Object> notification = new HashMap<>();
+    notification.put("text", nasty);
+    Map<String, Object> context = new HashMap<>();
+    context.put("themeColor", "0076D7");
+    context.put("executionUrl", "http://localhost:9000");
+    context.put("notification", notification);
+
+    assertDoesNotThrow(() -> templateEngine.render("event-notification", context));
+    assertEquals(nasty, notification.get("text"));
+  }
+
+  @Test
+  void testInteractiveActionPojosInLoopAreEscaped() throws Exception {
+    String nasty = "ok\n\"go\"";
+    Notification.ButtonAction button = new Notification.ButtonAction();
+    button.setLabel(nasty);
+    button.setValue("yes");
+    Notification.InteractiveActions actions = new Notification.InteractiveActions();
+    actions.setCallbackServiceId("orca");
+    actions.setActions(List.of(button, button));
+    Map<String, Object> context = new HashMap<>();
+    context.put("themeColor", "0076D7");
+    context.put("executionUrl", "http://localhost:9000");
+    context.put("interactiveActions", actions);
+
+    JsonNode actionsNode =
+        objectMapper
+            .readTree(templateEngine.render("event-notification", context))
+            .get("attachments")
+            .get(0)
+            .get("content")
+            .get("actions");
+
+    assertEquals(2, actionsNode.size());
+    assertEquals(nasty, actionsNode.get(0).get("title").asText());
+    assertEquals("orca", actionsNode.get(1).get("url").asText());
+  }
+
+  @Test
+  void testConditionsSeeOriginalValues() throws Exception {
+    Map<String, Object> context = new HashMap<>();
+    context.put("summary", "s");
+    context.put("cardTitle", "t");
+    context.put("themeColor", "EB1A1A");
+    context.put("executionUrl", "http://localhost:9000");
+    context.put("description", "");
+    context.put("status", "Failed");
+
+    JsonNode content =
+        objectMapper
+            .readTree(templateEngine.render("pipeline-notification", context))
+            .get("attachments")
+            .get(0)
+            .get("content");
+
+    assertEquals("attention", content.get("body").get(0).get("style").asText());
+    JsonNode facts = content.get("body").get(2).get("facts");
+    assertEquals(1, facts.size());
+    assertEquals("Failed", facts.get(0).get("value").asText());
   }
 
   @Test

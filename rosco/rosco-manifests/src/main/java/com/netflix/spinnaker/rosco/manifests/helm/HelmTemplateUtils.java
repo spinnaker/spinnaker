@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
@@ -33,10 +34,16 @@ import org.springframework.util.StringUtils;
 @Slf4j
 @ConfigurationPropertiesScan("com.netflix.spinnaker.kork.artifacts.artifactstore")
 public class HelmTemplateUtils extends HelmBakeTemplateUtils<HelmBakeManifestRequest> {
-  // Threshold for Helm 3, where absolute values >= 1000000 cause scientific notation in overrides.
+  // Threshold for Helm 3 and 4, where absolute values >= 1000000 cause scientific notation in
+  // overrides.
   private static final long HELM3_MAX_ABSOLUTE_NUMERIC_VALUE_THRESHOLD = 1_000_000L;
   private static final String OVERRIDES_FILE_PREFIX = "overrides_";
   private static final String YML_FILE_EXTENSION = ".yml";
+
+  // Restrict the release name to characters valid in a release name, so it's always treated as a
+  // value. Slightly looser than helm's own rule (underscores and uppercase are allowed).
+  private static final Pattern SAFE_RELEASE_NAME_PATTERN =
+      Pattern.compile("^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$");
   private final RoscoHelmConfigurationProperties helmConfigurationProperties;
 
   /**
@@ -77,8 +84,8 @@ public class HelmTemplateUtils extends HelmBakeTemplateUtils<HelmBakeManifestReq
   }
 
   public String getHelmExecutableForRequest(HelmBakeManifestRequest request) {
-    if (BakeManifestRequest.TemplateRenderer.HELM2.equals(request.getTemplateRenderer())) {
-      return helmConfigurationProperties.getV2ExecutablePath();
+    if (BakeManifestRequest.TemplateRenderer.HELM4.equals(request.getTemplateRenderer())) {
+      return helmConfigurationProperties.getV4ExecutablePath();
     }
     return helmConfigurationProperties.getV3ExecutablePath();
   }
@@ -89,25 +96,22 @@ public class HelmTemplateUtils extends HelmBakeTemplateUtils<HelmBakeManifestReq
       Path templatePath,
       BakeManifestEnvironment env) {
     BakeRecipe result = new BakeRecipe();
-    result.setName(request.getOutputName());
+    String outputName = request.getOutputName();
+    if (outputName != null && !SAFE_RELEASE_NAME_PATTERN.matcher(outputName).matches()) {
+      throw new IllegalArgumentException(
+          "The bake request outputName field contains invalid characters. Only letters, numbers,"
+              + " '.', '_' and '-' are allowed, and it must start and end with a letter or number.");
+    }
+    result.setName(outputName);
 
     List<String> command = new ArrayList<>();
     String executable = getHelmExecutableForRequest(request);
 
-    // Helm `template` subcommands are slightly different
-    // helm 2: helm template <chart> --name <release name>
-    // helm 3: helm template <release name> <chart>
-    // Other parameters such as --namespace, --set, and --values are the same
+    // helm 3 and helm 4: helm template <release name> <chart>
     command.add(executable);
     command.add("template");
-    if (HelmBakeManifestRequest.TemplateRenderer.HELM2.equals(request.getTemplateRenderer())) {
-      command.add(templatePath.toString());
-      command.add("--name");
-      command.add(request.getOutputName());
-    } else {
-      command.add(request.getOutputName());
-      command.add(templatePath.toString());
-    }
+    command.add(request.getOutputName());
+    command.add(templatePath.toString());
 
     String namespace = request.getNamespace();
     if (namespace != null && !namespace.isEmpty()) {
@@ -115,8 +119,7 @@ public class HelmTemplateUtils extends HelmBakeTemplateUtils<HelmBakeManifestReq
       command.add(namespace);
     }
 
-    if (request.isIncludeCRDs()
-        && request.getTemplateRenderer() == BakeManifestRequest.TemplateRenderer.HELM3) {
+    if (request.isIncludeCRDs()) {
       command.add("--include-crds");
     }
 
@@ -144,14 +147,12 @@ public class HelmTemplateUtils extends HelmBakeTemplateUtils<HelmBakeManifestReq
         command.add(overridesString);
       } else if (request.isRawOverrides()) {
 
-        // Helm3 treats large numbers as `int64` when passed via `--set` and as `float64` when
+        // Helm 3 and 4 treat large numbers as `int64` when passed via `--set` and as `float64` when
         // passed via `--values`, causing different template outputs.
         // Specifically, numbers >= 1,000,000 or <= -1,000,000 appear in non-scientific
         // notation with `--set` and in scientific notation with `--values`.
-        // To ensure consistent Helm3 template behavior, the overrides YAML file
+        // To ensure consistent template behavior, the overrides YAML file
         // feature should be skipped for values >= or <= this threshold.
-        // In contrast, Helm2 renders large numbers in scientific notation regardless of whether
-        // they are passed via `--set` or `--values`.
         Map<String, Object> overridesForYaml = new HashMap<>(request.getOverrides());
         Map<String, Object> largeOverrides =
             getLargeAbsoluteNumericValuedEntries(
@@ -178,8 +179,8 @@ public class HelmTemplateUtils extends HelmBakeTemplateUtils<HelmBakeManifestReq
       command.add(valuePaths.stream().map(Path::toString).collect(Collectors.joining(",")));
     }
     // For shorter overrides, --set/--set-string are used.
-    // Since --set/--set-string have higher precedence over --values in Helm versions 2.16.1 and
-    // 3.4.1, and later --values arguments override earlier ones,
+    // Since --set/--set-string have higher precedence over --values in Helm 3.4.1 and
+    // later (including Helm 4), and later --values arguments override earlier ones,
     // it's important to add override values at the end of the command. This ensures their
     // precedence, especially when multiple --values are used.
     if (overridesFile != null) {

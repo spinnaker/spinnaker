@@ -63,10 +63,12 @@ public class AzureCredentialsLifecycleHandler
 
   @Override
   public void credentialsAdded(AzureNamedAccountCredentials credentials) {
-    addAgentsForCredentials(credentials);
+    List<Agent> agents = buildAgents(credentials);
+    azureInfrastructureProvider.addAgents(agents);
+    log.info("Added {} Azure caching agents for account {}", agents.size(), credentials.getName());
   }
 
-  private void addAgentsForCredentials(AzureNamedAccountCredentials credentials) {
+  private List<Agent> buildAgents(AzureNamedAccountCredentials credentials) {
     List<Agent> agents = new ArrayList<>();
 
     // For each region in the account, add the necessary caching agents
@@ -117,15 +119,18 @@ public class AzureCredentialsLifecycleHandler
                       azureCloudProvider, accountName, creds, regionName, objectMapper));
             });
 
-    // Register agents using BaseProvider's addAgents method
-    azureInfrastructureProvider.addAgents(agents);
-    log.info("Added {} Azure caching agents for account {}", agents.size(), credentials.getName());
+    return agents;
   }
 
   @Override
   public void credentialsUpdated(AzureNamedAccountCredentials credentials) {
-    credentialsDeleted(credentials);
-    credentialsAdded(credentials);
+    List<Agent> agents = buildAgents(credentials);
+    azureInfrastructureProvider.replaceAgentsForAccounts(
+        Collections.singleton(credentials.getName()), agents);
+    log.info(
+        "Replaced Azure caching agents for account {}: now {}",
+        credentials.getName(),
+        agents.size());
   }
 
   @Override

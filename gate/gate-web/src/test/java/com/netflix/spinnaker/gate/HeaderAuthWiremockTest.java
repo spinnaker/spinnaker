@@ -145,7 +145,7 @@ public class HeaderAuthWiremockTest {
     // X-SPINNAKER-REQUEST-ID request header and uses the value for subsequent
     // requests to downstream services.  Since header auth communicates with
     // fiat, that's the service we use.
-    URI uri = new URI("http://localhost:" + port + "/auth/rawUser");
+    URI uri = new URI("http://localhost:" + port + "/auth/user");
 
     HttpRequest request =
         HttpRequest.newBuilder(uri)
@@ -218,7 +218,7 @@ public class HeaderAuthWiremockTest {
     // Test that when Front50 returns an error for /serviceAccounts, header auth
     // handles it gracefully and still allows the user to authenticate
     String serviceAccountEmail = "pipegensvc@salesforce.com";
-    URI uri = new URI("http://localhost:" + port + "/auth/rawUser");
+    URI uri = new URI("http://localhost:" + port + "/auth/user");
 
     HttpRequest request =
         HttpRequest.newBuilder(uri)

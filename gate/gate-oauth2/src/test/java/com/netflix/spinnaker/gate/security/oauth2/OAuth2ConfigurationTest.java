@@ -25,7 +25,7 @@ import com.netflix.spinnaker.fiat.shared.FiatStatus;
 import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.config.PermissionRevokingLogoutSuccessHandler;
 import com.netflix.spinnaker.gate.config.RequestMatcherProvider;
-import com.netflix.spinnaker.gate.services.PermissionService;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import com.netflix.spinnaker.kork.dynamicconfig.DynamicConfigService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,7 +35,6 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.session.web.http.DefaultCookieSerializer;
 
 /** Verify that OAuth2SsoConfig is valid */
 class OAuth2ConfigurationTest {
@@ -49,7 +48,6 @@ class OAuth2ConfigurationTest {
               UserConfigurations.of(
                   TestConfiguration.class,
                   FiatClientConfigurationProperties.class,
-                  DefaultCookieSerializer.class,
                   PermissionRevokingLogoutSuccessHandler.class,
                   AuthConfig.class,
                   OAuth2BeanConfiguration.class,
@@ -70,8 +68,8 @@ class OAuth2ConfigurationTest {
 
   private static class TestConfiguration {
     @Bean
-    PermissionService permissionService() {
-      return mock(PermissionService.class);
+    AuthenticationService authenticationService() {
+      return mock(AuthenticationService.class);
     }
 
     @Bean

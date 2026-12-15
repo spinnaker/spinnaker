@@ -162,3 +162,49 @@ func TestNewGateClientSetsContextAccessTokenFromOAuth2CachedToken(t *testing.T) 
 		t.Fatalf("unexpected context access token: got %q, want %q", accessToken, token)
 	}
 }
+
+// TestNewGateClientSendsIapTokenOnApiRequests verifies that, with auth.iap
+// configured, API requests carry the IAP ID token as a Bearer Authorization
+// header. ContextWithAuth stores the token in gate.ContextAccessToken, which
+// the generated gate client never consumes, so without transport-level
+// injection requests reach IAP unauthenticated and are redirected to the
+// Google sign-in page ("undefined response type").
+func TestNewGateClientSendsIapTokenOnApiRequests(t *testing.T) {
+	token := "manually-configured-iap-id-token"
+	versionHeaders := make(chan string, 1)
+
+	mux := http.NewServeMux()
+	mux.Handle("/version", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		versionHeaders <- r.Header.Get("Authorization")
+		payload := map[string]string{"version": "Unknown"}
+		b, _ := json.Marshal(payload)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintln(w, string(b))
+	}))
+
+	testServer := httptest.NewServer(mux)
+	defer testServer.Close()
+
+	configPath := filepath.Join(t.TempDir(), "config")
+	configContents := "gate:\n" +
+		"  endpoint: " + testServer.URL + "\n" +
+		"auth:\n" +
+		"  enabled: true\n" +
+		"  iap:\n" +
+		"    iapIdToken: " + token + "\n"
+
+	if err := os.WriteFile(configPath, []byte(configContents), 0o600); err != nil {
+		t.Fatalf("failed writing test config: %v", err)
+	}
+
+	ui := output.NewUI(true, false, output.MarshalToJson, io.Discard, io.Discard)
+	if _, err := NewGateClient(ui, "", "", configPath, false, false, 0); err != nil {
+		t.Fatalf("NewGateClient returned error: %v", err)
+	}
+
+	got := <-versionHeaders
+	want := "Bearer " + token
+	if got != want {
+		t.Fatalf("Authorization header on /version: got %q, want %q", got, want)
+	}
+}

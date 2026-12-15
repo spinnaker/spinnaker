@@ -18,6 +18,7 @@ package com.netflix.spinnaker.clouddriver.cloudrun.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spectator.api.Registry;
+import com.netflix.spinnaker.cats.agent.Agent;
 import com.netflix.spinnaker.clouddriver.cloudrun.provider.CloudrunProvider;
 import com.netflix.spinnaker.clouddriver.cloudrun.provider.agent.CloudrunServerGroupCachingAgent;
 import com.netflix.spinnaker.credentials.CredentialsLifecycleHandler;
@@ -37,13 +38,13 @@ public class CloudrunCredentialsLifecycleHandler
 
   @Override
   public void credentialsAdded(CloudrunNamedAccountCredentials credentials) {
-    addAgentFor(credentials);
+    cloudrunCloudProvider.addAgents(buildAgentsFor(credentials));
   }
 
   @Override
   public void credentialsUpdated(CloudrunNamedAccountCredentials credentials) {
-    cloudrunCloudProvider.removeAgentsForAccounts(Collections.singleton(credentials.getName()));
-    addAgentFor(credentials);
+    cloudrunCloudProvider.replaceAgentsForAccounts(
+        Collections.singleton(credentials.getName()), buildAgentsFor(credentials));
   }
 
   @Override
@@ -51,10 +52,9 @@ public class CloudrunCredentialsLifecycleHandler
     cloudrunCloudProvider.removeAgentsForAccounts(Collections.singleton(credentials.getName()));
   }
 
-  private void addAgentFor(CloudrunNamedAccountCredentials credentials) {
-    cloudrunCloudProvider.addAgents(
-        List.of(
-            new CloudrunServerGroupCachingAgent(
-                credentials.getName(), credentials, objectMapper, registry)));
+  private List<Agent> buildAgentsFor(CloudrunNamedAccountCredentials credentials) {
+    return List.of(
+        new CloudrunServerGroupCachingAgent(
+            credentials.getName(), credentials, objectMapper, registry));
   }
 }

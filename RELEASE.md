@@ -20,7 +20,7 @@ The release workflow performs the following functions:
 
 ## Artifacts
 
-The `spinnaker-release` Github Action in this repository is reponsible for creating:
+The `spinnaker-release` Github Action in this repository is responsible for creating:
 
 - Release Bill of Materials
 - Release tags used for all containers, Java libraries, and Debian packages
@@ -34,7 +34,7 @@ All actual containers and libraries are built at commit-time - this process just
 
 Format: `spinnaker-release-<year>.<major>.<build-number>` e.g. `spinnaker-release-2023.1.1` 
 
-There is no concept of a "minor" release.  Compatiblity is intended through all build numbers for the same major release.  
+There is no concept of a "minor" release.  Compatibility is intended through all build numbers for the same major release.  
 
 Build numbers are intended to be analogous to semver-style "patch" releases, but may include changes that are semver-style "minor" in scope. 
 

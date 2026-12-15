@@ -34,7 +34,7 @@ class PipelineTemplateControllerSpec extends Specification {
     given:
     def pipelineTemplateService = Mock(PipelineTemplateService)
     def taskService = Mock(TaskService)
-    MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new PipelineTemplatesController(pipelineTemplateService, taskService, new ObjectMapper())).build()
+    MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new PipelineTemplatesController(pipelineTemplateService, taskService, new ObjectMapper(), Stub(PipelineTemplateWriteAuthorizer))).build()
 
     and:
     def pipelineTemplate = [
@@ -79,7 +79,7 @@ class PipelineTemplateControllerSpec extends Specification {
     given:
     def pipelineTemplateService = Mock(PipelineTemplateService)
     def taskService = Mock(TaskService)
-    MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new PipelineTemplatesController(pipelineTemplateService, taskService, new ObjectMapper())).build()
+    MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new PipelineTemplatesController(pipelineTemplateService, taskService, new ObjectMapper(), Stub(PipelineTemplateWriteAuthorizer))).build()
 
     when:
     def response = mockMvc.perform(

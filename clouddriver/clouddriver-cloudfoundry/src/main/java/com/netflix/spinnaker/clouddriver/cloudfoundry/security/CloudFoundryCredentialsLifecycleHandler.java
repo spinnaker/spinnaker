@@ -49,8 +49,8 @@ public class CloudFoundryCredentialsLifecycleHandler
   @Override
   public void credentialsUpdated(CloudFoundryCredentials credentials) {
     log.info("Refreshing agents for updated account {}", credentials.getName());
-    provider.removeAgentsForAccounts(Collections.singleton(credentials.getName()));
-    provider.addAgents(agentsForCredentials(credentials));
+    provider.replaceAgentsForAccounts(
+        Collections.singleton(credentials.getName()), agentsForCredentials(credentials));
   }
 
   @Override

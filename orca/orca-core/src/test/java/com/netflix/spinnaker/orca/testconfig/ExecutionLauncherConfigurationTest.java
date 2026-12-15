@@ -26,6 +26,11 @@ import com.netflix.spectator.api.Counter;
 import com.netflix.spectator.api.Id;
 import com.netflix.spectator.api.NoopRegistry;
 import com.netflix.spectator.api.Registry;
+import com.netflix.spinnaker.fiat.model.Authorization;
+import com.netflix.spinnaker.fiat.model.UserPermission;
+import com.netflix.spinnaker.fiat.model.resources.Account;
+import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator;
+import com.netflix.spinnaker.fiat.shared.FiatStatus;
 import com.netflix.spinnaker.kork.common.Header;
 import com.netflix.spinnaker.kork.web.filters.ProvidedIdRequestFilterConfigurationProperties;
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType;
@@ -38,10 +43,13 @@ import com.netflix.spinnaker.orca.pipeline.PipelineValidator;
 import com.netflix.spinnaker.orca.pipeline.model.PipelineTrigger;
 import com.netflix.spinnaker.orca.pipeline.model.support.TriggerDeserializer;
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository;
+import com.netflix.spinnaker.orca.security.AllowedAccountsResolver;
 import com.netflix.spinnaker.orca.sql.PipelineRefTriggerDeserializerSupplier;
 import com.netflix.spinnaker.orca.sql.pipeline.persistence.PipelineRefTrigger;
 import com.netflix.spinnaker.orca.test.YamlFileApplicationContextInitializer;
 import java.time.Clock;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -49,6 +57,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.MDC;
@@ -89,6 +99,27 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
     return "classpath:execution-launcher-properties.yml";
   }
 
+  /** A resolver backed by a Fiat that grants SpinnakerUser WRITE on Account1 and Account2. */
+  private AllowedAccountsResolver allowedAccountsResolver(
+      ExecutionConfigurationProperties properties) {
+    FiatStatus fiatStatus = mock(FiatStatus.class);
+    lenient().when(fiatStatus.isEnabled()).thenReturn(true);
+
+    UserPermission.View permission = new UserPermission.View();
+    permission.setAccounts(Set.of(account("Account1"), account("Account2")));
+    FiatPermissionEvaluator evaluator = mock(FiatPermissionEvaluator.class);
+    lenient().when(evaluator.getPermission("SpinnakerUser")).thenReturn(permission);
+
+    return new AllowedAccountsResolver(Optional.of(fiatStatus), Optional.of(evaluator), properties);
+  }
+
+  private static Account.View account(String name) {
+    Account.View account = new Account.View();
+    account.setName(name);
+    account.setAuthorizations(Set.of(Authorization.READ, Authorization.WRITE));
+    return account;
+  }
+
   @BeforeEach
   public void setup() {
     objectMapper = new ObjectMapper();
@@ -107,7 +138,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
             pipelineValidator,
             registry,
             executionConfigurationProperties,
-            providedIdRequestFilterConfigurationProperties);
+            providedIdRequestFilterConfigurationProperties,
+            allowedAccountsResolver(executionConfigurationProperties));
   }
 
   @DisplayName(
@@ -133,6 +165,56 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
             "Failed on startup: ad-hoc execution of type: deployManifest has been explicitly disabled");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"updateApplication", "saveApplication"})
+  public void testAllowedFirstStageDoesNotBypassBlockedStage(String firstStageType)
+      throws Exception {
+    Map<String, Object> config =
+        getConfigWithFirstStage("ad-hoc/deploy-manifest.json", firstStageType);
+
+    PipelineExecution execution = executionLauncher.start(ExecutionType.ORCHESTRATION, config);
+
+    verifyNoInteractions(executionRunner);
+    verify(executionRepository)
+        .cancel(
+            ExecutionType.ORCHESTRATION,
+            execution.getId(),
+            "system",
+            "Failed on startup: ad-hoc execution of type: deployManifest has been explicitly disabled");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"updateApplication", "saveApplication"})
+  public void testAllowedFirstStageDoesNotBypassUserRestriction(String firstStageType)
+      throws Exception {
+    Map<String, Object> config =
+        getConfigWithFirstStage("ad-hoc/save-pipeline-blocked-user.json", firstStageType);
+
+    PipelineExecution execution = executionLauncher.start(ExecutionType.ORCHESTRATION, config);
+
+    verifyNoInteractions(executionRunner);
+    verify(executionRepository)
+        .cancel(
+            ExecutionType.ORCHESTRATION,
+            execution.getId(),
+            "system",
+            "Failed on startup: ad-hoc execution of type: savePipeline has been"
+                + " disabled for user: not-explicitly-permitted-user@abc.com");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"updateApplication", "saveApplication"})
+  public void testAllowedFirstStageCanBeFollowedByPermittedStage(String firstStageType)
+      throws Exception {
+    Map<String, Object> config =
+        getConfigWithFirstStage("ad-hoc/save-pipeline-permitted-user.json", firstStageType);
+
+    PipelineExecution execution = executionLauncher.start(ExecutionType.ORCHESTRATION, config);
+
+    verify(executionRunner).start(execution);
+    verify(executionRepository, never()).cancel(any(), anyString(), anyString(), anyString());
+  }
+
   @DisplayName(
       "when blockOrchestrationExecutions: false, any orchestration should be allowed to run")
   @Test
@@ -151,7 +233,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
             pipelineValidator,
             registry,
             executionConfigurationProperties,
-            providedIdRequestFilterConfigurationProperties);
+            providedIdRequestFilterConfigurationProperties,
+            allowedAccountsResolver(executionConfigurationProperties));
 
     // when
     // deployManifest orchestration type should now be able to run
@@ -243,7 +326,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
             pipelineValidator,
             registry,
             executionConfigurationProperties,
-            providedIdRequestFilterConfigurationProperties);
+            providedIdRequestFilterConfigurationProperties,
+            allowedAccountsResolver(executionConfigurationProperties));
 
     PipelineExecution pipelineExecution =
         executionLauncher.start(
@@ -271,7 +355,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
   public void testIncludeSpinnakerAccountsInOrchestration() throws Exception {
     // given
     MDC.put(Header.USER.getHeader(), "SpinnakerUser");
-    MDC.put(Header.ACCOUNTS.getHeader(), "Account1,Account2");
+    // accounts supplied on the request must never be trusted
+    MDC.put("X-SPINNAKER-ACCOUNTS", "HeaderAccount");
 
     // override properties to allow orchestration executions
     ExecutionConfigurationProperties executionConfigurationProperties =
@@ -287,7 +372,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
             pipelineValidator,
             registry,
             executionConfigurationProperties,
-            providedIdRequestFilterConfigurationProperties);
+            providedIdRequestFilterConfigurationProperties,
+            allowedAccountsResolver(executionConfigurationProperties));
 
     // when
     PipelineExecution pipelineExecution =
@@ -308,7 +394,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
   public void testExcludeSpinnakerAccountsFromOrchestration() throws Exception {
     // given
     MDC.put(Header.USER.getHeader(), "SpinnakerUser");
-    MDC.put(Header.ACCOUNTS.getHeader(), "Account1,Account2");
+    // accounts supplied on the request must never be trusted
+    MDC.put("X-SPINNAKER-ACCOUNTS", "HeaderAccount");
 
     // override properties to 1. allow orchestration executions and 2. set includeAllowedAccounts to
     // false
@@ -326,7 +413,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
             pipelineValidator,
             registry,
             executionConfigurationProperties,
-            providedIdRequestFilterConfigurationProperties);
+            providedIdRequestFilterConfigurationProperties,
+            allowedAccountsResolver(executionConfigurationProperties));
 
     // when
     PipelineExecution pipelineExecution =
@@ -346,7 +434,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
   public void testIncludeSpinnakerAccountsInPipeline() throws Exception {
     // given
     MDC.put(Header.USER.getHeader(), "SpinnakerUser");
-    MDC.put(Header.ACCOUNTS.getHeader(), "Account1,Account2");
+    // accounts supplied on the request must never be trusted
+    MDC.put("X-SPINNAKER-ACCOUNTS", "HeaderAccount");
 
     // when
     PipelineExecution pipelineExecution =
@@ -367,7 +456,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
   public void testExcludeSpinnakerAccountsFromPipeline() throws Exception {
     // given
     MDC.put(Header.USER.getHeader(), "SpinnakerUser");
-    MDC.put(Header.ACCOUNTS.getHeader(), "Account1,Account2");
+    // accounts supplied on the request must never be trusted
+    MDC.put("X-SPINNAKER-ACCOUNTS", "HeaderAccount");
 
     // override properties to set includeAllowedAccounts to false
     ExecutionConfigurationProperties executionConfigurationProperties =
@@ -383,7 +473,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
             pipelineValidator,
             registry,
             executionConfigurationProperties,
-            providedIdRequestFilterConfigurationProperties);
+            providedIdRequestFilterConfigurationProperties,
+            allowedAccountsResolver(executionConfigurationProperties));
 
     // when
     PipelineExecution pipelineExecution =
@@ -418,7 +509,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
             pipelineValidator,
             registry,
             executionConfigurationProperties,
-            providedIdRequestFilterConfigurationProperties);
+            providedIdRequestFilterConfigurationProperties,
+            allowedAccountsResolver(executionConfigurationProperties));
 
     // when
     // childPipeline pipeline type should be able to run
@@ -457,7 +549,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
             pipelineValidator,
             registry,
             executionConfigurationProperties,
-            providedIdRequestFilterConfigurationProperties);
+            providedIdRequestFilterConfigurationProperties,
+            allowedAccountsResolver(executionConfigurationProperties));
 
     // when
     // childPipeline pipeline type should be able to run
@@ -496,7 +589,8 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
             pipelineValidator,
             registry,
             executionConfigurationProperties,
-            providedIdRequestFilterConfigurationProperties);
+            providedIdRequestFilterConfigurationProperties,
+            allowedAccountsResolver(executionConfigurationProperties));
 
     // when
     // childPipeline pipeline type should be able to run
@@ -512,6 +606,15 @@ public class ExecutionLauncherConfigurationTest extends YamlFileApplicationConte
     // verify that no errors were thrown such as the explicitly disabled ones
     verify(executionRepository, never()).updateStatus(any(), anyString(), any());
     verify(executionRepository, never()).cancel(any(), anyString(), anyString(), anyString());
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> getConfigWithFirstStage(String resource, String firstStageType)
+      throws Exception {
+    Map<String, Object> config = getConfigJson(resource);
+    List<Map<String, Object>> stages = (List<Map<String, Object>>) config.get("stages");
+    stages.add(0, new HashMap<>(Map.of("type", firstStageType, "refId", "allowed-first")));
+    return config;
   }
 
   private Map<String, Object> getConfigJson(String resource) throws Exception {

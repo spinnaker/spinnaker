@@ -1,7 +1,17 @@
 import React from 'react';
 
 import type { IRouterInjectedProps, IStageSummaryProps } from '@spinnaker/core';
-import { ConfirmationModalService, duration, Markdown, Registry, REST, timestamp, withRouter } from '@spinnaker/core';
+import {
+  ActionsDropdown,
+  ActionsDropdownItem,
+  ConfirmationModalService,
+  duration,
+  Markdown,
+  Registry,
+  REST,
+  timestamp,
+  withRouter,
+} from '@spinnaker/core';
 
 import { EndCanaryModal } from './actions/EndCanaryModal';
 import { GenerateScoreModal } from './actions/GenerateScoreModal';
@@ -75,41 +85,29 @@ export function CanaryExecutionSummaryComponent({
       <h5 className="execution-details-title">
         {stageSummary.name || stageSummary.type} Details
         {canShowCanaryActions(status) && (
-          <div className="btn-group pull-right">
-            <button
-              type="button"
-              className="btn btn-default btn-sm dropdown-toggle"
-              data-toggle="dropdown"
-              aria-expanded="false"
-            >
-              Actions <span className="caret" />
-            </button>
-            <ul className="dropdown-menu" role="menu">
-              <li>
-                <a onClick={() => GenerateScoreModal.show({ canaryId })}>Generate Canary Result</a>
-              </li>
-              <li>
-                <a onClick={() => EndCanaryModal.show({ canaryId })}>End Canary</a>
-              </li>
-            </ul>
-          </div>
+          <ActionsDropdown
+            id="canary-actions-dropdown"
+            title="Actions"
+            className="pull-right"
+            buttonClassName="btn btn-default btn-sm"
+            pullRight={true}
+          >
+            <ActionsDropdownItem onClick={() => GenerateScoreModal.show({ canaryId })}>
+              Generate Canary Result
+            </ActionsDropdownItem>
+            <ActionsDropdownItem onClick={() => EndCanaryModal.show({ canaryId })}>End Canary</ActionsDropdownItem>
+          </ActionsDropdown>
         )}
         {!stage.isRunning && !stage.isCompleted && isRestartable(stage) && (
-          <div className="btn-group pull-right">
-            <button
-              type="button"
-              className="btn btn-default btn-sm dropdown-toggle"
-              data-toggle="dropdown"
-              aria-expanded="false"
-            >
-              Actions <span className="caret" />
-            </button>
-            <ul className="dropdown-menu" role="menu">
-              <li>
-                <a onClick={restartStage}>Restart {stageSummary.name}</a>
-              </li>
-            </ul>
-          </div>
+          <ActionsDropdown
+            id="canary-restart-dropdown"
+            title="Actions"
+            className="pull-right"
+            buttonClassName="btn btn-default btn-sm"
+            pullRight={true}
+          >
+            <ActionsDropdownItem onClick={restartStage}>Restart {stageSummary.name}</ActionsDropdownItem>
+          </ActionsDropdown>
         )}
       </h5>
       <h6 className="duration">Duration: {duration(stageSummary.runningTimeInMs)}</h6>

@@ -89,7 +89,7 @@ object ZombieExecutionCheckingAgentTest : SubjectSpek<ZombieExecutionCheckingAge
     reset(queue, repository, zombieCounter)
 
   describe("detecting zombie executions") {
-    val criteria = ExecutionCriteria().setStatuses(RUNNING)
+    val criteria = ExecutionCriteria().setStatuses(RUNNING).setSkipUnreadableExecutions(true)
 
     given("the instance is disabled") {
       beforeGroup {
@@ -191,6 +191,7 @@ object ZombieExecutionCheckingAgentTest : SubjectSpek<ZombieExecutionCheckingAge
           whenever(repository.retrieve(PIPELINE, criteria)) doReturn just(pipeline)
           whenever(repository.retrieve(ORCHESTRATION, criteria)) doReturn Observable.empty()
           whenever(queue.containsMessage(any())) doReturn false
+          whenever(repository.retrieve(PIPELINE, pipeline.id, true)) doReturn pipeline
         }
 
         afterGroup(::resetMocks)

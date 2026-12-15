@@ -57,6 +57,17 @@ class SqlUnknownAgentCleanupProperties {
   /** If true, log what would be deleted but don't actually delete. Useful for validation. */
   var dryRun: Boolean = false
 
+  /**
+   * Never delete records belonging to an account that is still present in the credentials
+   * repositories, even if no running caching agent currently claims them. Accounts can briefly have
+   * no agents while being updated, and a failed update can leave them without agents entirely.
+   *
+   * The trade-off is that records left behind by something other than account removal (a region
+   * removed from an account, or a provider feature turned off for it) are kept until the account
+   * itself is removed. Set to false to restore the previous behaviour.
+   */
+  var protectConfiguredAccounts: Boolean = true
+
   /** List of data type names to exclude from cleanup (e.g., ["instances", "serverGroups"]). */
   var excludedDataTypes: List<String> = emptyList()
 }

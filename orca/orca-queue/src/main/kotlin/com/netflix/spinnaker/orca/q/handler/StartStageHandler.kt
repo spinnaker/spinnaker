@@ -53,6 +53,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import kotlin.collections.set
+import org.slf4j.MDC
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.ApplicationEventPublisher
@@ -252,18 +253,33 @@ class StartStageHandler(
       return false
     }
 
-    val clonedContext: MutableMap<String, Any> = this.context.toMutableMap()
-    val clonedStage = StageExecutionImpl(this.execution, this.type, clonedContext).also {
-      it.refId = refId
-      it.requisiteStageRefIds = requisiteStageRefIds
-      it.syntheticStageOwner = syntheticStageOwner
-      it.parentStageId = parentStageId
-    }
-    if (clonedStage.context.containsKey(PipelineExpressionEvaluator.SUMMARY)) {
-      this.context.put(PipelineExpressionEvaluator.SUMMARY, clonedStage.context[PipelineExpressionEvaluator.SUMMARY])
-    }
+    var skip = false
+    // withAuth clears MDC when it finishes, and the plan path below needs the ids the queue handler set.
+    val mdc = MDC.getCopyOfContextMap()
+    try {
+      // The context is evaluated here, and expressions such as #pipelineId call services that need the execution's user.
+      withAuth {
+        val clonedContext: MutableMap<String, Any> = this.context.toMutableMap()
+        val clonedStage = StageExecutionImpl(this.execution, this.type, clonedContext).also {
+          it.refId = refId
+          it.requisiteStageRefIds = requisiteStageRefIds
+          it.syntheticStageOwner = syntheticStageOwner
+          it.parentStageId = parentStageId
+        }
+        if (clonedStage.context.containsKey(PipelineExpressionEvaluator.SUMMARY)) {
+          this.context.put(PipelineExpressionEvaluator.SUMMARY, clonedStage.context[PipelineExpressionEvaluator.SUMMARY])
+        }
 
-    return OptionalStageSupport.isOptional(clonedStage.withMergedContext(), contextParameterProcessor)
+        skip = OptionalStageSupport.isOptional(clonedStage.withMergedContext(), contextParameterProcessor)
+      }
+    } finally {
+      if (mdc != null) {
+        MDC.setContextMap(mdc)
+      } else {
+        MDC.clear()
+      }
+    }
+    return skip
   }
 
   private fun StageExecution.isAfterStartTimeExpiry(): Boolean =

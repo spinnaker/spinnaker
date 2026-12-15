@@ -30,8 +30,10 @@ import com.netflix.spinnaker.orca.pipeline.CompoundExecutionOperator
 import com.netflix.spinnaker.orca.pipeline.ExecutionRunner
 import com.netflix.spinnaker.orca.pipeline.StageDefinitionBuilderFactory
 import com.netflix.spinnaker.orca.pipeline.model.*
+import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionNotFoundException
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository
 import com.netflix.spinnaker.orca.pipeline.util.ContextParameterProcessor
+import com.netflix.spinnaker.orca.security.AllowedAccountsResolver
 import com.netflix.spinnaker.orca.util.ExpressionUtils
 import groovy.json.JsonSlurper
 import jakarta.servlet.ServletException
@@ -88,7 +90,8 @@ class TaskControllerSpec extends Specification {
         mapper,
         registry,
         Mock(StageDefinitionBuilderFactory),
-        taskControllerConfigurationProperties
+        taskControllerConfigurationProperties,
+        Mock(AllowedAccountsResolver)
       )
     ).build()
   }
@@ -283,6 +286,50 @@ class TaskControllerSpec extends Specification {
     true                                  | [[id: "2"]]             | ['older2', 'older1']
   }
 
+  void '/applications/{application}/pipelines includes strategy executions by default'() {
+    given:
+    def app = 'test'
+    1 * front50Service.getPipelines(app, false, null, null, null) >> Calls.response([[id: "1"]])
+    1 * front50Service.getStrategies(app) >> Calls.response([[id: "s1"]])
+    1 * executionRepository.retrievePipelinesForPipelineConfigId("1", _) >> Observable.fromIterable([
+      pipeline { id = "p-exec"; application = app; startTime = 1; pipelineConfigId = "1" }
+    ])
+    1 * executionRepository.retrievePipelinesForPipelineConfigId("s1", _) >> Observable.fromIterable([
+      pipeline { id = "s-exec"; application = app; startTime = 2; pipelineConfigId = "s1" }
+    ])
+    executionRepository.retrievePipelineConfigIdsForApplication(app) >> List.of("1", "s1")
+
+    when:
+    def response = mockMvc.perform(get("/applications/$app/pipelines")).andReturn().response
+    List results = new ObjectMapper().readValue(response.contentAsString, List)
+
+    then:
+    results.id as Set == ['p-exec', 's-exec'] as Set
+  }
+
+  void '/applications/{application}/pipelines skips getStrategies when includeStrategyExecutions is false'() {
+    given:
+    def app = 'test'
+    taskControllerConfigurationProperties.includeStrategyExecutions = false
+    1 * front50Service.getPipelines(app, false, null, null, null) >> Calls.response([[id: "1"]])
+    1 * executionRepository.retrievePipelinesForPipelineConfigId("1", _) >> Observable.fromIterable([
+      pipeline { id = "p-exec"; application = app; startTime = 1; pipelineConfigId = "1" }
+    ])
+    executionRepository.retrievePipelineConfigIdsForApplication(app) >> List.of("1")
+
+    when:
+    def response = mockMvc.perform(get("/applications/$app/pipelines")).andReturn().response
+    List results = new ObjectMapper().readValue(response.contentAsString, List)
+
+    then:
+    0 * front50Service.getStrategies(_)
+    0 * executionRepository.retrievePipelinesForPipelineConfigId("s1", _)
+    results.id == ['p-exec']
+
+    cleanup:
+    taskControllerConfigurationProperties.includeStrategyExecutions = true
+  }
+
   void '/applications/{application}/pipelines with includeDeletedPipelines unions in orca-known pipeline config ids beyond front50'() {
     given:
     def app = 'test'
@@ -430,6 +477,46 @@ class TaskControllerSpec extends Specification {
     0 * executionRepository._
 
     results.id == ['newer-2', 'newer-1']
+  }
+
+  void '/pipelines with executionIds omits missing executions instead of failing with NPE'() {
+    given:
+    def existing = pipeline {
+      id = 'found-1'
+      application = 'covfefe'
+    }
+
+    when:
+    def response = mockMvc.perform(get('/pipelines?executionIds=missing-1,found-1')).andReturn().response
+    List results = objectMapper.readValue(response.contentAsString, List)
+
+    then:
+    1 * executionRepository.retrieve(ExecutionType.PIPELINE, 'missing-1', false) >> {
+      throw new ExecutionNotFoundException('missing-1')
+    }
+    1 * executionRepository.retrieve(ExecutionType.PIPELINE, 'found-1', false) >> existing
+    0 * executionRepository._
+
+    response.status == 200
+    results*.id == ['found-1']
+  }
+
+  void '/pipelines with executionIds returns empty list when all executions are missing'() {
+    when:
+    def response = mockMvc.perform(get('/pipelines?executionIds=missing-1,missing-2')).andReturn().response
+    List results = objectMapper.readValue(response.contentAsString, List)
+
+    then:
+    1 * executionRepository.retrieve(ExecutionType.PIPELINE, 'missing-1', false) >> {
+      throw new ExecutionNotFoundException('missing-1')
+    }
+    1 * executionRepository.retrieve(ExecutionType.PIPELINE, 'missing-2', false) >> {
+      throw new ExecutionNotFoundException('missing-2')
+    }
+    0 * executionRepository._
+
+    response.status == 200
+    results == []
   }
 
   void 'should update existing stage context'() {

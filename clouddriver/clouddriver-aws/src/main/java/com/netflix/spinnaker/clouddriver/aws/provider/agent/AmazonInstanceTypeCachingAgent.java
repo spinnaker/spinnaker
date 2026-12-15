@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.Getter;
 import software.amazon.awssdk.services.ec2.Ec2Client;
 import software.amazon.awssdk.services.ec2.model.DescribeInstanceTypesRequest;
 import software.amazon.awssdk.services.ec2.model.DescribeInstanceTypesResponse;
@@ -54,7 +55,7 @@ public class AmazonInstanceTypeCachingAgent implements CachingAgent, AccountAwar
   private static final TypeReference<Map<String, Object>> ATTRIBUTES =
       new TypeReference<Map<String, Object>>() {};
 
-  private final String region;
+  @Getter private final String region;
   private final AmazonClientProvider amazonClientProvider;
   private final NetflixAmazonCredentials account;
   private final ObjectMapper objectMapper;

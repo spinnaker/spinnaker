@@ -81,9 +81,8 @@ public class KubernetesCredentialsLifecycleHandler
 
     log.info(
         "Scheduling {} agents for updated account {}", updatedAgents.size(), credentials.getName());
-    // Remove existing agents belonging to changed accounts
-    provider.removeAgentsForAccounts(Collections.singleton(credentials.getName()));
-    provider.addAgents(updatedAgents);
+    // Swap the account's agents in one step, so it's never without agents
+    provider.replaceAgentsForAccounts(Collections.singleton(credentials.getName()), updatedAgents);
   }
 
   @Override

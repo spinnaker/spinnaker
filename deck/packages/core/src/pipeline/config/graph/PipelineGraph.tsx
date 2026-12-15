@@ -1,6 +1,5 @@
 import classNames from 'classnames';
 import DOMPurify from 'dompurify';
-import $ from 'jquery';
 import { clone, find, flatten, forOwn, groupBy, max, maxBy, sortBy, sum, sumBy, uniq } from 'lodash';
 import { Debounce, Throttle } from 'lodash-decorators';
 import React from 'react';
@@ -18,6 +17,32 @@ import { PipelineConfigValidator } from '../validation/PipelineConfigValidator';
 import { Spinner } from '../../../widgets/spinners/Spinner';
 
 import './pipelineGraph.less';
+
+type Axis = 'width' | 'height';
+
+function paddingAndBorder(style: CSSStyleDeclaration, axis: Axis): number {
+  const sides = axis === 'width' ? ['Left', 'Right'] : ['Top', 'Bottom'];
+  return sides.reduce(
+    (total, side) =>
+      total +
+      (parseFloat(style.getPropertyValue(`padding-${side.toLowerCase()}`)) || 0) +
+      (parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)) || 0),
+    0,
+  );
+}
+
+// Content-box size, measured the way jQuery's .width()/.height() did.
+function contentSize(element: HTMLElement, axis: Axis): number {
+  const style = window.getComputedStyle(element);
+  const size = parseFloat(style.getPropertyValue(axis)) || 0;
+  return style.boxSizing === 'border-box' ? Math.max(0, size - paddingAndBorder(style, axis)) : size;
+}
+
+function setContentWidth(element: HTMLElement, width: number): void {
+  const style = window.getComputedStyle(element);
+  const extra = style.boxSizing === 'border-box' ? paddingAndBorder(style, 'width') : 0;
+  element.style.width = `${width + extra}px`;
+}
 
 export interface IPipelineGraphProps {
   execution?: IExecution;
@@ -56,7 +81,7 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
     showGraph: true,
     loading: false,
   };
-  private element: JQuery;
+  private element: HTMLDivElement | null = null;
   private graphResizeObserver: ResizeObserver;
   private graphStatusHash: string;
   private graphStructure: string;
@@ -114,10 +139,10 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
   }
 
   private handleElementResize = (entries?: ResizeObserverEntry[]): void => {
-    if (!this.element?.length) {
+    if (!this.element) {
       return;
     }
-    const width = entries?.[0]?.contentRect?.width || this.element.width() || 0;
+    const width = entries?.[0]?.contentRect?.width || contentSize(this.element, 'width');
     if (!width) {
       this.scheduleLayoutRetry();
       return;
@@ -324,7 +349,7 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
    */
   private applyPhaseWidth(props: IPipelineGraphProps, newState: IPipelineGraphState): void {
     const phaseOffset = 2 * newState.nodeRadius + newState.labelOffsetX;
-    const elementWidth = this.element.width() || 0;
+    const elementWidth = this.element ? contentSize(this.element, 'width') : 0;
     this.lastElementWidth = elementWidth;
     if (!elementWidth) {
       this.scheduleLayoutRetry();
@@ -345,25 +370,32 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
     }
 
     // get the saved horizontal scroll position for executions
-    if (props.execution) {
-      const offsetForId = PipelineGraphService.xScrollOffset[props.execution.id] || 0;
-      this.element.scrollLeft(offsetForId);
+    if (props.execution && this.element) {
+      this.element.scrollLeft = PipelineGraphService.xScrollOffset[props.execution.id] || 0;
     }
   }
 
   private applyNodeHeights(groupedNodes: IPipelineGraphNode[][], newState: IPipelineGraphState): void {
-    const placeholderNode = this.element.find('g.placeholder div');
-    placeholderNode.width(newState.maxLabelWidth);
+    const placeholderNode = this.element?.querySelector<HTMLElement>('g.placeholder div');
+    if (placeholderNode) {
+      setContentWidth(placeholderNode, newState.maxLabelWidth);
+    }
     let graphHeight = 0;
     groupedNodes.forEach((nodes: IPipelineGraphNode[]) => {
       nodes.forEach((node) => {
         const extraLines = node.extraLabelLines ? '<div>x</div>'.repeat(node.extraLabelLines) : '';
-        placeholderNode.html(`<a href>${DOMPurify.sanitize(node.name)}${extraLines}</a>`);
-        node.height = placeholderNode.height() + this.rowPadding;
+        let labelHeight = 0;
+        if (placeholderNode) {
+          placeholderNode.innerHTML = `<a href>${DOMPurify.sanitize(node.name)}${extraLines}</a>`;
+          labelHeight = contentSize(placeholderNode, 'height');
+        }
+        node.height = labelHeight + this.rowPadding;
       });
       graphHeight = Math.max(sumBy(nodes, 'height'), graphHeight);
     });
-    placeholderNode.empty();
+    if (placeholderNode) {
+      placeholderNode.textContent = '';
+    }
     newState.graphHeight += 3 * this.graphVerticalPadding;
   }
 
@@ -498,16 +530,16 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
 
   private refCallback = (element: HTMLDivElement): void => {
     if (element) {
-      this.element = $(element);
+      this.element = element;
     }
   };
 
   private observeElementResize(): void {
-    if (!window.ResizeObserver || !this.element?.length || this.graphResizeObserver) {
+    if (!window.ResizeObserver || !this.element || this.graphResizeObserver) {
       return;
     }
     this.graphResizeObserver = new ResizeObserver(this.handleElementResize);
-    this.graphResizeObserver.observe(this.element[0]);
+    this.graphResizeObserver.observe(this.element);
   }
 
   // The stage fields the configuration graph draws. Layout measures each node in the DOM, so skip it when these

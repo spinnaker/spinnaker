@@ -20,8 +20,7 @@ import com.google.common.base.Preconditions;
 import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig;
 import com.netflix.spinnaker.gate.security.iap.IapSsoConfig.IapSecurityConfigProperties;
-import com.netflix.spinnaker.gate.services.PermissionService;
-import com.netflix.spinnaker.gate.services.internal.Front50Service;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,15 +50,13 @@ public class IapSsoConfig {
 
   @Autowired AuthConfig authConfig;
 
-  @Autowired PermissionService permissionService;
-
-  @Autowired Front50Service front50Service;
+  @Autowired AuthenticationService authenticationService;
 
   @Autowired IapSecurityConfigProperties configProperties;
 
   @Bean
   public IapAuthenticationFilter iapAuthenticationFilter() {
-    return new IapAuthenticationFilter(configProperties, permissionService, front50Service);
+    return new IapAuthenticationFilter(configProperties, authenticationService);
   }
 
   @Bean
