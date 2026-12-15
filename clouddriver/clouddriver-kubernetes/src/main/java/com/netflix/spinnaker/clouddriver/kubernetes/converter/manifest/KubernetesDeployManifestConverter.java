@@ -22,6 +22,7 @@ import static com.netflix.spinnaker.clouddriver.orchestration.AtomicOperations.D
 import com.google.common.base.Strings;
 import com.netflix.spinnaker.clouddriver.kubernetes.KubernetesOperation;
 import com.netflix.spinnaker.clouddriver.kubernetes.artifact.ResourceVersioner;
+import com.netflix.spinnaker.clouddriver.kubernetes.config.KubernetesConfigurationProperties;
 import com.netflix.spinnaker.clouddriver.kubernetes.deploy.converters.KubernetesAtomicOperationConverterHelper;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.KubernetesCoordinates;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesDeployManifestDescription;
@@ -51,13 +52,16 @@ public class KubernetesDeployManifestConverter
   private static final String KIND_LIST_ITEMS_KEY = "items";
 
   private final ResourceVersioner resourceVersioner;
+  private final KubernetesConfigurationProperties configurationProperties;
 
   @Autowired
   public KubernetesDeployManifestConverter(
       CredentialsRepository<KubernetesNamedAccountCredentials> credentialsRepository,
-      ResourceVersioner resourceVersioner) {
+      ResourceVersioner resourceVersioner,
+      KubernetesConfigurationProperties configurationProperties) {
     this.setCredentialsRepository(credentialsRepository);
     this.resourceVersioner = resourceVersioner;
+    this.configurationProperties = configurationProperties;
   }
 
   @Override
@@ -131,7 +135,10 @@ public class KubernetesDeployManifestConverter
     }
     if (!StringUtils.isBlank(description.getNamespaceOverride())) {
       manifest.setNamespace(description.getNamespaceOverride());
-    } else if (StringUtils.isBlank(manifest.getNamespace())) {
+    } else if (configurationProperties.isAllowDefaultNamespaceFallback()
+        && StringUtils.isBlank(manifest.getNamespace())) {
+      // When the fallback is disallowed the blank namespace is left for the validator to reject.
+      //
       // kubectl falls back to the kubeconfig context's namespace (typically "default") when a
       // namespaced manifest omits one; Spinnaker never inspects that target, so it can't be
       // validated against the account's namespace allow-list. Defaulting explicitly here, before

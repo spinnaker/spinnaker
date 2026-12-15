@@ -29,6 +29,7 @@ import com.netflix.spinnaker.clouddriver.controllers.OperationsController;
 import com.netflix.spinnaker.clouddriver.data.task.InMemoryTaskRepository;
 import com.netflix.spinnaker.clouddriver.deploy.DescriptionAuthorizer;
 import com.netflix.spinnaker.clouddriver.deploy.DescriptionValidationException;
+import com.netflix.spinnaker.clouddriver.kubernetes.config.KubernetesConfigurationProperties;
 import com.netflix.spinnaker.clouddriver.kubernetes.converter.manifest.KubernetesDeployManifestConverter;
 import com.netflix.spinnaker.clouddriver.kubernetes.security.KubernetesNamedAccountCredentials;
 import com.netflix.spinnaker.clouddriver.kubernetes.validator.manifest.KubernetesDeployManifestValidator;
@@ -45,6 +46,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.MediaType;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -59,12 +61,13 @@ class KubernetesDeployManifestValidationIntegrationTest {
     when(credentialsRepository.getOne("test-account"))
         .thenReturn(mock(KubernetesNamedAccountCredentials.class));
     KubernetesDeployManifestConverter converter =
-        new KubernetesDeployManifestConverter(credentialsRepository, null);
+        new KubernetesDeployManifestConverter(
+            credentialsRepository, null, new KubernetesConfigurationProperties());
     AtomicOperationsRegistry registry = mock(AtomicOperationsRegistry.class);
     when(registry.getAtomicOperationConverter("deployManifest", "kubernetes"))
         .thenReturn(converter);
     when(registry.getAtomicOperationDescriptionValidator("deployManifestValidator", "kubernetes"))
-        .thenReturn(new KubernetesDeployManifestValidator());
+        .thenReturn(validator());
     DescriptionAuthorizer authorizer = mock(DescriptionAuthorizer.class);
     when(authorizer.supports(any())).thenReturn(true);
     ExceptionMessageDecorator decorator = new ExceptionMessageDecorator(mock(ObjectProvider.class));
@@ -105,5 +108,12 @@ class KubernetesDeployManifestValidationIntegrationTest {
             "errors",
             List.of("No resolved manifests were provided. Check manifest artifact resolution."));
     verifyNoInteractions(processor);
+  }
+
+  private static KubernetesDeployManifestValidator validator() {
+    KubernetesDeployManifestValidator validator = new KubernetesDeployManifestValidator();
+    ReflectionTestUtils.setField(
+        validator, "configurationProperties", new KubernetesConfigurationProperties());
+    return validator;
   }
 }

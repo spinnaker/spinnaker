@@ -23,6 +23,7 @@ import com.google.common.collect.ImmutableList;
 import com.netflix.spinnaker.clouddriver.deploy.DescriptionValidator;
 import com.netflix.spinnaker.clouddriver.deploy.ValidationErrors;
 import com.netflix.spinnaker.clouddriver.kubernetes.KubernetesOperation;
+import com.netflix.spinnaker.clouddriver.kubernetes.config.KubernetesConfigurationProperties;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.KubernetesCoordinates;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesDeleteManifestDescription;
 import com.netflix.spinnaker.clouddriver.kubernetes.validator.KubernetesValidationUtil;
@@ -36,6 +37,7 @@ import org.springframework.stereotype.Component;
 public class KubernetesDeleteManifestValidator
     extends DescriptionValidator<KubernetesDeleteManifestDescription> {
   @Autowired AccountCredentialsProvider provider;
+  @Autowired KubernetesConfigurationProperties configurationProperties;
 
   @Override
   public void validate(
@@ -49,6 +51,27 @@ public class KubernetesDeleteManifestValidator
       coordinates = description.getAllCoordinates();
     } else {
       coordinates = ImmutableList.of(description.getPointCoordinates());
+    }
+
+    // The coordinates above have a blank namespace resolved to "default" for the allow-list check,
+    // so check the namespace as submitted. This matters most in label-selector mode, where a whole
+    // kind is deleted by selector.
+    if (!configurationProperties.isAllowDefaultNamespaceFallback()) {
+      boolean valid = true;
+      // Report every offending coordinate, not just the first.
+      for (KubernetesCoordinates coordinate : coordinates) {
+        valid &=
+            util.validateNamespaceForKind(
+                "Delete",
+                description.getAccount(),
+                description.getCredentials().getCredentials(),
+                coordinate.getKind(),
+                description.getLocation(),
+                coordinate.getName());
+      }
+      if (!valid) {
+        return;
+      }
     }
 
     for (KubernetesCoordinates coordinate : coordinates) {

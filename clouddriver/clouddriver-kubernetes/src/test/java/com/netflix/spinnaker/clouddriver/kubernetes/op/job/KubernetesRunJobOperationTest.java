@@ -124,6 +124,17 @@ final class KubernetesRunJobOperationTest {
         .containsEntry("provenance.spinnaker.io/execution-id", "exec-123");
   }
 
+  @Test
+  void nullAndBlankNamespaceKeepManifestNamespace() {
+    for (String blank : new String[] {null, "", "  "}) {
+      KubernetesRunJobOperationDescription runJobDescription =
+          baseJobDescription("job.yml").setNamespace(blank);
+      OperationResult result = operate(runJobDescription);
+
+      assertThat(result.getManifestNamesByNamespace()).containsOnlyKeys(NAMESPACE);
+    }
+  }
+
   private static KubernetesRunJobOperationDescription baseJobDescription(String manifest) {
     return baseJobDescription(manifest, NAMER);
   }

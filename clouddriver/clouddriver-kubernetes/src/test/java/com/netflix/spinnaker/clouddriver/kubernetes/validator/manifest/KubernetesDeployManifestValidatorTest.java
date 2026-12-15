@@ -22,6 +22,7 @@ import static org.mockito.Mockito.when;
 
 import com.google.common.collect.ImmutableList;
 import com.netflix.spinnaker.clouddriver.deploy.DescriptionValidationErrors;
+import com.netflix.spinnaker.clouddriver.kubernetes.config.KubernetesConfigurationProperties;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesDeployManifestDescription;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesManifest;
 import com.netflix.spinnaker.clouddriver.kubernetes.security.KubernetesCredentials;
@@ -46,6 +47,7 @@ class KubernetesDeployManifestValidatorTest {
     when(credentials.getNamespaces()).thenReturn(ImmutableList.of("allowed"));
     KubernetesNamedAccountCredentials account = mock(KubernetesNamedAccountCredentials.class);
     when(account.getCredentials()).thenReturn(credentials);
+    validator.configurationProperties = new KubernetesConfigurationProperties();
     validator.provider = mock(AccountCredentialsProvider.class);
     when(validator.provider.getCredentials("test-account")).thenReturn(account);
     description.setAccount("test-account");

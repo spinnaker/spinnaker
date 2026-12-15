@@ -17,6 +17,7 @@
 
 package com.netflix.spinnaker.clouddriver.kubernetes.op.job;
 
+import com.google.common.base.Strings;
 import com.netflix.spinnaker.clouddriver.data.task.Task;
 import com.netflix.spinnaker.clouddriver.data.task.TaskRepository;
 import com.netflix.spinnaker.clouddriver.kubernetes.artifact.ResourceVersioner;
@@ -59,8 +60,9 @@ public class KubernetesRunJobOperation
 
     jobSpec.computeIfAbsent("metadata", k -> new HashMap<>());
 
-    if (!this.description.getNamespace().isEmpty()) {
-      jobSpec.setNamespace(this.description.getNamespace());
+    String namespace = this.description.getNamespace();
+    if (!Strings.isNullOrEmpty(namespace) && !namespace.trim().isEmpty()) {
+      jobSpec.setNamespace(namespace);
     }
 
     // Jobs that don't specify 'generateName' require the recreate strategy because jobs are

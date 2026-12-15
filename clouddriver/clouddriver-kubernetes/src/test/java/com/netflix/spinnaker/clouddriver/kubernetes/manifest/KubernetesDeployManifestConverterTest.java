@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.type.MapType;
 import com.google.common.io.CharStreams;
+import com.netflix.spinnaker.clouddriver.kubernetes.config.KubernetesConfigurationProperties;
 import com.netflix.spinnaker.clouddriver.kubernetes.converter.manifest.KubernetesDeployManifestConverter;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.KubernetesCoordinates;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesDeployManifestDescription;
@@ -59,7 +60,9 @@ public class KubernetesDeployManifestConverterTest {
     CredentialsRepository<KubernetesNamedAccountCredentials> credentialsRepository =
         Mockito.mock(CredentialsRepository.class);
     Mockito.when(credentialsRepository.getOne("kubernetes")).thenReturn(accountCredentials);
-    converter = new KubernetesDeployManifestConverter(credentialsRepository, null);
+    converter =
+        new KubernetesDeployManifestConverter(
+            credentialsRepository, null, new KubernetesConfigurationProperties());
     mapper = converter.getObjectMapper();
     mapType = mapper.getTypeFactory().constructMapType(Map.class, String.class, Object.class);
   }
@@ -153,7 +156,9 @@ public class KubernetesDeployManifestConverterTest {
     CredentialsRepository<KubernetesNamedAccountCredentials> credentialsRepository =
         Mockito.mock(CredentialsRepository.class);
     Mockito.when(credentialsRepository.getOne("kubernetes")).thenReturn(accountCredentials);
-    converter = new KubernetesDeployManifestConverter(credentialsRepository, null);
+    converter =
+        new KubernetesDeployManifestConverter(
+            credentialsRepository, null, new KubernetesConfigurationProperties());
 
     String listTemplate = getResourceAsString("list-manifest.json");
     String deploymentJson = getResourceAsString("deployment-manifest.json");
@@ -193,7 +198,8 @@ public class KubernetesDeployManifestConverterTest {
         Mockito.mock(CredentialsRepository.class);
     Mockito.when(credentialsRepository.getOne("kubernetes")).thenReturn(accountCredentials);
     KubernetesDeployManifestConverter localConverter =
-        new KubernetesDeployManifestConverter(credentialsRepository, null);
+        new KubernetesDeployManifestConverter(
+            credentialsRepository, null, new KubernetesConfigurationProperties());
 
     String deploymentJson = getResourceAsString("deployment-manifest.json");
     Map<String, Object> deploymentMap = mapper.readValue(deploymentJson, mapType);
@@ -210,6 +216,53 @@ public class KubernetesDeployManifestConverterTest {
     assertThat(description.getManifests()).hasSize(1);
     assertThat(description.getManifests().get(0).getNamespace())
         .isEqualTo(KubernetesCoordinates.DEFAULT_NAMESPACE);
+  }
+
+  @Test
+  public void manifestWithNoNamespaceStaysBlankWhenDefaultNamespaceFallbackIsDisallowed()
+      throws IOException {
+    KubernetesConfigurationProperties properties = new KubernetesConfigurationProperties();
+    properties.setAllowDefaultNamespaceFallback(false);
+
+    // The validator rejects the blank namespace; it must not be hidden by defaulting it first.
+    assertThat(convertSingleDeployment(properties, null).getManifests().get(0).getNamespace())
+        .isEmpty();
+  }
+
+  @Test
+  public void namespaceOverrideStillAppliesWhenDefaultNamespaceFallbackIsDisallowed()
+      throws IOException {
+    KubernetesConfigurationProperties properties = new KubernetesConfigurationProperties();
+    properties.setAllowDefaultNamespaceFallback(false);
+
+    assertThat(convertSingleDeployment(properties, "team-a").getManifests().get(0).getNamespace())
+        .isEqualTo("team-a");
+  }
+
+  private KubernetesDeployManifestDescription convertSingleDeployment(
+      KubernetesConfigurationProperties properties, String namespaceOverride) throws IOException {
+    KubernetesKindProperties namespacedProp = Mockito.mock(KubernetesKindProperties.class);
+    Mockito.when(namespacedProp.isNamespaced()).thenReturn(true);
+    KubernetesCredentials credentials = Mockito.mock(KubernetesCredentials.class);
+    Mockito.when(credentials.getKindProperties(Mockito.any())).thenReturn(namespacedProp);
+    KubernetesNamedAccountCredentials accountCredentials =
+        Mockito.mock(KubernetesNamedAccountCredentials.class);
+    Mockito.when(accountCredentials.getCredentials()).thenReturn(credentials);
+    CredentialsRepository<KubernetesNamedAccountCredentials> credentialsRepository =
+        Mockito.mock(CredentialsRepository.class);
+    Mockito.when(credentialsRepository.getOne("kubernetes")).thenReturn(accountCredentials);
+    KubernetesDeployManifestConverter localConverter =
+        new KubernetesDeployManifestConverter(credentialsRepository, null, properties);
+
+    Map<String, Object> deploymentMap =
+        mapper.readValue(getResourceAsString("deployment-manifest.json"), mapType);
+    Map<String, Object> inputMap =
+        new HashMap<>(
+            Map.of("account", "kubernetes", "manifests", Collections.singletonList(deploymentMap)));
+    if (namespaceOverride != null) {
+      inputMap.put("namespaceOverride", namespaceOverride);
+    }
+    return localConverter.convertDescription(inputMap);
   }
 
   protected String getResourceAsString(String name) throws IOException {

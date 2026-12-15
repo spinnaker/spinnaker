@@ -33,6 +33,16 @@ public class KubernetesConfigurationProperties {
   /** flag to toggle account health check. Defaults to true. */
   private boolean verifyAccountHealth = true;
 
+  /**
+   * When true (default), a namespaced resource with no namespace in a Kubernetes operation falls
+   * back to the account's default namespace (resolved to "default" before the namespace allow-list
+   * is checked). When false, clouddriver rejects such operations at validation instead: Deploy
+   * Manifest (unless namespaceOverride fills it in), Run Job, and operations on existing resources
+   * (delete, patch, scale, enable/disable, rollout operations, resize). Cluster-scoped kinds are
+   * never affected.
+   */
+  private boolean allowDefaultNamespaceFallback = true;
+
   private Cache cache = new Cache();
 
   private KubectlProperties kubectl = new KubectlProperties();
