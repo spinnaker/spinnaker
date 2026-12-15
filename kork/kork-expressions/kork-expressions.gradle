@@ -14,6 +14,8 @@ dependencies {
   api "org.springframework:spring-context"
   api "org.slf4j:slf4j-api"
 
+  implementation "com.google.guava:guava"
+  implementation "org.apache.commons:commons-lang3"
   implementation "org.springframework.boot:spring-boot"
 
   testImplementation project(":kork-artifacts")
