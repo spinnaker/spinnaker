@@ -78,8 +78,21 @@ public class KubernetesInstanceProvider
     KubernetesCoordinates coords;
     try {
       coords =
-          KubernetesCoordinates.builder().namespace(namespace).fullResourceName(fullName).build();
+          KubernetesCoordinates.builder()
+              .namespace(namespace)
+              .fullResourceName(fullName)
+              .build()
+              .withDefaultedNamespace(credentials);
     } catch (IllegalArgumentException e) {
+      return null;
+    }
+
+    if (!credentials.isNamespaceAllowed(coords.getNamespace())) {
+      log.warn(
+          "Refusing to read console output of {} in account {}: namespace {} is not permitted",
+          fullName,
+          account,
+          coords.getNamespace());
       return null;
     }
 
