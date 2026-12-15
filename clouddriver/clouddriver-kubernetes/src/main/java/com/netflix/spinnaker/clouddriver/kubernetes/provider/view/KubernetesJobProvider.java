@@ -177,6 +177,14 @@ public class KubernetesJobProvider implements JobProvider<KubernetesJobStatus> {
     String logContents = null;
     KubernetesCredentials credentials =
         (KubernetesCredentials) accountCredentialsProvider.getCredentials(account).getCredentials();
+    if (namespace.isEmpty() || !credentials.isNamespaceAllowed(namespace)) {
+      log.warn(
+          "Refusing to read logs of pod {} in account {}: namespace {} is not permitted",
+          podName,
+          account,
+          namespace);
+      return null;
+    }
     try {
       logContents = credentials.logs(namespace, podName, containerName);
     } catch (Exception podLogsException) {
