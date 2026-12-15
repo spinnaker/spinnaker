@@ -1748,49 +1748,6 @@ object CompleteStageHandlerTest : SubjectSpek<CompleteStageHandler>({
       }
     }
   }
-<<<<<<< HEAD
-=======
-
-  describe("handling transient Redis exceptions") {
-    given("a JedisConnectionException is thrown during startNext()") {
-      val pipeline = pipeline {
-        application = "foo"
-        stage {
-          refId = "1"
-          type = singleTaskStage.type
-          singleTaskStage.plan(this)
-          tasks[0].status = SUCCEEDED
-          status = RUNNING
-        }
-      }
-      val message = CompleteStage(pipeline.stageByRef("1"))
-
-      beforeGroup {
-        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
-        whenever(queue.push(isA<CompleteExecution>())) doThrow JedisConnectionException("Read timed out")
-      }
-
-      afterGroup(::resetMocks)
-
-      var thrownException: Exception? = null
-
-      on("receiving a message") {
-        try {
-          subject.handle(message)
-        } catch (e: Exception) {
-          thrownException = e
-        }
-      }
-
-      it("rethrows the exception so the message is not acked") {
-        assertThat(thrownException).isInstanceOf(JedisConnectionException::class.java)
-      }
-
-      it("restores stage status to the original value") {
-        assertThat(pipeline.stageByRef("1").status).isEqualTo(RUNNING)
-      }
-    }
-  }
 
   describe("expression evaluation summary handling") {
     describe("when ignoreExpressionEvaluationSummary is not set") {
@@ -1970,6 +1927,5 @@ object CompleteStageHandlerTest : SubjectSpek<CompleteStageHandler>({
       }
     }
   }
->>>>>>> db330f9 (feat(orca): allow stages to skip the expression evaluation summary (#8620))
 })
 
