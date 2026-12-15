@@ -137,6 +137,28 @@ span.marker.function:before {
   overflow-y: scroll;
 }
 
+.spel-text {
+  position: relative;
+
+  > .spel-dropdown {
+    display: block;
+    max-width: 100%;
+    z-index: 9000;
+
+    > li > a,
+    span.marker {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    span.marker {
+      display: inline-block;
+      max-width: 100%;
+      text-align: left;
+    }
+  }
+}
+
 .spel-value-separator {
   font-size: 70%;
   color: var(--color-text-primary);

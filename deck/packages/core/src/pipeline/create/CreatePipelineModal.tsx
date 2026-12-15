@@ -380,7 +380,7 @@ export class CreatePipelineModal extends React.Component<ICreatePipelineModalPro
             )}
             {!(this.state.saveError || this.state.loadError) && (
               <form role="form" name="form" className="clearfix" onSubmit={this.handleFormSubmit}>
-                {!preselectedTemplate && (
+                {!preselectedTemplate && SETTINGS.feature.strategies !== false && (
                   <div className="form-group clearfix">
                     <div className="col-md-3 sm-label-right">
                       <b>Type</b>
