@@ -148,7 +148,13 @@ class CompleteStageHandler(
           stage.endTime = clock.millis()
         }
 
-        stage.includeExpressionEvaluationSummary()
+        if (
+          !stage.context.containsKey("ignoreExpressionEvaluationSummary") ||
+          stage.context["ignoreExpressionEvaluationSummary"] == false
+        ) {
+          stage.includeExpressionEvaluationSummary()
+        }
+
         repository.storeStage(stage)
 
         // When a synthetic stage ends with FAILED_CONTINUE, propagate that status up to the stage's
