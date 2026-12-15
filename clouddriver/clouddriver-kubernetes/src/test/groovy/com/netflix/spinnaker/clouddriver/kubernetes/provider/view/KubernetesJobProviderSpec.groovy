@@ -118,6 +118,7 @@ class KubernetesJobProviderSpec extends Specification {
   def "getFileContentsFromPod should return a map with properties if there are no errors"() {
     given:
     def mockCredentials = Mock(KubernetesCredentials) {
+      isNamespaceAllowed("b") >> true
       logs(*_) >> podLogs
     }
 
@@ -146,9 +147,32 @@ class KubernetesJobProviderSpec extends Specification {
     "doesn't contain any magic strings"   | [:]
   }
 
+  def "getFileContentsFromPod does not read logs in a namespace the account does not permit"() {
+    given:
+    def mockCredentials = Mock(KubernetesCredentials) {
+      isNamespaceAllowed("forbidden") >> false
+    }
+
+    def mockAccountCredentialsProvider = Mock(AccountCredentialsProvider) {
+      getCredentials(*_) >> Mock(AccountCredentials) {
+        getCredentials(*_) >> mockCredentials
+      }
+    }
+
+    def provider = new KubernetesJobProvider(mockAccountCredentialsProvider, Mock(KubernetesManifestProvider), true)
+
+    when:
+    def result = provider.getFileContentsFromPod("a", "forbidden", "c", "d")
+
+    then:
+    result == null
+    0 * mockCredentials.logs(*_)
+  }
+
   def "if getFileContentsFromPod throws an exception, then logResult == null"() {
     given:
     def mockCredentials = Mock(KubernetesCredentials) {
+      isNamespaceAllowed("b") >> true
       logs(*_) >> {
         throw new KubectlJobExecutor.KubectlException("some exception while getting logs", new Exception())
       }
