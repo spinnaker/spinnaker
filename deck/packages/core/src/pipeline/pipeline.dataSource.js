@@ -22,7 +22,10 @@ export function registerPipelineDataSources(promiseService, executionService, cl
 
   const loadPipelineConfigs = (application) => {
     const pipelineLoader = PipelineConfigService.getPipelinesForApplication(application.name);
-    const strategyLoader = PipelineConfigService.getStrategiesForApplication(application.name);
+    const strategyLoader =
+      SETTINGS.feature.strategies !== false
+        ? PipelineConfigService.getStrategiesForApplication(application.name)
+        : promiseService.resolve([]);
     return promiseService
       .all([pipelineLoader, strategyLoader])
       .then(([pipelineConfigs, strategyConfigs]) => ({ pipelineConfigs, strategyConfigs }));

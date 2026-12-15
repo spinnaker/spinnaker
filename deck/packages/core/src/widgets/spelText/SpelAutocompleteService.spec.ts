@@ -88,4 +88,33 @@ describe('SpelAutocompleteService', () => {
     helperFunctionsConfig.search('to', callbackSpy);
     expect(callbackSpy).toHaveBeenCalledWith(['toBoolean', 'toFloat', 'toInt', 'toJson', 'toBase64']);
   });
+
+  it('escapes stage names and execution values in suggestion markup', () => {
+    const payload = '<img src=x onerror=alert(1)>';
+    const pipeline = ({
+      application: 'app',
+      id: 'id',
+      name: 'pipeline',
+      stages: [{ name: payload, refId: '1', requisiteStageRefIds: [], type: 'wait' } as IStage],
+      triggers: [],
+      parameterConfig: [],
+      trigger: { type: 'manual', user: payload },
+    } as unknown) as IPipeline & IExecution;
+    const results = new SpelAutocompleteService(nativePromiseService, {} as ExecutionService).buildTextCompleteConfig(
+      pipeline,
+    );
+    const params = results.find((r) => r.id === 'params');
+    const trigger = results.find((r) => r.id === 'trigger config: manual');
+    const stageParam = vi.fn();
+    const triggerValue = vi.fn();
+    params.search('img', stageParam);
+    trigger.search('user', triggerValue);
+
+    const stageMarkup = params.template(stageParam.mock.calls[0][0][0]);
+    const valueMarkup = trigger.template(triggerValue.mock.calls[0][0][0]);
+
+    expect(stageMarkup).toBe('<span class="marker stage"></span> &lt;img src=x onerror=alert(1)&gt;');
+    expect(valueMarkup).not.toContain('<img');
+    expect(valueMarkup).toContain('title="&lt;img src=x onerror=alert(1)&gt;"');
+  });
 });

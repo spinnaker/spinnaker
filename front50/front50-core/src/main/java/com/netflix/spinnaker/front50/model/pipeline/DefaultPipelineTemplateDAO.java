@@ -46,6 +46,11 @@ public class DefaultPipelineTemplateDAO extends StorageServiceSupport<PipelineTe
   }
 
   @Override
+  public String storageKey(String id) {
+    return buildObjectKey(id);
+  }
+
+  @Override
   public PipelineTemplate create(String id, PipelineTemplate item) {
     Assert.notNull(item.getId(), "id field must NOT to be null!");
     Assert.notEmpty(item.getScopes(), "scopes field must have at least ONE scope!");

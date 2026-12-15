@@ -13,8 +13,9 @@ public class BakeManifestRequest {
   @Nullable Map<String, Object> overrides;
 
   public enum TemplateRenderer {
-    HELM2,
+    /** Deprecated: use HELM4. */
     HELM3,
+    HELM4,
     KUSTOMIZE4,
     KUSTOMIZE5,
     HELMFILE,

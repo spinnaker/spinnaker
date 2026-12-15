@@ -58,6 +58,8 @@ const multiBlockFailureMessagesEnabled =
   false;
 const onDemandClusterThreshold =
   import.meta.env.VITE_ON_DEMAND_CLUSTER_THRESHOLD || process.env.ON_DEMAND_CLUSTER_THRESHOLD || '350';
+// Defaults to enabled; set STRATEGIES_ENABLED=false to skip fetching /strategyConfigs
+const strategiesEnabled = (import.meta.env.VITE_STRATEGIES_ENABLED || process.env.STRATEGIES_ENABLED) !== 'false';
 const reduxLoggerEnabled = import.meta.env.VITE_REDUX_LOGGER === 'true' || process.env.REDUX_LOGGER === 'true';
 // On by default; set TEMPLATES_ENABLED=false to keep showing only the deprecated Guided forms.
 const templatesEnabled = !(
@@ -142,6 +144,7 @@ window.spinnakerSettings = {
     roscoMode: false,
     slack: false,
     snapshots: false,
+    strategies: strategiesEnabled,
     functions: functionsEnabled,
     helmApiVersions: helmApiVersionsEnabled,
     kubernetesRawResources: k8sRawResourcesEnabled,
