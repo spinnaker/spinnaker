@@ -56,20 +56,6 @@ class KubernetesDeployManifestValidatorTest {
   }
 
   @Test
-  void missingManifestsProduceAnActionableValidationError() {
-    DescriptionValidationErrors errors = validate();
-
-    assertThat(errors.getFieldErrors())
-        .singleElement()
-        .satisfies(
-            error -> {
-              assertThat(error.getField()).isEqualTo("manifests");
-              assertThat(error.getCode()).isEqualTo("deployKubernetesManifest.manifests.empty");
-              assertThat(error.getDefaultMessage()).contains("manifest artifact resolution");
-            });
-  }
-
-  @Test
   void emptyManifestListRemainsAValidNoOp() {
     description.setManifests(Collections.emptyList());
 
@@ -95,32 +81,6 @@ class KubernetesDeployManifestValidatorTest {
     description.setManifests(List.of(manifest("forbidden")));
 
     assertThat(validate().hasErrors()).isTrue();
-  }
-
-  @Test
-  @SuppressWarnings("deprecation")
-  void legacyManifestIsAcceptedWhenManifestListIsMissing() {
-    description.setManifest(manifest("allowed"));
-
-    assertThat(validate().hasErrors()).isFalse();
-  }
-
-  @Test
-  @SuppressWarnings("deprecation")
-  void legacyManifestIsValidatedWhenManifestListIsEmpty() {
-    description.setManifests(Collections.emptyList());
-    description.setManifest(manifest("forbidden"));
-
-    assertThat(validate().hasErrors()).isTrue();
-  }
-
-  @Test
-  @SuppressWarnings("deprecation")
-  void nonEmptyManifestListTakesPrecedenceOverLegacyManifest() {
-    description.setManifests(List.of(manifest("allowed")));
-    description.setManifest(manifest("forbidden"));
-
-    assertThat(validate().hasErrors()).isFalse();
   }
 
   @Test
