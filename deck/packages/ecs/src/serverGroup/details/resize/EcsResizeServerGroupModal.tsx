@@ -1,5 +1,4 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type {
   Application,
@@ -12,7 +11,7 @@ import {
   DeckRuntimeContext,
   FormikFormField,
   MinMaxDesiredChanges,
-  ModalClose,
+  Modal,
   noop,
   NumberInput,
   PlatformHealthOverride,
@@ -173,8 +172,7 @@ export class EcsResizeServerGroupModal extends React.Component<
             const error = this.capacityError(formik.errors as IEcsResizeServerGroupErrors);
             return (
               <>
-                <ModalClose dismiss={this.close} />
-                <Modal.Header>
+                <Modal.Header onClose={this.close}>
                   <Modal.Title>Resize {serverGroup.name}</Modal.Title>
                 </Modal.Header>
                 <Modal.Body>

@@ -1,7 +1,7 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import { ReactModal } from '../presentation/ReactModal';
+import { Modal } from '../presentation/modal';
 
 import './LoggedOutModal.less';
 

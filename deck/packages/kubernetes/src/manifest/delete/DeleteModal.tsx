@@ -2,12 +2,14 @@ import { UISref } from '@uirouter/react';
 import type { FormikProps } from 'formik';
 import { Form } from 'formik';
 import React, { useState } from 'react';
-import { Button, Modal } from 'react-bootstrap';
 
 import type { Application, IModalComponentProps, IModalProps } from '@spinnaker/core';
 import {
   ManifestWriter,
-  ModalClose,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
   robotToHuman,
   SpinFormik,
   SubmitButton,
@@ -75,21 +77,18 @@ export function DeleteModal({
   };
 
   return (
-    <Modal show={isOpen} onHide={dismissModal}>
+    <Modal isOpen={isOpen} onRequestClose={dismissModal}>
       <TaskMonitorWrapper monitor={taskMonitor} />
       <SpinFormik<IKubernetesDeleteValues>
         initialValues={initialValues}
         onSubmit={submit}
         render={(formik) => (
           <>
-            <ModalClose dismiss={dismissModal} />
-            <Modal.Header>
-              <Modal.Title>
-                Delete {robotToHuman(resource.name)} in {resource.namespace}
-              </Modal.Title>
-            </Modal.Header>
+            <ModalHeader>
+              Delete {robotToHuman(resource.name)} in {resource.namespace}
+            </ModalHeader>
             {manifestController && (
-              <div className="alert alert-warning">
+              <div className="alert alert-warning" style={{ margin: '12px 20px 0' }}>
                 Manifest is controlled by{' '}
                 <UISref
                   to="^.serverGroupManager"
@@ -105,7 +104,7 @@ export function DeleteModal({
                 and may be recreated after deletion.
               </div>
             )}
-            <Modal.Body>
+            <ModalBody>
               <Form className="form-horizontal">
                 <DeleteManifestOptionsForm
                   onOptionsChange={(options: IDeleteOptions) => onOptionChange(formik, options)}
@@ -129,10 +128,12 @@ export function DeleteModal({
                   />
                 </div>
               )}
-            </Modal.Body>
-            <Modal.Footer>
+            </ModalBody>
+            <ModalFooter>
               <UserVerification account={resource.account} onValidChange={setVerified} />
-              <Button onClick={dismissModal}>Cancel</Button>
+              <button className="btn btn-default" type="button" onClick={dismissModal}>
+                Cancel
+              </button>
               <SubmitButton
                 onClick={() => submit(formik.values)}
                 isDisabled={!formik.isValid || formik.isSubmitting || !verified}
@@ -140,7 +141,7 @@ export function DeleteModal({
                 submitting={formik.isSubmitting}
                 label={`Delete ${resource.name}`}
               />
-            </Modal.Footer>
+            </ModalFooter>
           </>
         )}
       />

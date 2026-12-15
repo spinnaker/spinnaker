@@ -96,7 +96,7 @@ describe('ConfigurePipelineTemplateModal', () => {
     const { container, dismissModal } = renderModal(v1Config());
 
     expect(screen.queryByRole('button', { name: 'Configure' })).not.toBeInTheDocument();
-    await user.click(container.querySelector('.modal-close button'));
+    await user.click(screen.getByRole('button', { name: 'Dismiss modal' }));
     expect(dismissModal).toHaveBeenCalledTimes(1);
     expect(PipelineTemplateReader.getPipelineTemplateFromSourceUrl).toHaveBeenCalledWith(
       'spinnaker://template-id',
@@ -277,7 +277,7 @@ describe('ConfigurePipelineTemplateModal', () => {
     const { container } = renderModal(v1Config());
 
     expect(await screen.findByText('Could not load pipeline template.')).toBeVisible();
-    expect(container.querySelector('.modal-close button')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dismiss modal' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Configure' })).not.toBeInTheDocument();
   });
 

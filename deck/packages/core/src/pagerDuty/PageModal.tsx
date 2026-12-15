@@ -1,6 +1,6 @@
 import { get } from 'lodash';
 import React from 'react';
-import { Button, Modal } from 'react-bootstrap';
+import { Button } from 'react-bootstrap';
 
 import type { IPageButtonProps } from './PageButton';
 import type { Application } from '../application';
@@ -11,6 +11,7 @@ import type { IRouterInjectedProps } from '../navigation/routerContext';
 import { withRouter } from '../navigation/routerContext';
 import type { IPagerDutyService } from './pagerDuty.read.service';
 import { PagerDutyWriter } from './pagerDuty.write.service';
+import { Modal } from '../presentation/modal';
 import { TaskMonitor, TaskMonitorWrapper } from '../task';
 
 export interface IPageModalProps {

@@ -131,19 +131,20 @@
 
 // default
 .execution-status {
-  color: var(--color-concrete);
+  color: var(--deck-text-muted, #475569);
+  font-weight: 600;
 }
 
 // overrides
 .execution-status-executing,
 .execution-status-running {
-  color: var(--color-accent);
+  color: var(--deck-accent-text, #0369a1);
 }
 .execution-status-terminal {
   color: var(--color-danger);
 }
 .execution-status-succeeded {
-  color: var(--color-success);
+  color: var(--deck-status-success-text, #2e7d32);
 }
 
 .execution-marker {

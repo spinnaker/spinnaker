@@ -2,14 +2,13 @@ import type { FormikActions, FormikErrors, FormikProps, FormikTouched } from 'fo
 import { Field, Form, Formik } from 'formik';
 import { get } from 'lodash';
 import * as React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { Application, IModalComponentProps } from '@spinnaker/core';
 import {
   HelpField,
   HoverablePopover,
   MapEditor,
-  ModalClose,
+  Modal,
   noop,
   ReactModal,
   SubmitButton,
@@ -301,8 +300,7 @@ export class ManualAnalysisModal extends React.Component<IManualAnalysisModalPro
           if (get(status, 'succeeded') === true) {
             return (
               <>
-                <ModalClose dismiss={dismissModal} />
-                <Modal.Header>{<h3>Analysis Started</h3>}</Modal.Header>
+                <Modal.Header onClose={dismissModal}>Analysis Started</Modal.Header>
                 <Modal.Body>
                   <p>Analysis started — check the list of reports in a few minutes to view results</p>
                 </Modal.Body>
@@ -337,8 +335,7 @@ export class ManualAnalysisModal extends React.Component<IManualAnalysisModalPro
 
           return (
             <Form className="form-horizontal">
-              <ModalClose dismiss={dismissModal} />
-              <Modal.Header>{title && <h3>{title}</h3>}</Modal.Header>
+              <Modal.Header onClose={dismissModal}>{title}</Modal.Header>
               <Modal.Body>
                 <div className="row">
                   <div className="col-md-12">

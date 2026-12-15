@@ -152,6 +152,8 @@
   --deck-danger-border: #8a3445;
   --deck-tooltip-bg: #1b2c52;
   --deck-tooltip-text: #e9f1fb;
+  --deck-backdrop: rgba(2, 6, 16, 0.72);
+  --deck-modal-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 4px 16px rgba(0, 0, 0, 0.4);
   --deck-graph-target-stroke: #67d8f0;
 
   --deck-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
@@ -186,6 +188,53 @@ body {
 .tooltip,
 .popover {
   font-family: var(--deck-font-sans);
+}
+
+.tooltip {
+  .tooltip-inner {
+    background-color: var(--deck-tooltip-bg, #132c47);
+    color: var(--deck-tooltip-text, #ffffff);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    line-height: 1.4;
+    box-shadow: var(--deck-shadow-md);
+  }
+
+  &.top .tooltip-arrow {
+    border-top-color: var(--deck-tooltip-bg, #132c47);
+  }
+  &.bottom .tooltip-arrow {
+    border-bottom-color: var(--deck-tooltip-bg, #132c47);
+  }
+  &.left .tooltip-arrow {
+    border-left-color: var(--deck-tooltip-bg, #132c47);
+  }
+  &.right .tooltip-arrow {
+    border-right-color: var(--deck-tooltip-bg, #132c47);
+  }
+}
+
+.popover {
+  border: 1px solid var(--deck-border);
+  border-radius: 8px;
+  box-shadow: var(--deck-shadow-lg);
+  color: var(--deck-text-body);
+  font-size: 12.5px;
+
+  .popover-title {
+    background-color: var(--deck-surface-subtle);
+    border-bottom: 1px solid var(--deck-border-muted);
+    border-radius: 7px 7px 0 0;
+    color: var(--deck-heading, #132c47);
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 8px 12px;
+  }
+
+  .popover-content {
+    padding: 10px 12px;
+  }
 }
 
 code,

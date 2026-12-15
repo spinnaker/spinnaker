@@ -1,6 +1,5 @@
 import { groupBy, sortBy } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 import type { Option } from 'react-select';
 import { from as observableFrom, Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
@@ -13,7 +12,7 @@ import type {
   IServerGroup,
   IServerGroupManager,
 } from '@spinnaker/core';
-import { AccountTag, ManifestReader, ModalClose, noop, robotToHuman, TetheredSelect } from '@spinnaker/core';
+import { AccountTag, ManifestReader, Modal, noop, robotToHuman, TetheredSelect } from '@spinnaker/core';
 
 export interface IManifestCopierProps {
   application: Application;
@@ -155,9 +154,8 @@ export class ManifestCopier extends React.Component<IManifestCopierProps, IManif
 
     return (
       <Modal show={this.props.show} onHide={noop}>
-        <ModalClose dismiss={this.props.onDismiss} />
         <div>
-          <Modal.Header>
+          <Modal.Header onClose={this.props.onDismiss}>
             <Modal.Title>Copy Manifest</Modal.Title>
           </Modal.Header>
           <Modal.Body>

@@ -34,7 +34,7 @@ export function PipelineConfigActions(props: IPipelineConfigActionsProps) {
 
   return (
     <Dropdown className="dropdown" id="pipeline-actions-dropdown">
-      <Dropdown.Toggle className="btn btn-sm dropdown-toggle">
+      <Dropdown.Toggle className="btn btn-sm btn-default dropdown-toggle">
         {pipeline.strategy === true ? 'Strategy' : 'Pipeline'} Actions
       </Dropdown.Toggle>
       <Dropdown.Menu className="dropdown-menu" onClick={closeDropdown}>

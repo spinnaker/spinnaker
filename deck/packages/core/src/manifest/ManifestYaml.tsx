@@ -3,8 +3,9 @@ import 'ace-builds/src-noconflict/theme-textmate';
 import { dump as dumpYaml } from 'js-yaml';
 import React from 'react';
 import AceEditor from 'react-ace';
-import { Modal } from 'react-bootstrap';
+
 import { ArtifactService } from '../pipeline/config/triggers/artifacts/ArtifactService';
+import { Modal } from '../presentation/modal';
 import { decodeUnicodeBase64 } from '../utils';
 
 type IManifestYamlProps = {
