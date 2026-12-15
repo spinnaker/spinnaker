@@ -23,6 +23,9 @@ export interface IExecutionDetailsProps {
   application: Application;
   execution: IExecution;
   now: number;
+  /** whether the execution's pipeline is one the user tracks */
+  tracked: boolean;
+  onToggleTracked: () => void;
   onSelectById: (executionId: string) => void;
   onClose: () => void;
 }
@@ -30,7 +33,15 @@ export interface IExecutionDetailsProps {
 type Tab = 'overview' | 'graph' | 'artifacts' | 'inputs' | 'json';
 const NEEDS_FULL: Tab[] = ['artifacts', 'inputs', 'json'];
 
-export function ExecutionDetails({ application, execution, now, onSelectById, onClose }: IExecutionDetailsProps) {
+export function ExecutionDetails({
+  application,
+  execution,
+  now,
+  tracked,
+  onToggleTracked,
+  onSelectById,
+  onClose,
+}: IExecutionDetailsProps) {
   const { executionService } = useDeckRuntimeServices();
   const [tab, setTab] = React.useState<Tab>('overview');
   const [full, setFull] = React.useState<IExecution>(null);
@@ -119,6 +130,12 @@ export function ExecutionDetails({ application, execution, now, onSelectById, on
         </button>
       </div>
       <h3 className="explorer-details-title">{execution.name}</h3>
+      {execution.pipelineConfigId && (
+        <label className="explorer-track-label" title="Tracked pipelines can be shown on their own">
+          <input type="checkbox" className="explorer-track-detail" checked={tracked} onChange={onToggleTracked} /> Track
+          this pipeline
+        </label>
+      )}
       <div className="explorer-mono explorer-subtle">{execution.id}</div>
       {error && <div className="alert alert-danger">{error}</div>}
 

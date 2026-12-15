@@ -468,3 +468,123 @@
 .explorer-chip-failure {
   color: #b91c1c;
 }
+
+.explorer-segment {
+  display: inline-flex;
+  border: 1px solid #d0d4da;
+  border-radius: 4px;
+  overflow: hidden;
+  button {
+    border: 0;
+    border-right: 1px solid #d0d4da;
+    background: #fff;
+    padding: 3px 10px;
+    cursor: pointer;
+    &:last-child {
+      border-right: 0;
+    }
+    &.active {
+      background: #333;
+      color: #fff;
+    }
+  }
+}
+.explorer-settings {
+  display: inline-flex;
+  gap: 8px;
+}
+.explorer-picker {
+  position: relative;
+}
+.explorer-picker-panel {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  right: 0;
+  width: 320px;
+  background: #fff;
+  border: 1px solid #d0d4da;
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+  padding: 8px;
+  .explorer-search {
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+.explorer-picker-actions {
+  display: flex;
+  gap: 12px;
+  padding: 6px 2px;
+}
+.explorer-picker-list {
+  max-height: 280px;
+  overflow-y: auto;
+}
+.explorer-picker-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 4px;
+  font-weight: normal;
+  cursor: pointer;
+  &:hover {
+    background: #f5f7fa;
+  }
+}
+.explorer-pipeline {
+  border-bottom: 1px solid #eee;
+}
+.explorer-pipeline-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  background: #fafbfc;
+  &:hover {
+    background: #f1f4f8;
+  }
+}
+.explorer-caret {
+  width: 10px;
+  color: #8a8f98;
+}
+.explorer-track {
+  margin: 0;
+}
+.explorer-pipeline-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+.explorer-pipeline-meta {
+  display: flex;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.explorer-strip {
+  display: inline-flex;
+  gap: 2px;
+}
+.explorer-strip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone, #9aa0a6);
+}
+.explorer-pipeline-runs {
+  padding-left: 18px;
+}
+.explorer-show-all {
+  margin: 6px 12px;
+}
+.explorer-track-label {
+  display: block;
+  font-weight: normal;
+  margin: 4px 0;
+}

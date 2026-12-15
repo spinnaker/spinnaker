@@ -81,14 +81,47 @@ const requisites = (i, count) => {
   return [String(i)];
 };
 
+const SERVICES = [
+  'billing',
+  'ledger',
+  'checkout',
+  'search',
+  'inventory',
+  'shipping',
+  'identity',
+  'catalog',
+  'notify',
+  'audit',
+];
+const KINDS = [
+  { suffix: 'build', trigger: 'jenkins', stages: ['jenkins:Build', 'deploy:Deploy to dev'] },
+  { suffix: 'deploy-staging', trigger: 'webhook', stages: ['bake:Bake', 'deploy:Deploy staging', 'wait:Soak'] },
+  { suffix: 'deploy-prod', trigger: 'manual', stages: ['manualJudgment:Approve', 'deploy:Deploy prod'] },
+  {
+    suffix: 'canary',
+    trigger: 'cron',
+    stages: ['deploy:Deploy canary', 'wait:Observe', 'checkPreconditions:Check metrics'],
+  },
+];
+
+/** `count` more pipeline definitions, named like a large organisation's (service-kind), for the "hundreds of pipelines" case */
+const generatedConfigs = (count) =>
+  Array.from({ length: count }, (_, i) => {
+    const service = `${SERVICES[i % SERVICES.length]}${Math.floor(i / (SERVICES.length * KINDS.length)) || ''}`;
+    const kind = KINDS[Math.floor(i / SERVICES.length) % KINDS.length];
+    return { id: `cfg-gen-${i}`, name: `${service}-${kind.suffix}`, trigger: kind.trigger, stages: kind.stages };
+  });
+
 const ulid = (n) => `01SUMMARY${String(n).padStart(8, '0')}`;
 
-export function buildScenario({ now = Date.now(), seed = 42, total = 300 } = {}) {
+export function buildScenario({ now = Date.now(), seed = 42, total = 300, extraPipelines = 0 } = {}) {
   const rnd = prng(seed);
+  const generated = generatedConfigs(extraPipelines);
+  const allConfigs = [...CONFIGS, ...generated];
   const pick = (list) => list[Math.floor(rnd() * list.length)];
   const minutes = (n) => n * 60 * 1000;
 
-  const pipelineConfigs = CONFIGS.map((c, index) => ({
+  const pipelineConfigs = allConfigs.map((c, index) => ({
     application: APPLICATION,
     id: c.id,
     index,
@@ -264,6 +297,15 @@ export function buildScenario({ now = Date.now(), seed = 42, total = 300 } = {})
     const config = CONFIGS[n % CONFIGS.length];
     const age = ['running', 'waiting'].includes(fate) ? Math.floor(rnd() * 90) : Math.floor(rnd() * 60 * 24 * 10);
     addExecution(n, config, fate, age);
+  }
+
+  // the long tail: many pipelines, most of them quiet, a few busy and a few failing
+  for (let m = 1; m <= generated.length * 2 && generated.length; m++) {
+    const config = generated[Math.floor(rnd() ** 2 * generated.length)];
+    const roll = rnd();
+    const fate = roll < 0.06 ? 'running' : roll < 0.2 ? 'failed' : 'succeeded';
+    const age = fate === 'running' ? Math.floor(rnd() * 40) : Math.floor(rnd() * 60 * 24 * 6);
+    addExecution(total + m, config, fate, age);
   }
 
   // Wire parent/child: each execution of "Promote Release" starts real children for its pipeline stages.

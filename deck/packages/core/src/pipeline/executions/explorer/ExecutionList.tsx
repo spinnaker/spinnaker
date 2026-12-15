@@ -1,11 +1,11 @@
 import React from 'react';
 
 import type { IExecution } from '../../../domain';
+import { groupByBucket } from './explorer.groups';
 import {
   executionDuration,
   formatAgo,
   formatDuration,
-  groupByDay,
   statusGlyph,
   statusLabel,
   statusTone,
@@ -19,8 +19,55 @@ export interface IExecutionListProps {
   onSelect: (execution: IExecution) => void;
 }
 
+export interface IExecutionRowProps {
+  execution: IExecution;
+  selected: boolean;
+  now: number;
+  /** inside a pipeline group the pipeline name is already known, so lead with the trigger instead */
+  compact?: boolean;
+  onSelect: (execution: IExecution) => void;
+}
+
+export function ExecutionRow({ execution, selected, now, compact, onSelect }: IExecutionRowProps) {
+  const accounts = execution.deploymentTargets || [];
+  return (
+    <div
+      role="option"
+      aria-selected={selected}
+      data-execution-id={execution.id}
+      className={`explorer-row${selected ? ' selected' : ''}`}
+      onClick={() => onSelect(execution)}
+    >
+      <span
+        className={`explorer-status-icon tone-${statusTone(execution.status)}`}
+        title={statusLabel(execution.status)}
+      >
+        {statusGlyph(execution.status)}
+      </span>
+      <div className="explorer-row-main">
+        <div className="explorer-row-title">{compact ? triggerDescription(execution) : execution.name}</div>
+        <div className="explorer-row-sub">
+          {!compact && <span className="explorer-mono">{triggerDescription(execution)}</span>}
+          {accounts.slice(0, 3).map((a) => (
+            <span key={a} className="explorer-chip">
+              {a}
+            </span>
+          ))}
+          {accounts.length > 3 && <span className="explorer-subtle">+{accounts.length - 3}</span>}
+        </div>
+      </div>
+      <div className="explorer-row-meta">
+        <div>{formatAgo(execution.buildTime || execution.startTime, now)}</div>
+        <div className="explorer-subtle">{formatDuration(executionDuration(execution, now))}</div>
+      </div>
+    </div>
+  );
+}
+
 export function ExecutionList({ executions, selectedId, now, onSelect }: IExecutionListProps) {
-  const groups = React.useMemo(() => groupByDay(executions), [executions]);
+  // buckets depend on the clock, so refresh them once a minute rather than on every tick
+  const minute = Math.floor(now / 60000);
+  const groups = React.useMemo(() => groupByBucket(executions, minute * 60000), [executions, minute]);
   if (!executions.length) {
     return <div className="explorer-empty">No executions match.</div>;
   }
@@ -32,42 +79,15 @@ export function ExecutionList({ executions, selectedId, now, onSelect }: IExecut
             <span>{group.label}</span>
             <span className="explorer-count">{group.executions.length}</span>
           </div>
-          {group.executions.map((execution) => {
-            const accounts = execution.deploymentTargets || [];
-            return (
-              <div
-                key={execution.id}
-                role="option"
-                aria-selected={execution.id === selectedId}
-                data-execution-id={execution.id}
-                className={`explorer-row${execution.id === selectedId ? ' selected' : ''}`}
-                onClick={() => onSelect(execution)}
-              >
-                <span
-                  className={`explorer-status-icon tone-${statusTone(execution.status)}`}
-                  title={statusLabel(execution.status)}
-                >
-                  {statusGlyph(execution.status)}
-                </span>
-                <div className="explorer-row-main">
-                  <div className="explorer-row-title">{execution.name}</div>
-                  <div className="explorer-row-sub">
-                    <span className="explorer-mono">{triggerDescription(execution)}</span>
-                    {accounts.slice(0, 3).map((a) => (
-                      <span key={a} className="explorer-chip">
-                        {a}
-                      </span>
-                    ))}
-                    {accounts.length > 3 && <span className="explorer-subtle">+{accounts.length - 3}</span>}
-                  </div>
-                </div>
-                <div className="explorer-row-meta">
-                  <div>{formatAgo(execution.buildTime || execution.startTime, now)}</div>
-                  <div className="explorer-subtle">{formatDuration(executionDuration(execution, now))}</div>
-                </div>
-              </div>
-            );
-          })}
+          {group.executions.map((execution) => (
+            <ExecutionRow
+              key={execution.id}
+              execution={execution}
+              selected={execution.id === selectedId}
+              now={now}
+              onSelect={onSelect}
+            />
+          ))}
         </div>
       ))}
     </div>

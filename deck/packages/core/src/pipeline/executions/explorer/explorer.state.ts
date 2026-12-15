@@ -1,0 +1,121 @@
+export type ExplorerScope = 'tracked' | 'attention' | 'all';
+export type ExplorerView = 'timeline' | 'pipeline';
+
+/** What the explorer remembers between visits. Kept small and versioned; unknown versions are ignored. */
+export interface IExplorerPrefs {
+  version: 1;
+  /** pipeline config ids (not names, so a rename keeps the pipeline tracked) */
+  tracked: string[];
+  scope?: ExplorerScope;
+  view?: ExplorerView;
+  /** explicit expand/collapse choices per pipeline config id; absent means "use the default" */
+  expanded: { [pipelineId: string]: boolean };
+}
+
+export interface IStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** Up to this many pipelines the plain recency list is the default; above it, grouping by pipeline is. */
+export const SMALL_APP_PIPELINES = 15;
+/** Up to this many pipelines, the first groups start expanded. */
+export const MEDIUM_APP_PIPELINES = 60;
+export const EXPANDED_BY_DEFAULT = 10;
+
+export const emptyPrefs = (): IExplorerPrefs => ({ version: 1, tracked: [], expanded: {} });
+
+export interface IExplorerDefaults {
+  scope: ExplorerScope;
+  view: ExplorerView;
+  /** how many of the first groups start expanded */
+  expandFirst: number;
+}
+
+/** Sane defaults by size: small apps see everything by recency; large apps see what they follow, or what needs them. */
+export function defaultsFor(pipelineCount: number, trackedCount: number): IExplorerDefaults {
+  if (pipelineCount <= SMALL_APP_PIPELINES) {
+    return { scope: trackedCount ? 'tracked' : 'all', view: 'timeline', expandFirst: 0 };
+  }
+  return {
+    scope: trackedCount ? 'tracked' : 'attention',
+    view: 'pipeline',
+    expandFirst: pipelineCount <= MEDIUM_APP_PIPELINES ? EXPANDED_BY_DEFAULT : 0,
+  };
+}
+
+/** The saved choice wins over the default. */
+export function resolvePrefs(prefs: IExplorerPrefs, pipelineCount: number) {
+  const defaults = defaultsFor(pipelineCount, prefs.tracked.length);
+  return {
+    scope: prefs.scope === 'tracked' && !prefs.tracked.length ? defaults.scope : prefs.scope || defaults.scope,
+    view: prefs.view || defaults.view,
+    expandFirst: defaults.expandFirst,
+  };
+}
+
+export function isExpanded(prefs: IExplorerPrefs, pipelineId: string, index: number, expandFirst: number): boolean {
+  return pipelineId in prefs.expanded ? prefs.expanded[pipelineId] : index < expandFirst;
+}
+
+const SCOPES = ['tracked', 'attention', 'all'];
+const VIEWS = ['timeline', 'pipeline'];
+
+/** Reads settings from untrusted text (storage or a pasted export); anything unexpected is dropped. */
+export function parsePrefs(text: string): IExplorerPrefs | null {
+  try {
+    const raw = JSON.parse(text);
+    if (!raw || raw.version !== 1) {
+      return null;
+    }
+    const prefs = emptyPrefs();
+    prefs.tracked = Array.isArray(raw.tracked)
+      ? Array.from(new Set<string>(raw.tracked.filter((id: any) => typeof id === 'string'))).slice(0, 500)
+      : [];
+    prefs.scope = SCOPES.includes(raw.scope) ? raw.scope : undefined;
+    prefs.view = VIEWS.includes(raw.view) ? raw.view : undefined;
+    Object.keys(raw.expanded || {})
+      .slice(0, 1000)
+      .forEach((id) => typeof raw.expanded[id] === 'boolean' && (prefs.expanded[id] = raw.expanded[id]));
+    return prefs;
+  } catch (e) {
+    return null;
+  }
+}
+
+const storageKey = (application: string) => `spinnaker.executionExplorer.${application}`;
+
+const browserStorage = (): IStorage | null => {
+  try {
+    return window.localStorage;
+  } catch (e) {
+    return null;
+  }
+};
+
+export function loadPrefs(application: string, storage: IStorage = browserStorage()): IExplorerPrefs {
+  try {
+    const text = storage?.getItem(storageKey(application));
+    return (text && parsePrefs(text)) || emptyPrefs();
+  } catch (e) {
+    return emptyPrefs();
+  }
+}
+
+export function savePrefs(application: string, prefs: IExplorerPrefs, storage: IStorage = browserStorage()): void {
+  try {
+    storage?.setItem(storageKey(application), JSON.stringify(prefs));
+  } catch (e) {
+    // storage may be full or disabled; the explorer still works, it just forgets
+  }
+}
+
+/** Drops ids of pipelines that no longer exist, so deleted pipelines do not pile up. */
+export function prunePrefs(prefs: IExplorerPrefs, existingIds: string[]): IExplorerPrefs {
+  const exists = new Set(existingIds);
+  const expanded: IExplorerPrefs['expanded'] = {};
+  Object.keys(prefs.expanded)
+    .filter((id) => exists.has(id))
+    .forEach((id) => (expanded[id] = prefs.expanded[id]));
+  return { ...prefs, tracked: prefs.tracked.filter((id) => exists.has(id)), expanded };
+}

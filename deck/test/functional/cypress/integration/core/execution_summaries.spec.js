@@ -11,11 +11,21 @@ describe('core: Execution summaries', () => {
   let summaryRequests;
   let fullListRequests;
   let explorer = false;
+  let extraPipelines = 0;
+
+  // a fresh page load; the flags are runtime settings, so they are switched on again each time
+  const openApp = (query = '') => {
+    cy.visit(`/${query}#/`);
+    cy.window().then((win) => {
+      win.spinnakerSettings.feature.pipelineSummaries = true;
+      win.spinnakerSettings.feature.pipelineExplorer = explorer;
+    });
+  };
 
   beforeEach(() => {
     cy.viewport(1600, 1000);
     registerDefaultFixtures();
-    scenario = buildScenario({ now: Date.now() });
+    scenario = buildScenario({ now: Date.now(), extraPipelines, total: extraPipelines ? 150 : 300 });
     summaryRequests = [];
     fullListRequests = [];
 
@@ -39,11 +49,7 @@ describe('core: Execution summaries', () => {
       req.reply([]);
     });
 
-    cy.visit('#/');
-    cy.window().then((win) => {
-      win.spinnakerSettings.feature.pipelineSummaries = true;
-      win.spinnakerSettings.feature.pipelineExplorer = explorer;
-    });
+    openApp();
   });
 
   it('renders a busy application from summaries only', () => {
@@ -189,6 +195,73 @@ describe('core: Execution summaries', () => {
       cy.get('.explorer-node').eq(1).click();
       cy.get('.explorer-stage-panel').should('exist');
       cy.screenshot('explorer-dependency-graph', { capture: 'viewport' });
+    });
+  });
+
+  describe('explorer in a large application (150+ pipelines)', () => {
+    before(() => {
+      explorer = true;
+      extraPipelines = 150;
+    });
+    after(() => {
+      explorer = false;
+      extraPipelines = 0;
+    });
+
+    it('defaults to pipelines needing attention, collapsed, instead of one long list', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('.explorer-pipeline', { timeout: 20000 }).should('have.length.greaterThan', 5);
+      cy.get('[data-view="pipeline"]').should('have.class', 'active');
+      cy.get('[data-scope="attention"]').should('have.class', 'active');
+      cy.get('.explorer-pipeline-runs').should('not.exist');
+      cy.screenshot('explorer-large-app-default', { capture: 'viewport' });
+    });
+
+    it('tracks a pipeline from its header, keeps it across reloads and loads only tracked pipelines', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('.explorer-pipeline', { timeout: 20000 }).should('exist');
+      cy.get('.explorer-pipeline .explorer-track').first().check();
+      // ticking a box must not change the scope under the user's feet
+      cy.get('[data-scope="attention"]').should('have.class', 'active');
+      cy.get('.explorer-pipeline .explorer-track').eq(1).check();
+      cy.get('[data-scope="tracked"]').click();
+      openApp('?again');
+      cy.window().then((win) => (win.location.hash = '#/applications/payments/executions'));
+      cy.get('[data-scope="tracked"]', { timeout: 20000 }).should('have.class', 'active');
+      cy.get('.explorer-pipeline').should('have.length', 2);
+      cy.get('.explorer-pipeline-header').first().click();
+      cy.get('.explorer-pipeline-runs').should('exist');
+      cy.then(() => {
+        const scoped = summaryRequests.filter((q) => q.pipelineConfigIds);
+        expect(scoped.length, 'requests scoped to tracked pipelines').to.be.greaterThan(0);
+        expect(scoped[scoped.length - 1].pipelineConfigIds.split(',')).to.have.length(2);
+      });
+      cy.screenshot('explorer-large-app-tracked', { capture: 'viewport' });
+    });
+
+    it('tracks from the details pane and finds pipelines in a searchable picker', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('.explorer-pipeline-header', { timeout: 20000 }).first().click();
+      cy.get('.explorer-pipeline-runs .explorer-row').first().click();
+      cy.contains('label', 'Track this pipeline').find('input').check();
+      cy.get('.explorer-pipeline .explorer-track:checked').should('have.length', 1);
+      cy.contains('.explorer-select', 'All pipelines').click();
+      cy.get('.explorer-picker-panel .explorer-search').type('prod');
+      cy.get('.explorer-picker-item').should('have.length.greaterThan', 3);
+      cy.screenshot('explorer-large-app-picker', { capture: 'viewport' });
+    });
+
+    it('switches to the timeline of everything with time buckets', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('[data-view="timeline"]').click();
+      cy.get('[data-scope="all"]').click();
+      cy.get('.explorer-row', { timeout: 20000 }).should('exist');
+      cy.get('.explorer-day-header').first().should('contain.text', 'Running now');
+      cy.screenshot('explorer-large-app-timeline', { capture: 'viewport' });
     });
   });
 });
