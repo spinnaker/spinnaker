@@ -309,6 +309,22 @@ public class KubernetesCredentials {
     return Optional.ofNullable(crdSupplier.get().get(kubernetesKind));
   }
 
+  /**
+   * Whether this account's {@code namespaces} and {@code omitNamespaces} configuration permits
+   * access to the given namespace. An empty namespace (a cluster-scoped resource) is not restricted
+   * by either setting. Callers acting for a user must resolve an unset namespace of a namespaced
+   * kind first, see {@link KubernetesCoordinates#withDefaultedNamespace}.
+   */
+  public boolean isNamespaceAllowed(@Nonnull String namespace) {
+    if (namespace.isEmpty()) {
+      return true;
+    }
+    if (!namespaces.isEmpty() && !namespaces.contains(namespace)) {
+      return false;
+    }
+    return !omitNamespaces.contains(namespace);
+  }
+
   @Nonnull
   public ImmutableList<KubernetesKind> getGlobalKinds() {
     return kindRegistry.getGlobalKinds().stream()
