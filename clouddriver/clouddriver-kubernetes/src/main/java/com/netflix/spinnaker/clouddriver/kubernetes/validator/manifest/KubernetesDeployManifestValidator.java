@@ -56,6 +56,10 @@ public class KubernetesDeployManifestValidator
       if (!util.validateCredentials(provider, description.getAccount(), manifest)) {
         return;
       }
+
+      if (!util.validateListItemNamespaces(provider, description.getAccount(), manifest)) {
+        return;
+      }
     }
   }
 }

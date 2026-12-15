@@ -68,8 +68,22 @@ public class KubernetesManifestProvider {
 
     KubernetesCoordinates coords;
     try {
-      coords = KubernetesCoordinates.builder().namespace(location).fullResourceName(name).build();
+      coords =
+          KubernetesCoordinates.builder()
+              .namespace(location)
+              .fullResourceName(name)
+              .build()
+              .withDefaultedNamespace(credentials);
     } catch (IllegalArgumentException e) {
+      return null;
+    }
+
+    if (!credentials.isNamespaceAllowed(coords.getNamespace())) {
+      log.warn(
+          "Refusing to read {} in account {}: namespace {} is not permitted by the account",
+          name,
+          account,
+          coords.getNamespace());
       return null;
     }
 
@@ -121,7 +135,7 @@ public class KubernetesManifestProvider {
         .getCredentials(account)
         .map(
             credentials ->
-                credentials.list(kubernetesKind, location).stream()
+                listPermitted(credentials, kubernetesKind, location).stream()
                     .filter(
                         m ->
                             cluster.equals(KubernetesManifestAnnotater.getManifestCluster(m))
@@ -146,7 +160,7 @@ public class KubernetesManifestProvider {
         .getCredentials(account)
         .map(
             credentials ->
-                credentials.list(kubernetesKind, location).stream()
+                listPermitted(credentials, kubernetesKind, location).stream()
                     .filter(
                         m ->
                             cluster.equals(KubernetesManifestAnnotater.getManifestCluster(m))
@@ -155,6 +169,31 @@ public class KubernetesManifestProvider {
                     .map(KubernetesCoordinates::fromManifest)
                     .collect(Collectors.toList()))
         .orElseThrow(() -> new IllegalArgumentException("Unable to resolve account: " + account));
+  }
+
+  /**
+   * Lists the kind in the namespace, or returns nothing if the account doesn't permit access to the
+   * namespace. An unset namespace of a namespaced kind is resolved to the default namespace rather
+   * than listing every namespace.
+   */
+  private ImmutableList<KubernetesManifest> listPermitted(
+      KubernetesCredentials credentials, KubernetesKind kind, String location) {
+    String namespace =
+        KubernetesCoordinates.builder()
+            .kind(kind)
+            .namespace(location)
+            .build()
+            .withDefaultedNamespace(credentials)
+            .getNamespace();
+    if (!credentials.isNamespaceAllowed(namespace)) {
+      log.warn(
+          "Refusing to list {} in account {}: namespace {} is not permitted by the account",
+          kind,
+          credentials.getAccountName(),
+          namespace);
+      return ImmutableList.of();
+    }
+    return credentials.list(kind, namespace);
   }
 
   public enum Sort {
