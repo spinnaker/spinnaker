@@ -120,14 +120,45 @@
       height: 100%;
     }
 
+    // Prevent Bootstrap .container / .container-fluid auto margins from shrinking
+    // flex items to fit-content inside the modal's vertical flex layout.
+    .container-fluid,
+    .container {
+      width: 100%;
+      margin-left: 0;
+      margin-right: 0;
+    }
+
     // Ensure bridged legacy Bootstrap modal children and Formik forms fill flex height cleanly
     > form,
-    > div:not(.ModalHeader):not(.ModalBody):not(.ModalFooter):not(.modal-header):not(.modal-body):not(.modal-footer) {
+    > div:not(.ModalHeader):not(.ModalBody):not(.ModalFooter):not(.modal-header):not(.modal-body):not(.modal-footer):not(.modal-close) {
       display: flex;
       flex-direction: column;
+      width: 100%;
       min-height: 0;
       max-height: 100%;
       flex: 1 1 auto;
+
+      &.container-fluid,
+      &.container {
+        padding-left: 0;
+        padding-right: 0;
+      }
+
+      > form {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        min-height: 0;
+        max-height: 100%;
+        flex: 1 1 auto;
+
+        &.container-fluid,
+        &.container {
+          padding-left: 0;
+          padding-right: 0;
+        }
+      }
     }
 
     .modal-header {

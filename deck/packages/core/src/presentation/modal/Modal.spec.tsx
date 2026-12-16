@@ -99,4 +99,77 @@ describe('Modal', () => {
       document.removeEventListener('click', documentClick);
     }
   });
+
+  it('stretches container-fluid modal forms, nested modal-page forms, and bodies to full modal width', () => {
+    render(
+      <>
+        <Modal show={true} onHide={vi.fn()} dialogClassName="modal-lg" animation={false}>
+          <form className="container-fluid form-horizontal" data-testid="direct-form">
+            <Modal.Header>
+              <Modal.Title>Edit Application</Modal.Title>
+            </Modal.Header>
+            <Modal.Body className="container-fluid">Fields</Modal.Body>
+          </form>
+        </Modal>
+        <Modal show={true} onHide={vi.fn()} dialogClassName="modal-lg" animation={false}>
+          <div className="modal-page">
+            <Modal.Header>
+              <Modal.Title>New Application</Modal.Title>
+            </Modal.Header>
+            <form className="container-fluid" data-testid="nested-form">
+              <Modal.Body>Fields</Modal.Body>
+            </form>
+          </div>
+        </Modal>
+      </>,
+    );
+
+    const directForm = screen.getByTestId('direct-form');
+    const directDialogStyle = window.getComputedStyle(directForm.closest('.sp-dialog-content'));
+    const directFormStyle = window.getComputedStyle(directForm);
+    expect(directFormStyle.width).toBe(directDialogStyle.width);
+    expect(directFormStyle.marginLeft).toBe('0px');
+    expect(directFormStyle.marginRight).toBe('0px');
+    expect(directFormStyle.paddingLeft).toBe('0px');
+    expect(directFormStyle.paddingRight).toBe('0px');
+
+    const nestedForm = screen.getByTestId('nested-form');
+    const nestedDialogStyle = window.getComputedStyle(nestedForm.closest('.sp-dialog-content'));
+    const nestedFormStyle = window.getComputedStyle(nestedForm);
+    expect(nestedFormStyle.display).toBe('flex');
+    expect(nestedFormStyle.flexDirection).toBe('column');
+    expect(nestedFormStyle.width).toBe(nestedDialogStyle.width);
+    expect(nestedFormStyle.marginLeft).toBe('0px');
+    expect(nestedFormStyle.marginRight).toBe('0px');
+    expect(nestedFormStyle.paddingLeft).toBe('0px');
+    expect(nestedFormStyle.paddingRight).toBe('0px');
+
+    const bodyStyle = window.getComputedStyle(directForm.querySelector('.ModalBody'));
+    expect(bodyStyle.width).toBe(directDialogStyle.width);
+    expect(bodyStyle.marginLeft).toBe('0px');
+    expect(bodyStyle.marginRight).toBe('0px');
+  });
+
+  it('does not stretch a direct legacy .modal-close wrapper to full modal width', () => {
+    render(
+      <Modal show={true} onHide={vi.fn()} dialogClassName="modal-lg" animation={false}>
+        <div className="modal-close close-button pull-right" data-testid="legacy-close">
+          <button type="button" aria-label="Close">
+            ×
+          </button>
+        </div>
+        <Modal.Header closeButton={false}>
+          <Modal.Title>Fragment Modal</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>Body</Modal.Body>
+      </Modal>,
+    );
+
+    const legacyClose = screen.getByTestId('legacy-close');
+    const closeStyle = window.getComputedStyle(legacyClose);
+    expect(closeStyle.display).not.toBe('flex');
+    expect(closeStyle.flexDirection).not.toBe('column');
+    expect(closeStyle.flexGrow).not.toBe('1');
+    expect(closeStyle.position).toBe('absolute');
+  });
 });
