@@ -19,8 +19,11 @@ package com.netflix.spinnaker.kork.expressions;
 import static java.lang.String.format;
 import static java.util.Collections.emptySet;
 import static java.util.stream.Collectors.toSet;
+import static org.apache.commons.lang3.StringUtils.abbreviate;
 
+import com.google.common.hash.Hashing;
 import com.netflix.spinnaker.kork.annotations.VisibleForTesting;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Function;
 import java.util.regex.Matcher;
@@ -33,15 +36,31 @@ import org.springframework.expression.Expression;
 import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.ParserContext;
 import org.springframework.expression.common.CompositeStringExpression;
+import org.springframework.expression.common.LiteralExpression;
 
 public class ExpressionTransform {
   private final Logger logger = LoggerFactory.getLogger(ExpressionTransform.class);
+
+  /**
+   * Upper bound on an evaluation summary key. Keys become JSON field names when the stage context
+   * is persisted, so they must stay well below Jackson's {@code maxNameLength}.
+   */
+  static final int MAX_SUMMARY_KEY_LENGTH = 1024;
+
+  /** Upper bound on the source/field portion embedded in an evaluation summary description. */
+  static final int MAX_DESCRIPTION_SOURCE_LENGTH = 256;
+
+  /** Upper bound on an evaluation summary description. */
+  static final int MAX_DESCRIPTION_LENGTH = 4096;
+
+  private static final String TRUNCATED = "...[truncated]";
 
   private final ParserContext parserContext;
   private final ExpressionParser parser;
   private final Function<String, String> stringExpressionPreprocessor;
   private final Collection<Class<?>> typesToStringify;
   private final boolean dashedIdentifierSupportEnabled;
+  private final boolean legacyEvaluationSummary;
 
   public ExpressionTransform(
       ParserContext parserContext,
@@ -63,11 +82,34 @@ public class ExpressionTransform {
       Function<String, String> stringExpressionPreprocessor,
       boolean dashedIdentifierSupportEnabled,
       Class<?>... typesToStringify) {
+    this(
+        parserContext,
+        parser,
+        stringExpressionPreprocessor,
+        dashedIdentifierSupportEnabled,
+        false,
+        typesToStringify);
+  }
+
+  /**
+   * @param legacyEvaluationSummary when {@code true}, failures are recorded in the {@link
+   *     ExpressionEvaluationSummary} keyed by the whole (uncapped) expression string, as they were
+   *     before summaries were capped. Scheduled for removal in 2027.1.0.
+   */
+  // TODO: remove the legacyEvaluationSummary parameter in 2027.1.0.
+  public ExpressionTransform(
+      ParserContext parserContext,
+      ExpressionParser parser,
+      Function<String, String> stringExpressionPreprocessor,
+      boolean dashedIdentifierSupportEnabled,
+      boolean legacyEvaluationSummary,
+      Class<?>... typesToStringify) {
     this.parserContext = parserContext;
     this.parser = parser;
     this.stringExpressionPreprocessor = stringExpressionPreprocessor;
     this.typesToStringify = Arrays.asList(typesToStringify);
     this.dashedIdentifierSupportEnabled = dashedIdentifierSupportEnabled;
+    this.legacyEvaluationSummary = legacyEvaluationSummary;
   }
 
   private static Stream<?> flatten(Object o) {
@@ -175,21 +217,28 @@ public class ExpressionTransform {
       String preprocessed = stringExpressionPreprocessor.apply(source.toString());
       Object result = null;
       String escapedExpressionString = null;
+      Expression parsedExpression = null;
+      Expression currentSubExpression = null;
+      List<String> unresolvedSubExpressions = new ArrayList<>();
       Throwable exception = null;
       try {
         Expression exp = parser.parseExpression(preprocessed, parserContext);
+        parsedExpression = exp;
         escapedExpressionString = escapeExpression(exp);
         if (exp instanceof CompositeStringExpression) {
           StringBuilder sb = new StringBuilder();
           Expression[] expressions = ((CompositeStringExpression) exp).getExpressions();
           for (Expression e : expressions) {
+            currentSubExpression = e;
             String value = e.getValue(evaluationContext, String.class);
             if (value == null) {
               value = String.format("${%s}", e.getExpressionString());
               hasUnresolvedExpressions = true;
+              unresolvedSubExpressions.add(e.getExpressionString());
             }
             sb.append(value);
           }
+          currentSubExpression = null;
 
           result = sb.toString();
         } else {
@@ -203,6 +252,8 @@ public class ExpressionTransform {
         if (rewritten.isPresent()) {
           try {
             Expression retryExpression = parser.parseExpression(rewritten.get(), parserContext);
+            parsedExpression = retryExpression;
+            currentSubExpression = null;
             escapedExpressionString = escapeExpression(retryExpression);
             result = retryExpression.getValue(evaluationContext);
           } catch (Exception retryException) {
@@ -216,41 +267,34 @@ public class ExpressionTransform {
       } finally {
         Set keys = getKeys(source, additionalContext);
         Object fields = !keys.isEmpty() ? keys : preprocessed;
-        String errorDescription = format("Failed to evaluate %s ", fields);
         escapedExpressionString =
             escapedExpressionString != null
                 ? escapedExpressionString
                 : escapeSimpleExpression(source.toString());
-        if (exception != null) {
-          Throwable originalException = unwrapOriginalException(exception);
-          if (originalException == null
-              || originalException.getMessage() == null
-              || originalException.getMessage().contains(exception.getMessage())) {
-            errorDescription += exception.getMessage();
-          } else {
-            errorDescription += originalException.getMessage() + " - " + exception.getMessage();
-          }
-
-          summary.add(
+        if (legacyEvaluationSummary) {
+          addLegacySummaryEntries(
+              summary,
               escapedExpressionString,
-              ExpressionEvaluationSummary.Result.Level.ERROR,
-              errorDescription.replaceAll("\\$", ""),
-              Optional.ofNullable(originalException).map(Object::getClass).orElse(null));
-
-          result = source;
-        } else if (result == null || hasUnresolvedExpressions) {
-          summary.add(
+              fields,
+              exception,
+              result,
+              hasUnresolvedExpressions);
+        } else {
+          addSummaryEntries(
+              summary,
+              parsedExpression,
               escapedExpressionString,
-              ExpressionEvaluationSummary.Result.Level.INFO,
-              format("%s: %s not found", errorDescription, escapedExpressionString),
-              null);
-
-          if (result == null) {
-            result = source;
-          }
+              fields,
+              exception,
+              currentSubExpression,
+              unresolvedSubExpressions,
+              result);
         }
 
-        summary.appendAttempted(escapedExpressionString);
+        if (exception != null || result == null) {
+          result = source;
+        }
+
         summary.incrementTotalEvaluated();
       }
 
@@ -262,6 +306,133 @@ public class ExpressionTransform {
     }
 
     return source;
+  }
+
+  /**
+   * Records summary entries for one evaluated source string. Composite expressions are reported per
+   * failing {@code ${...}} sub-expression rather than by the whole string, and keys and
+   * descriptions are capped so a failure on a large string cannot bloat the summary.
+   */
+  private void addSummaryEntries(
+      ExpressionEvaluationSummary summary,
+      Expression parsedExpression,
+      String escapedExpressionString,
+      Object fields,
+      Throwable exception,
+      Expression failingSubExpression,
+      List<String> unresolvedSubExpressions,
+      Object result) {
+    if (parsedExpression instanceof CompositeStringExpression) {
+      for (Expression e : ((CompositeStringExpression) parsedExpression).getExpressions()) {
+        if (!(e instanceof LiteralExpression)) {
+          summary.appendAttempted(summaryKey(e.getExpressionString()));
+        }
+      }
+    } else {
+      summary.appendAttempted(summaryKey(escapedExpressionString));
+    }
+
+    String errorDescription =
+        format(
+            "Failed to evaluate %s ",
+            abbreviate(String.valueOf(fields), TRUNCATED, MAX_DESCRIPTION_SOURCE_LENGTH));
+    if (exception != null) {
+      String failedExpression =
+          failingSubExpression != null
+              ? failingSubExpression.getExpressionString()
+              : escapedExpressionString;
+      Throwable originalException = unwrapOriginalException(exception);
+      summary.add(
+          summaryKey(failedExpression),
+          ExpressionEvaluationSummary.Result.Level.ERROR,
+          abbreviate(
+              (errorDescription + exceptionMessage(exception, originalException))
+                  .replaceAll("\\$", ""),
+              TRUNCATED,
+              MAX_DESCRIPTION_LENGTH),
+          Optional.ofNullable(originalException).map(Object::getClass).orElse(null));
+    } else if (!unresolvedSubExpressions.isEmpty()) {
+      for (String unresolved : unresolvedSubExpressions) {
+        summary.add(
+            summaryKey(unresolved),
+            ExpressionEvaluationSummary.Result.Level.INFO,
+            abbreviate(
+                format(
+                    "%s: %s not found",
+                    errorDescription,
+                    abbreviate(unresolved, TRUNCATED, MAX_DESCRIPTION_SOURCE_LENGTH)),
+                TRUNCATED,
+                MAX_DESCRIPTION_LENGTH),
+            null);
+      }
+    } else if (result == null) {
+      summary.add(
+          summaryKey(escapedExpressionString),
+          ExpressionEvaluationSummary.Result.Level.INFO,
+          abbreviate(
+              format(
+                  "%s: %s not found",
+                  errorDescription,
+                  abbreviate(escapedExpressionString, TRUNCATED, MAX_DESCRIPTION_SOURCE_LENGTH)),
+              TRUNCATED,
+              MAX_DESCRIPTION_LENGTH),
+          null);
+    }
+  }
+
+  /** Records summary entries exactly as they were recorded before summaries were capped. */
+  // TODO: remove in 2027.1.0 along with ExpressionProperties#legacyEvaluationSummary.
+  private void addLegacySummaryEntries(
+      ExpressionEvaluationSummary summary,
+      String escapedExpressionString,
+      Object fields,
+      Throwable exception,
+      Object result,
+      boolean hasUnresolvedExpressions) {
+    String errorDescription = format("Failed to evaluate %s ", fields);
+    if (exception != null) {
+      Throwable originalException = unwrapOriginalException(exception);
+      errorDescription += exceptionMessage(exception, originalException);
+
+      summary.add(
+          escapedExpressionString,
+          ExpressionEvaluationSummary.Result.Level.ERROR,
+          errorDescription.replaceAll("\\$", ""),
+          Optional.ofNullable(originalException).map(Object::getClass).orElse(null));
+    } else if (result == null || hasUnresolvedExpressions) {
+      summary.add(
+          escapedExpressionString,
+          ExpressionEvaluationSummary.Result.Level.INFO,
+          format("%s: %s not found", errorDescription, escapedExpressionString),
+          null);
+    }
+
+    summary.appendAttempted(escapedExpressionString);
+  }
+
+  private static String exceptionMessage(Throwable exception, Throwable originalException) {
+    if (originalException == null
+        || originalException.getMessage() == null
+        || originalException.getMessage().contains(exception.getMessage())) {
+      return exception.getMessage();
+    }
+    return originalException.getMessage() + " - " + exception.getMessage();
+  }
+
+  /**
+   * Caps a summary key at {@link #MAX_SUMMARY_KEY_LENGTH}. Over-long keys keep a readable prefix
+   * and gain a hash of the full value, so distinct expressions sharing a prefix still map to
+   * distinct keys. Idempotent: a key already within the limit is returned unchanged.
+   */
+  @VisibleForTesting
+  static String summaryKey(String expression) {
+    if (expression == null || expression.length() <= MAX_SUMMARY_KEY_LENGTH) {
+      return expression;
+    }
+
+    String hash = Hashing.sha256().hashString(expression, StandardCharsets.UTF_8).toString();
+    return abbreviate(
+        expression, "...[sha256:" + hash.substring(0, 16) + "]", MAX_SUMMARY_KEY_LENGTH);
   }
 
   private boolean isExpression(Object obj) {
