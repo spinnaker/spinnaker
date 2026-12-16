@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 
+import '../../modal/modals.less';
 import { Modal } from './Modal';
 
 describe('Modal', () => {
@@ -171,5 +172,37 @@ describe('Modal', () => {
     expect(closeStyle.flexDirection).not.toBe('column');
     expect(closeStyle.flexGrow).not.toBe('1');
     expect(closeStyle.position).toBe('absolute');
+  });
+
+  it('constrains task monitor overlay modals within the dialog so the footer stays visible', () => {
+    render(
+      <Modal show={true} onHide={vi.fn()} animation={false}>
+        <div>
+          <div className="overlay overlay-modal vertical" data-testid="task-overlay">
+            <Modal.Header closeButton={false}>
+              <Modal.Title>Scaling deployment</Modal.Title>
+            </Modal.Header>
+            <Modal.Body>Task status</Modal.Body>
+            <Modal.Footer>
+              <button type="button" className="btn btn-primary">
+                Close
+              </button>
+            </Modal.Footer>
+          </div>
+          <Modal.Header>
+            <Modal.Title>Confirm</Modal.Title>
+          </Modal.Header>
+          <Modal.Body>Short body</Modal.Body>
+        </div>
+      </Modal>,
+    );
+
+    const overlay = screen.getByTestId('task-overlay');
+    const overlayStyle = window.getComputedStyle(overlay);
+    expect(overlayStyle.display).toBe('flex');
+    expect(overlayStyle.flexDirection).toBe('column');
+    expect(overlayStyle.minHeight).toBe('0px');
+    expect(overlayStyle.maxHeight).toBe('100%');
+    expect(overlayStyle.overflow).toBe('hidden');
   });
 });

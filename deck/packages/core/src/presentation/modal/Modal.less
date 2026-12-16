@@ -120,6 +120,14 @@
       height: 100%;
     }
 
+    &:has(.overlay-modal) {
+      min-height: ~'min(450px, calc(100vh - 48px))';
+
+      @media screen and (max-width: 768px) {
+        min-height: ~'min(450px, calc(100vh - 24px))';
+      }
+    }
+
     // Prevent Bootstrap .container / .container-fluid auto margins from shrinking
     // flex items to fit-content inside the modal's vertical flex layout.
     .container-fluid,
