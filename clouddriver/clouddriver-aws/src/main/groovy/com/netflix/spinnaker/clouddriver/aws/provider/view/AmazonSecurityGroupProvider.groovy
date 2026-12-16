@@ -18,7 +18,9 @@ package com.netflix.spinnaker.clouddriver.aws.provider.view
 
 import software.amazon.awssdk.services.ec2.model.IpPermission
 import software.amazon.awssdk.services.ec2.model.SecurityGroup
+import software.amazon.awssdk.services.ec2.model.Tag
 import software.amazon.awssdk.services.ec2.model.UserIdGroupPair
+import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.netflix.spinnaker.cats.cache.Cache
 import com.netflix.spinnaker.cats.cache.CacheData
@@ -182,7 +184,8 @@ class AmazonSecurityGroupProvider implements SecurityGroupProvider<AmazonSecurit
       accountName: account,
       region: region,
       inboundRules: inboundRules,
-      tags: securityGroup.tags
+      // the cached attributes hold plain maps; AWS SDK v2 Tag can only be serialized from a real Tag
+      tags: objectMapper.convertValue(securityGroup.tags, new TypeReference<List<Tag>>() {})
     )
   }
 
