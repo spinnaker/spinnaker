@@ -16,14 +16,17 @@
 
 package com.netflix.spinnaker.orca.pipeline.util
 
+import com.netflix.spinnaker.kork.dynamicconfig.DynamicConfigService
 import com.netflix.spinnaker.kork.expressions.ExpressionEvaluationSummary
 import com.netflix.spinnaker.kork.expressions.ExpressionTransform
 import com.netflix.spinnaker.kork.expressions.SpelHelperFunctionException
+import com.netflix.spinnaker.kork.expressions.config.ExpressionProperties
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus
 import com.netflix.spinnaker.orca.api.pipeline.models.PipelineExecution
 import com.netflix.spinnaker.orca.jackson.OrcaObjectMapper
 import com.netflix.spinnaker.orca.pipeline.expressions.functions.UrlExpressionFunctionProvider
 import com.netflix.spinnaker.orca.pipeline.model.*
+import org.pf4j.DefaultPluginManager
 import org.springframework.expression.spel.SpelEvaluationException
 import spock.lang.Specification
 import spock.lang.Subject
@@ -91,10 +94,34 @@ class ContextParameterProcessorSpec extends Specification {
 
     where:
     value                                        | evaluatedValue                    | errorCount
-    'a.${ENV1}.b.${ENV2}'                        | 'a.${ENV1}.b.${ENV2}'             | 1
+    'a.${ENV1}.b.${ENV2}'                        | 'a.${ENV1}.b.${ENV2}'             | 2
     'a.${ENV1}.b.${replaceMe}'                   | 'a.${ENV1}.b.newValue'            | 1
     'a.${replaceMe}.b.${replaceMe}'              | 'a.newValue.b.newValue'           | 0
     'a.${\'${ESCAPED_LITERAL}\'}.b.${replaceMe}' | 'a.${ESCAPED_LITERAL}.b.newValue' | 0
+  }
+
+  def "should key partially evaluated composite expressions by the unresolved sub-expressions"() {
+    when:
+    def result = contextParameterProcessor.process(['test': 'a.${ENV1}.b.${ENV2}'], [:], true)
+    def summary = result.expressionEvaluationSummary as Map<String, List>
+
+    then:
+    summary.keySet() == ['ENV1', 'ENV2'] as Set
+  }
+
+  // TODO: remove in 2027.1.0 along with expression.legacy-evaluation-summary.enabled
+  def "should key composite expressions by the whole string when the legacy evaluation summary is enabled"() {
+    given:
+    def expressionProperties = new ExpressionProperties()
+    expressionProperties.legacyEvaluationSummary.enabled = true
+    def processor = new ContextParameterProcessor([], new DefaultPluginManager(), DynamicConfigService.NOOP, expressionProperties)
+
+    when:
+    def result = processor.process(['test': 'a.${ENV1}.b.${ENV2}'], [:], true)
+    def summary = result.expressionEvaluationSummary as Map<String, List>
+
+    then:
+    summary.keySet() == ['a.ENV1.b.ENV2'] as Set
   }
 
   @Unroll

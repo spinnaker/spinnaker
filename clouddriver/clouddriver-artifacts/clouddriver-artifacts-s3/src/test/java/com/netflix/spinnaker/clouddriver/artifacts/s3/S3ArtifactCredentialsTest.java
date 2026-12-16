@@ -32,13 +32,12 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.netflix.spectator.api.Counter;
-import com.netflix.spectator.api.DefaultRegistry;
-import com.netflix.spectator.api.Registry;
-import com.netflix.spectator.api.Tag;
-import com.netflix.spectator.aws2.SpectatorExecutionInterceptor;
 import com.netflix.spinnaker.kork.artifacts.model.Artifact;
 import com.netflix.spinnaker.kork.web.exceptions.NotFoundException;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Metrics;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -111,12 +110,15 @@ class S3ArtifactCredentialsTest {
   private final S3ArtifactProviderProperties s3ArtifactProviderProperties =
       new S3ArtifactProviderProperties();
 
-  static Registry registry = new DefaultRegistry();
+  static MeterRegistry registry = new SimpleMeterRegistry();
 
   @BeforeAll
   static void setupOnce() {
     assumeTrue(DockerClientFactory.instance().isDockerAvailable());
     ministack.start();
+    // kork-aws's MicrometerExecutionInterceptor is attached to every v2 client through the SDK's
+    // global interceptor discovery, and records to Metrics.globalRegistry.
+    Metrics.addRegistry(registry);
     s3Client =
         S3Client.builder()
             .endpointOverride(URI.create(ministack.getEndpoint()))
@@ -130,7 +132,6 @@ class S3ArtifactCredentialsTest {
                     .addExecutionInterceptor(
                         new S3ArtifactCredentials.S3ArtifactRequestInterceptor(
                             "my-s3-account", new S3ArtifactProviderProperties()))
-                    .addExecutionInterceptor(new SpectatorExecutionInterceptor(registry))
                     .build())
             .build();
 
@@ -145,6 +146,11 @@ class S3ArtifactCredentialsTest {
 
   @Test
   void normalDownload() throws IOException {
+    // The registry is shared across tests, and other tests also call GetObject, so compare counts
+    // before and after rather than relying on test order.
+    long successBefore = getObjectCount("true");
+    long failureBefore = getObjectCount("false");
+
     S3ArtifactCredentials s3ArtifactCredentials =
         new S3ArtifactCredentials(account, s3Client, s3ArtifactProviderProperties);
     try (InputStream artifactStream = s3ArtifactCredentials.download(artifact)) {
@@ -152,13 +158,38 @@ class S3ArtifactCredentialsTest {
       assertEquals(CONTENTS, actual);
     }
 
-    // Verify that metrics were reported
-    assertThat(registry.counters()).hasSize(3);
-    Counter counter = registry.counters().findFirst().orElseThrow(AssertionError::new);
-    assertThat(counter.id().name()).isEqualTo("ipc.client.call");
-    assertThat(counter.id().tags()).contains(Tag.of("http.status", "200"));
-    assertThat(counter.actualCount()).isEqualTo(1);
-    assertThat(registry.timers()).hasSize(3);
+    // Verify that exactly one successful GetObject call was timed
+    Timer timer = getObjectTimer("true");
+    assertThat(timer).isNotNull();
+    assertThat(timer.count()).isEqualTo(successBefore + 1);
+    assertThat(timer.totalTime(TimeUnit.NANOSECONDS)).isPositive();
+    assertThat(getObjectCount("false")).isEqualTo(failureBefore);
+
+    // The calls made in setupOnce went through the same interceptor
+    assertThat(
+            registry
+                .find("aws.sdk.v2.apiCallDuration")
+                .tags("service", "S3", "operation", "CreateBucket", "success", "true")
+                .timer())
+        .isNotNull();
+    assertThat(
+            registry
+                .find("aws.sdk.v2.apiCallDuration")
+                .tags("service", "S3", "operation", "PutObject", "success", "true")
+                .timer())
+        .isNotNull();
+  }
+
+  private static Timer getObjectTimer(String success) {
+    return registry
+        .find("aws.sdk.v2.apiCallDuration")
+        .tags("service", "S3", "operation", "GetObject", "success", success)
+        .timer();
+  }
+
+  private static long getObjectCount(String success) {
+    Timer timer = getObjectTimer(success);
+    return timer == null ? 0 : timer.count();
   }
 
   @Test
@@ -281,8 +312,8 @@ class S3ArtifactCredentialsTest {
 
   static class TestConfiguration {
     @Bean
-    Registry registry() {
-      return new DefaultRegistry();
+    MeterRegistry registry() {
+      return new SimpleMeterRegistry();
     }
   }
 }
