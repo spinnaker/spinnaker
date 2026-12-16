@@ -1,7 +1,12 @@
 package com.netflix.spinnaker.kork.expressions;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.StreamReadConstraints;
+import com.fasterxml.jackson.core.exc.StreamConstraintsException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.kork.expressions.config.ExpressionProperties;
 import java.util.Collections;
 import java.util.HashMap;
@@ -84,7 +89,7 @@ class ExpressionTransformTest {
 
   @Test
   void reportsAnUnresolvedHyphenatedKeyAsInfoRatherThanErrorWhenSupportIsEnabled() {
-    StandardEvaluationContext evaluationContext = new StandardEvaluationContext(new HashMap<>());
+    StandardEvaluationContext evaluationContext = unknownKeysAllowedContext(new HashMap<>());
     ExpressionEvaluationSummary summary = new ExpressionEvaluationSummary();
 
     String evaluated =
@@ -176,6 +181,162 @@ class ExpressionTransformTest {
                 Collections.emptyMap());
 
     assertThat(evaluated).isEqualTo(input);
+  }
+
+  @Test
+  void keysACompositeExpressionByItsUnresolvedSubExpressionOnly() {
+    String source = largeLiteral() + "${missing}" + largeLiteral();
+    ExpressionEvaluationSummary summary = new ExpressionEvaluationSummary();
+
+    Object evaluated =
+        new ExpressionTransform(parserContext, parser, Function.identity())
+            .transform(
+                source,
+                unknownKeysAllowedContext(new HashMap<>()),
+                summary,
+                Collections.emptyMap());
+
+    assertThat(evaluated).isEqualTo(source);
+    assertThat(summary.getExpressionResult()).containsOnlyKeys("missing");
+    assertThat(summary.wasAttempted("missing")).isTrue();
+    assertThat(summary.hasFailed("missing")).isTrue();
+    assertThat(summary.getExpressionResult().get("missing"))
+        .singleElement()
+        .satisfies(
+            result ->
+                assertThat(result.getDescription())
+                    .hasSizeLessThanOrEqualTo(ExpressionTransform.MAX_DESCRIPTION_LENGTH)
+                    .endsWith("missing not found"));
+  }
+
+  @Test
+  void reportsEachUnresolvedSubExpressionOfACompositeSeparately() {
+    ExpressionEvaluationSummary summary = new ExpressionEvaluationSummary();
+
+    new ExpressionTransform(parserContext, parser, Function.identity())
+        .transformString(
+            "a.${ENV1}.b.${ENV2}", unknownKeysAllowedContext(new HashMap<>()), summary);
+
+    assertThat(summary.getExpressionResult()).containsOnlyKeys("ENV1", "ENV2");
+  }
+
+  @Test
+  void keysACompositeEvaluationErrorByTheFailingSubExpression() {
+    Map<String, Object> root = new HashMap<>();
+    root.put("present", "value");
+    ExpressionEvaluationSummary summary = new ExpressionEvaluationSummary();
+
+    new ExpressionTransform(parserContext, parser, Function.identity())
+        .transformString(
+            largeLiteral() + "${present}" + "${present.noSuchMethod()}",
+            unknownKeysAllowedContext(root),
+            summary);
+
+    assertThat(summary.getExpressionResult()).containsOnlyKeys("present.noSuchMethod()");
+    assertThat(summary.getExpressionResult().get("present.noSuchMethod()"))
+        .singleElement()
+        .satisfies(
+            result -> {
+              assertThat(result.getLevel())
+                  .isEqualTo(ExpressionEvaluationSummary.Result.Level.ERROR);
+              assertThat(result.getDescription())
+                  .hasSizeLessThanOrEqualTo(ExpressionTransform.MAX_DESCRIPTION_LENGTH);
+            });
+    // The sub-expression that did evaluate is recorded as attempted but not failed, so a stale
+    // error for it can be cleaned up.
+    assertThat(summary.wasAttempted("present")).isTrue();
+    assertThat(summary.hasFailed("present")).isFalse();
+  }
+
+  @Test
+  void capsTheKeyOfAnExpressionThatFailsToParse() {
+    // Exceeds SpEL's default maximum expression length, so parsing fails and the summary falls
+    // back to keying the failure by the raw source.
+    String body = "a".repeat(300_000);
+    ExpressionEvaluationSummary summary = new ExpressionEvaluationSummary();
+
+    new ExpressionTransform(parserContext, parser, Function.identity())
+        .transformString("${" + body + "}", new StandardEvaluationContext(), summary);
+
+    assertThat(summary.getExpressionResult()).hasSize(1);
+    String key = summary.getExpressionResult().keySet().iterator().next();
+    assertThat(key)
+        .hasSize(ExpressionTransform.MAX_SUMMARY_KEY_LENGTH)
+        .startsWith("aaaa")
+        .contains("...[sha256:");
+    assertThat(summary.wasAttempted(key)).isTrue();
+    assertThat(summary.getExpressionResult().get(key))
+        .singleElement()
+        .satisfies(
+            result ->
+                assertThat(result.getDescription())
+                    .hasSizeLessThanOrEqualTo(ExpressionTransform.MAX_DESCRIPTION_LENGTH));
+  }
+
+  @Test
+  void cappedKeysForDistinctExpressionsSharingAPrefixAreDistinct() {
+    String prefix = "a".repeat(ExpressionTransform.MAX_SUMMARY_KEY_LENGTH * 2);
+
+    String first = ExpressionTransform.summaryKey(prefix + "first");
+    String second = ExpressionTransform.summaryKey(prefix + "second");
+
+    assertThat(first).hasSize(ExpressionTransform.MAX_SUMMARY_KEY_LENGTH).isNotEqualTo(second);
+    assertThat(ExpressionTransform.summaryKey(first)).isEqualTo(first);
+    assertThat(ExpressionTransform.summaryKey("short")).isEqualTo("short");
+  }
+
+  @Test
+  void summaryOfALargeFailedCompositeRoundTripsThroughJackson() throws Exception {
+    ExpressionEvaluationSummary summary = new ExpressionEvaluationSummary();
+
+    new ExpressionTransform(parserContext, parser, Function.identity())
+        .transformString(
+            largeLiteral() + "${missing}", unknownKeysAllowedContext(new HashMap<>()), summary);
+
+    String json = new ObjectMapper().writeValueAsString(summary.getExpressionResult());
+    assertThat(spinnakerConstrainedMapper().readValue(json, Map.class)).containsOnlyKeys("missing");
+  }
+
+  @Test
+  void legacySummaryKeysACompositeExpressionByTheWholeString() throws Exception {
+    String literal = largeLiteral();
+    ExpressionEvaluationSummary summary = new ExpressionEvaluationSummary();
+
+    new ExpressionTransform(parserContext, parser, Function.identity(), false, true)
+        .transformString(
+            literal + "${ENV1}.${ENV2}", unknownKeysAllowedContext(new HashMap<>()), summary);
+
+    String legacyKey = literal + "ENV1.ENV2";
+    assertThat(summary.getExpressionResult()).containsOnlyKeys(legacyKey);
+    assertThat(summary.wasAttempted(legacyKey)).isTrue();
+
+    // This is the failure the default behavior avoids: the key is too long to be read back.
+    String json = new ObjectMapper().writeValueAsString(summary.getExpressionResult());
+    assertThatThrownBy(() -> spinnakerConstrainedMapper().readValue(json, Map.class))
+        .isInstanceOf(StreamConstraintsException.class);
+  }
+
+  /** Matches how Orca builds its context: unknown keys resolve to null rather than throwing. */
+  private static StandardEvaluationContext unknownKeysAllowedContext(Map<String, Object> root) {
+    return new ExpressionsSupport(Trigger.class, new ExpressionProperties())
+        .buildEvaluationContext(root, true);
+  }
+
+  /** A literal longer than the 200k {@code maxNameLength} Spinnaker services configure. */
+  private static String largeLiteral() {
+    return "x".repeat(250_000);
+  }
+
+  /** Mirrors kork-web's JacksonStreamReadConstraintsCustomizer name-length limit. */
+  private static ObjectMapper spinnakerConstrainedMapper() {
+    return new ObjectMapper(
+        JsonFactory.builder()
+            .streamReadConstraints(
+                StreamReadConstraints.builder()
+                    .maxNameLength(200_000)
+                    .maxStringLength(50_000_000)
+                    .build())
+            .build());
   }
 
   @AllArgsConstructor
