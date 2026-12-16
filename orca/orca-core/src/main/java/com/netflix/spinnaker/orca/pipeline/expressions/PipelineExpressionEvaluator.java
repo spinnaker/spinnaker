@@ -32,6 +32,8 @@ import java.util.*;
 import java.util.function.Function;
 import lombok.Getter;
 import org.pf4j.PluginManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.ParserContext;
 import org.springframework.expression.common.TemplateParserContext;
@@ -40,6 +42,8 @@ import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.expression.spel.support.StandardEvaluationContext;
 
 public class PipelineExpressionEvaluator {
+  private static final Logger log = LoggerFactory.getLogger(PipelineExpressionEvaluator.class);
+
   public static final String SUMMARY = "expressionEvaluationSummary";
   public static final String ERROR = "Failed Expression Evaluation";
 
@@ -135,6 +139,7 @@ public class PipelineExpressionEvaluator {
   private final ParserContext parserContext = new TemplateParserContext("${", "}");
   private final ExpressionsSupport support;
   private final boolean dashedIdentifierSupportEnabled;
+  private final boolean legacyEvaluationSummary;
 
   @Getter private final Set<String> executionAwareFunctions = new HashSet<String>();
 
@@ -156,6 +161,14 @@ public class PipelineExpressionEvaluator {
                     null, null, false, false, 0, expressionProperties.getMaxExpressionLength())
                 : new SpelParserConfiguration());
     this.dashedIdentifierSupportEnabled = expressionProperties.getDashedIdentifiers().isEnabled();
+    this.legacyEvaluationSummary = expressionProperties.getLegacyEvaluationSummary().isEnabled();
+    if (legacyEvaluationSummary) {
+      log.warn(
+          "expression.legacy-evaluation-summary.enabled is deprecated and will be removed in"
+              + " 2027.1.0. Expression evaluation summaries will be keyed by the whole expression"
+              + " string with no length cap, which can produce stage contexts that fail to"
+              + " deserialize.");
+    }
   }
 
   public Map<String, Object> evaluate(
@@ -170,6 +183,7 @@ public class PipelineExpressionEvaluator {
             parser,
             includeExecutionParameter,
             dashedIdentifierSupportEnabled,
+            legacyEvaluationSummary,
             ExecutionStatus.class)
         .transformMap(source, evaluationContext, summary);
   }
