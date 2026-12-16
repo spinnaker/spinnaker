@@ -24,7 +24,6 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.netflix.spectator.api.NoopRegistry;
 import com.netflix.spinnaker.clouddriver.controllers.OperationsController;
 import com.netflix.spinnaker.clouddriver.data.task.InMemoryTaskRepository;
 import com.netflix.spinnaker.clouddriver.deploy.DescriptionAuthorizer;
@@ -39,6 +38,7 @@ import com.netflix.spinnaker.clouddriver.security.AccountCredentialsRepository;
 import com.netflix.spinnaker.credentials.CredentialsRepository;
 import com.netflix.spinnaker.kork.web.exceptions.ExceptionMessageDecorator;
 import com.netflix.spinnaker.kork.web.exceptions.GenericExceptionHandlers;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -75,7 +75,7 @@ class KubernetesDeployManifestValidationIntegrationTest {
             Optional.empty(),
             mock(AccountCredentialsRepository.class),
             Optional.empty(),
-            new NoopRegistry(),
+            new SimpleMeterRegistry(),
             converter.getObjectMapper(),
             decorator);
     OrchestrationProcessor processor = mock(OrchestrationProcessor.class);
