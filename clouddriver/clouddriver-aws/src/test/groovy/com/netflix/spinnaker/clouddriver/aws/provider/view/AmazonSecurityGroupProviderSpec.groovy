@@ -20,6 +20,7 @@ import software.amazon.awssdk.services.ec2.model.IpPermission
 import software.amazon.awssdk.services.ec2.model.IpRange
 import software.amazon.awssdk.services.ec2.model.Ipv6Range
 import software.amazon.awssdk.services.ec2.model.SecurityGroup
+import software.amazon.awssdk.services.ec2.model.Tag
 import software.amazon.awssdk.services.ec2.model.UserIdGroupPair
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.netflix.spinnaker.clouddriver.aws.jackson.AwsObjectMapperFactory
@@ -271,6 +272,30 @@ class AmazonSecurityGroupProviderSpec extends Specification {
     ],
       tags: [])
     0 * _
+  }
+
+  void "should return tags as AWS SDK Tag objects that can be serialized"() {
+    given:
+    String account = 'test'
+    String region = 'us-east-1'
+    SecurityGroup group = SecurityGroup.builder()
+      .groupId('sg-tagged')
+      .groupName('name-tagged')
+      .description('tagged')
+      .tags(Tag.builder().key('Name').value('tagged').build(), Tag.builder().key('team').value('ecs').build())
+      .build()
+    def key = Keys.getSecurityGroupKey('name-tagged', 'sg-tagged', region, account, null)
+    Map<String, Object> attributes = mapper.convertValue(group, AwsInfrastructureProvider.ATTRIBUTES)
+    cache.merge(Keys.Namespace.SECURITY_GROUPS.ns, new DefaultCacheData(key, attributes, [:]))
+
+    when:
+    def sg = provider.get(account, region, 'name-tagged', null)
+    def json = mapper.writeValueAsString(sg)
+
+    then:
+    sg.tags*.class.unique() == [Tag]
+    sg.tags == group.tags()
+    mapper.readTree(json).get('tags')*.get('key')*.asText() == ['Name', 'team']
   }
 
   void "should group ipRangeRules by addressable range"() {
