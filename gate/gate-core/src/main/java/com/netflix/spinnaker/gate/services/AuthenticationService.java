@@ -17,7 +17,6 @@
 
 package com.netflix.spinnaker.gate.services;
 
-import com.netflix.spectator.api.Registry;
 import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator;
 import com.netflix.spinnaker.fiat.shared.FiatService;
 import com.netflix.spinnaker.fiat.shared.FiatStatus;
@@ -27,6 +26,7 @@ import com.netflix.spinnaker.kork.core.RetrySupport;
 import com.netflix.spinnaker.kork.retrofit.Retrofit2SyncCall;
 import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerServerException;
 import com.netflix.spinnaker.security.AuthenticatedRequest;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.Set;
@@ -58,9 +58,7 @@ public class AuthenticationService {
   private final FiatService fiatService;
   private final FiatPermissionEvaluator permissionEvaluator;
   private final Front50Service front50Service;
-  // TODO: move to a Micrometer MeterRegistry with the rest of Gate's metrics (Spectator is
-  // deprecated, see CODE_STYLE.md section 16). Kept as is so the fiat.login metric does not change.
-  private final Registry registry;
+  private final MeterRegistry registry;
   private final RetrySupport retrySupport;
   private final Duration retryBackoff;
 
@@ -72,7 +70,7 @@ public class AuthenticationService {
       FiatService fiatService,
       FiatPermissionEvaluator permissionEvaluator,
       Front50Service front50Service,
-      Registry registry) {
+      MeterRegistry registry) {
     this(
         fiatStatus,
         fiatService,
@@ -88,7 +86,7 @@ public class AuthenticationService {
       FiatService fiatService,
       FiatPermissionEvaluator permissionEvaluator,
       Front50Service front50Service,
-      Registry registry,
+      MeterRegistry registry,
       RetrySupport retrySupport,
       Duration retryBackoff) {
     this.fiatStatus = fiatStatus;
@@ -187,7 +185,7 @@ public class AuthenticationService {
       throw new BadCredentialsException("Cannot log in to Fiat without a username");
     }
 
-    var id = registry.createId("fiat.login").withTag("type", type);
+    boolean success = false;
     try {
       retrySupport.retry(
           () ->
@@ -210,7 +208,7 @@ public class AuthenticationService {
           username,
           roles.size(),
           roles);
-      id = id.withTag("success", true);
+      success = true;
     } catch (RuntimeException e) {
       log.debug(
           "Unsuccessful {} authentication (user: {}, roleCount: {}, roles: {})",
@@ -219,10 +217,9 @@ public class AuthenticationService {
           roles.size(),
           roles,
           e);
-      id = id.withTag("success", false);
       throw e;
     } finally {
-      registry.counter(id).increment();
+      registry.counter("fiat.login", "type", type, "success", String.valueOf(success)).increment();
     }
   }
 

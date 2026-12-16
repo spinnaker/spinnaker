@@ -17,7 +17,6 @@
 package com.netflix.spinnaker.clouddriver.lambda.provider.agent;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.netflix.spectator.api.Registry;
 import com.netflix.spinnaker.cats.agent.Agent;
 import com.netflix.spinnaker.cats.agent.AgentProvider;
 import com.netflix.spinnaker.clouddriver.aws.jackson.AwsObjectMapperFactory;
@@ -29,6 +28,7 @@ import com.netflix.spinnaker.clouddriver.aws.security.NetflixAmazonCredentials;
 import com.netflix.spinnaker.clouddriver.core.limits.ServiceLimitConfiguration;
 import com.netflix.spinnaker.config.LambdaServiceConfig;
 import com.netflix.spinnaker.credentials.Credentials;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -41,14 +41,14 @@ public class LambdaAgentProvider implements AgentProvider {
   private final AmazonClientProvider amazonClientProvider;
   private final LambdaServiceConfig lambdaServiceConfig;
   private final ServiceLimitConfiguration serviceLimitConfiguration;
-  private final Registry registry;
+  private final MeterRegistry registry;
 
   @Autowired
   public LambdaAgentProvider(
       AmazonClientProvider amazonClientProvider,
       LambdaServiceConfig lambdaServiceConfig,
       ServiceLimitConfiguration serviceLimitConfiguration,
-      Registry registry) {
+      MeterRegistry registry) {
     // Register the v2 SdkPojo serializer so caching-path conversions of AWS SDK v2 model objects
     // (e.g. FunctionConfiguration, AliasConfiguration) produce the expected JSON. v2 models are
     // not standard Jackson beans, so without this the default mapper emits empty/incorrect output.
