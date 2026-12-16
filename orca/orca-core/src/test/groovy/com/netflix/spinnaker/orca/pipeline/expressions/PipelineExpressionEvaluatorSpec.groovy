@@ -35,6 +35,7 @@ class PipelineExpressionEvaluatorSpec extends Specification {
     featureFlag.setEnabled(true) // arbitrary, the tests here don't care
     getDoNotEvalSpel() >> featureFlag
     getDashedIdentifiers() >> new ExpressionProperties.FeatureFlag().setEnabled(false)
+    getLegacyEvaluationSummary() >> new ExpressionProperties.FeatureFlag().setEnabled(false)
   }
 
   def 'should set execution aware functions for the given function providers'() {
@@ -111,6 +112,7 @@ class PipelineExpressionEvaluatorSpec extends Specification {
     ExpressionProperties enabledExpressionProperties = Mock() {
       getDoNotEvalSpel() >> new ExpressionProperties.FeatureFlag().setEnabled(true)
       getDashedIdentifiers() >> new ExpressionProperties.FeatureFlag().setEnabled(true)
+      getLegacyEvaluationSummary() >> new ExpressionProperties.FeatureFlag().setEnabled(false)
     }
     def source = [test: '${my-container-name}']
     PipelineExpressionEvaluator evaluator = new PipelineExpressionEvaluator([], pluginManager, enabledExpressionProperties)
