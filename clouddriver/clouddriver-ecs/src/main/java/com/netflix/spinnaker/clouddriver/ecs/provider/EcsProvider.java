@@ -53,7 +53,6 @@ public class EcsProvider extends BaseProvider implements SearchableProvider {
 
   private static final Map<String, String> urlMappingTemplates = new HashMap<>();
   private final Keys keys = new Keys();
-  private Collection<HealthProvidingCachingAgent> healthAgents;
 
   @Override
   public Set<String> getDefaultCaches() {
@@ -82,16 +81,15 @@ public class EcsProvider extends BaseProvider implements SearchableProvider {
     return NAME;
   }
 
-  public void synchronizeHealthAgents() {
-    healthAgents =
-        Collections.unmodifiableCollection(
-            getAgents().stream()
-                .filter(a -> a instanceof HealthProvidingCachingAgent)
-                .map(a -> (HealthProvidingCachingAgent) a)
-                .collect(Collectors.toList()));
-  }
-
+  /**
+   * The agents that provide health. Worked out from the current agents when asked: nothing in
+   * production asks, and keeping a copy up to date meant copying every agent each time an account
+   * was added or changed.
+   */
   public Collection<HealthProvidingCachingAgent> getHealthAgents() {
-    return Collections.unmodifiableCollection(healthAgents);
+    return getAgents().stream()
+        .filter(a -> a instanceof HealthProvidingCachingAgent)
+        .map(a -> (HealthProvidingCachingAgent) a)
+        .collect(Collectors.toUnmodifiableList());
   }
 }

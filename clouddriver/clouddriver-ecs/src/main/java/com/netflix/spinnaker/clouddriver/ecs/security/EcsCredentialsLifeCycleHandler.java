@@ -80,7 +80,6 @@ public class EcsCredentialsLifeCycleHandler
     // account is never without agents while it is updated.
     List<Agent> newAgents = buildAgents(credentials, Collections.emptySet());
     ecsProvider.replaceAgentsForAccounts(Collections.singleton(credentials.getName()), newAgents);
-    ecsProvider.synchronizeHealthAgents();
     log.debug("Caching agents rescheduled for ECS account {}", credentials.getName());
   }
 
@@ -89,14 +88,12 @@ public class EcsCredentialsLifeCycleHandler
     log.info("ECS account, {}, was deleted. Removing caching agents", credentials.getName());
     ecsProvider.removeAgentsForAccounts(Collections.singleton(credentials.getName()));
     ecsAccountMapper.removeMapEntry(credentials.getName());
-    ecsProvider.synchronizeHealthAgents();
     log.debug("Caching agents removed for ECS account {}", credentials.getName());
   }
 
   private void scheduleAgents(NetflixECSCredentials credentials) {
     ecsProvider.addAgents(
         buildAgents(credentials, ProviderUtils.getScheduledAccounts(ecsProvider)));
-    ecsProvider.synchronizeHealthAgents();
   }
 
   private List<Agent> buildAgents(
