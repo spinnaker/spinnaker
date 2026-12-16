@@ -183,7 +183,8 @@ class EvaluateVariablesStageSpec extends Specification {
     summary.totalEvaluated == 6
     summary.failureCount == 2
     summary.expressionResult.size() == 2
-    summary.expressionResult.keySet().contains("this one should fail: a * c")
+    // Composite expressions are keyed by the failing ${...} sub-expression, not the whole string
+    summary.expressionResult.keySet().contains("a * c")
     summary.expressionResult.keySet().contains("someFailingVar")
   }
 }
