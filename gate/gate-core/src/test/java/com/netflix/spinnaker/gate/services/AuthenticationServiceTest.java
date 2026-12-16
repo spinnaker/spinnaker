@@ -26,8 +26,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.netflix.spectator.api.DefaultRegistry;
-import com.netflix.spectator.api.Registry;
 import com.netflix.spinnaker.fiat.model.UserPermission;
 import com.netflix.spinnaker.fiat.model.resources.ServiceAccount;
 import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator;
@@ -36,6 +34,8 @@ import com.netflix.spinnaker.fiat.shared.FiatStatus;
 import com.netflix.spinnaker.gate.services.internal.Front50Service;
 import com.netflix.spinnaker.kork.core.RetrySupport;
 import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerNetworkException;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
@@ -50,7 +50,7 @@ class AuthenticationServiceTest {
   private FiatService fiatService;
   private FiatPermissionEvaluator permissionEvaluator;
   private Front50Service front50Service;
-  private Registry registry;
+  private MeterRegistry registry;
   private AuthenticationService subject;
 
   @BeforeEach
@@ -60,7 +60,7 @@ class AuthenticationServiceTest {
     fiatService = mock(FiatService.class);
     permissionEvaluator = mock(FiatPermissionEvaluator.class);
     front50Service = mock(Front50Service.class);
-    registry = new DefaultRegistry();
+    registry = new SimpleMeterRegistry();
     subject =
         new AuthenticationService(
             fiatStatus,
@@ -226,8 +226,6 @@ class AuthenticationServiceTest {
   }
 
   private double loginCount(String type, String success) {
-    return registry
-        .counter(registry.createId("fiat.login").withTag("type", type).withTag("success", success))
-        .count();
+    return registry.counter("fiat.login", "type", type, "success", success).count();
   }
 }
