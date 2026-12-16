@@ -39,6 +39,21 @@ public class ExpressionProperties {
   private final FeatureFlag dashedIdentifiers = new FeatureFlag().setEnabled(false);
 
   /**
+   * Flag to restore the previous, uncapped shape of the expression evaluation summary. When
+   * disabled (the default), a composite expression such as {@code "literal text ${a} more ${b}"} is
+   * reported per failing {@code ${...}} sub-expression rather than keyed by the whole string
+   * (literal text included), and both keys and descriptions are capped in length so a failure on a
+   * large string cannot produce a field name that exceeds Jackson's {@code maxNameLength} when the
+   * stage context is read back.
+   *
+   * <p>Set via {@code expression.legacy-evaluation-summary.enabled: true}.
+   *
+   * <p>Deprecated: this flag is a temporary escape hatch and is scheduled for removal in 2027.1.0.
+   */
+  // TODO: remove in 2027.1.0 along with ExpressionTransform's legacy summary path.
+  private final FeatureFlag legacyEvaluationSummary = new FeatureFlag().setEnabled(false);
+
+  /**
    * To set the maximum limit of characters in expression for SpEL evaluation. Default value -1
    * signifies to use default maximum limit of 10,000 characters provided by springframework.
    */
