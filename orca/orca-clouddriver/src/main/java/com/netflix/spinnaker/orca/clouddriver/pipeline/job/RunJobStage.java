@@ -21,6 +21,7 @@ import static java.util.Collections.emptyMap;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.orca.api.pipeline.CancellableStage;
+import com.netflix.spinnaker.orca.api.pipeline.Task;
 import com.netflix.spinnaker.orca.api.pipeline.graph.StageDefinitionBuilder;
 import com.netflix.spinnaker.orca.api.pipeline.graph.StageGraphBuilder;
 import com.netflix.spinnaker.orca.api.pipeline.graph.TaskNode;
@@ -106,17 +107,23 @@ public class RunJobStage implements StageDefinitionBuilder, CancellableStage {
           objectMapper.convertValue(stage.getContext(), RunJobStageContext.class);
 
       if (context.getJobStatus() != null) {
-        destroyContext.put("jobName", context.getCloudProvider());
+        destroyContext.put("jobName", context.getJobStatus().getName());
         destroyContext.put("cloudProvider", context.getCloudProvider());
         destroyContext.put("region", context.getJobStatus().getRegion());
         destroyContext.put("credentials", context.getCredentials());
 
-        getCloudProviderDecorator(stage)
-            .ifPresent(it -> it.modifyDestroyJobContext(context, destroyContext));
+        Optional<RunJobStageDecorator> decorator = getCloudProviderDecorator(stage);
+        decorator.ifPresent(it -> it.modifyDestroyJobContext(context, destroyContext));
+        Optional<Task> task =
+            decorator
+                .map(it -> it.getDestroyJobTask(context, destroyJobTask))
+                .orElse(Optional.of(destroyJobTask));
 
         stage.setContext(destroyContext);
 
-        destroyJobTask.execute(stage);
+        if (task.isPresent()) {
+          task.get().execute(stage);
+        }
       }
     } catch (Exception e) {
       log.error(

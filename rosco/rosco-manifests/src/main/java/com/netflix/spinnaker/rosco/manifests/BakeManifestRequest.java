@@ -13,11 +13,9 @@ public class BakeManifestRequest {
   @Nullable Map<String, Object> overrides;
 
   public enum TemplateRenderer {
-    HELM2,
+    /** Deprecated: use HELM4. */
     HELM3,
-    /** Kustomize v3 is end-of-life upstream; scheduled for removal in Spinnaker 2026.4.x. */
-    @Deprecated
-    KUSTOMIZE,
+    HELM4,
     KUSTOMIZE4,
     KUSTOMIZE5,
     HELMFILE,

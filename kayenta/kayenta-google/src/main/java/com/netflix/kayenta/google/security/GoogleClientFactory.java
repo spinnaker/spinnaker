@@ -17,11 +17,14 @@
 package com.netflix.kayenta.google.security;
 
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
+import com.google.api.client.http.HttpBackOffUnsuccessfulResponseHandler;
 import com.google.api.client.http.HttpRequest;
 import com.google.api.client.http.HttpRequestInitializer;
 import com.google.api.client.http.HttpTransport;
+import com.google.api.client.http.HttpUnsuccessfulResponseHandler;
 import com.google.api.client.json.JsonFactory;
 import com.google.api.client.json.jackson2.JacksonFactory;
+import com.google.api.client.util.ExponentialBackOff;
 import com.google.api.services.monitoring.v3.Monitoring;
 import com.google.api.services.monitoring.v3.MonitoringScopes;
 import com.google.api.services.storage.Storage;
@@ -65,7 +68,7 @@ public class GoogleClientFactory {
     HttpTransport httpTransport = buildHttpTransport();
     JsonFactory jsonFactory = JacksonFactory.getDefaultInstance();
     GoogleCredentials credentials = getCredentials(StorageScopes.all());
-    HttpRequestInitializer reqInit = setHttpTimeout(credentials);
+    HttpRequestInitializer reqInit = setHttpTimeout(credentials, true);
     String applicationName = "Spinnaker/" + applicationVersion;
 
     return new Storage.Builder(httpTransport, jsonFactory, reqInit)
@@ -93,12 +96,37 @@ public class GoogleClientFactory {
   }
 
   static HttpRequestInitializer setHttpTimeout(final GoogleCredentials credentials) {
+    return setHttpTimeout(credentials, false);
+  }
+
+  static HttpRequestInitializer setHttpTimeout(
+      final GoogleCredentials credentials, final boolean retryTransientErrors) {
     return new HttpCredentialsAdapter(credentials) {
       @Override
       public void initialize(HttpRequest httpRequest) throws IOException {
         super.initialize(httpRequest);
         httpRequest.setConnectTimeout(2 * 60000); // 2 minutes connect timeout
         httpRequest.setReadTimeout(2 * 60000); // 2 minutes read timeout
+        if (!retryTransientErrors) {
+          return;
+        }
+
+        // Retry rate limiting (429) and server errors (5xx) with exponential backoff. The
+        // credentials adapter's own handler is kept and consulted first so an expired token (401)
+        // is still refreshed; replacing it, as kork's GoogleUtils does, would lose that. This runs
+        // inside the adapter because the adapter calls initialize() again after a refresh, which
+        // reinstalls this handler for any retries that follow.
+        HttpUnsuccessfulResponseHandler authHandler = httpRequest.getUnsuccessfulResponseHandler();
+        HttpBackOffUnsuccessfulResponseHandler backOffHandler =
+            new HttpBackOffUnsuccessfulResponseHandler(
+                    new ExponentialBackOff.Builder().setMaxElapsedTimeMillis(60000).build())
+                .setBackOffRequired(
+                    response ->
+                        response.getStatusCode() == 429 || response.getStatusCode() / 100 == 5);
+        httpRequest.setUnsuccessfulResponseHandler(
+            (request, response, supportsRetry) ->
+                authHandler.handleResponse(request, response, supportsRetry)
+                    || backOffHandler.handleResponse(request, response, supportsRetry));
       }
     };
   }

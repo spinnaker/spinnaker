@@ -30,7 +30,7 @@
   "namespace": "test",
   "failPipeline": true,
   "rawOverrides": false,
-  "templateRenderer": "HELM2",
+  "templateRenderer": "HELM4",
   "sendNotifications": false,
   "restrictExecutionDuringTimeWindow": false,
   "artifacts": [{

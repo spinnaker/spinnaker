@@ -20,6 +20,8 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.netflix.spectator.api.DefaultRegistry
 import com.netflix.spectator.api.Id
 import com.netflix.spinnaker.assertj.assertSoftly
+import com.netflix.spinnaker.kork.common.Header
+import com.netflix.spinnaker.kork.expressions.ExpressionEvaluationSummary
 import com.netflix.spinnaker.orca.DefaultStageResolver
 import com.netflix.spinnaker.orca.NoOpTaskImplementationResolver
 import com.netflix.spinnaker.orca.api.pipeline.SyntheticStageOwner.STAGE_BEFORE
@@ -29,6 +31,7 @@ import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.RUNNING
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SUCCEEDED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.TERMINAL
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType.PIPELINE
+import com.netflix.spinnaker.orca.api.pipeline.models.PipelineExecution
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution
 import com.netflix.spinnaker.orca.api.pipeline.models.TaskExecution
 import com.netflix.spinnaker.orca.api.test.pipeline
@@ -65,6 +68,7 @@ import com.netflix.spinnaker.orca.q.stageWithSyntheticBefore
 import com.netflix.spinnaker.orca.q.webhookStage
 import com.netflix.spinnaker.orca.q.zeroTaskStage
 import com.netflix.spinnaker.q.Queue
+import com.netflix.spinnaker.security.AuthenticatedRequest
 import com.netflix.spinnaker.spek.and
 import com.netflix.spinnaker.time.fixedClock
 import org.mockito.kotlin.any
@@ -93,6 +97,7 @@ import org.jetbrains.spek.api.dsl.it
 import org.jetbrains.spek.api.dsl.on
 import org.jetbrains.spek.api.lifecycle.CachingMode.GROUP
 import org.jetbrains.spek.subject.SubjectSpek
+import org.slf4j.MDC
 import org.springframework.context.ApplicationEventPublisher
 import redis.clients.jedis.exceptions.JedisConnectionException
 import java.util.concurrent.Executors
@@ -110,6 +115,20 @@ object StartStageHandlerTest : SubjectSpek<StartStageHandler>({
   val clock = fixedClock()
   val registry = spy(DefaultRegistry())
   val retryDelay = Duration.ofSeconds(5)
+  val usersSeenDuringExpressionEvaluation = mutableListOf<String?>()
+  val executionIdsSeenDuringExpressionEvaluation = mutableListOf<String?>()
+  val recordingContextParameterProcessor = object : ContextParameterProcessor() {
+    override fun process(
+      source: MutableMap<String, Any>?,
+      context: MutableMap<String, Any>?,
+      allowUnknownKeys: Boolean,
+      summary: ExpressionEvaluationSummary?
+    ): MutableMap<String, Any> {
+      usersSeenDuringExpressionEvaluation.add(AuthenticatedRequest.getSpinnakerUser().orElse(null))
+      executionIdsSeenDuringExpressionEvaluation.add(MDC.get(Header.EXECUTION_ID.header))
+      return super.process(source, context, allowUnknownKeys, summary)
+    }
+  }
 
   subject(GROUP) {
     StartStageHandler(
@@ -134,7 +153,7 @@ object StartStageHandlerTest : SubjectSpek<StartStageHandler>({
           )
         )
       ),
-      ContextParameterProcessor(),
+      recordingContextParameterProcessor,
       publisher,
       listOf(exceptionHandler),
       objectMapper,
@@ -145,7 +164,11 @@ object StartStageHandlerTest : SubjectSpek<StartStageHandler>({
     )
   }
 
-  fun resetMocks() = reset(queue, repository, publisher, exceptionHandler, registry)
+  fun resetMocks() {
+    reset(queue, repository, stageNavigator, publisher, exceptionHandler, registry)
+    usersSeenDuringExpressionEvaluation.clear()
+    executionIdsSeenDuringExpressionEvaluation.clear()
+  }
 
   describe("starting a stage") {
 
@@ -1243,6 +1266,115 @@ object StartStageHandlerTest : SubjectSpek<StartStageHandler>({
       it("doesn't build any synthetic stages") {
         assertThat(pipeline.stages.filter { it.parentStageId == message.stageId })
           .isEmpty()
+      }
+    }
+
+    given("the stage is optional and the execution has a user") {
+      val pipeline = pipeline {
+        application = "foo"
+        authentication = PipelineExecution.AuthenticationDetails("some-user", "some-account")
+        stage {
+          refId = "1"
+          type = stageWithSyntheticBefore.type
+          context["stageEnabled"] = mapOf(
+            "type" to "expression",
+            "expression" to "false"
+          )
+        }
+      }
+      val message = StartStage(pipeline.stages.first())
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, pipeline.id)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving a message") {
+        subject.handle(message)
+      }
+
+      it("evaluates the skip check as the execution's user") {
+        assertThat(usersSeenDuringExpressionEvaluation).isNotEmpty
+        assertThat(usersSeenDuringExpressionEvaluation).containsOnly("some-user")
+      }
+
+      it("skips the stage") {
+        verify(queue).push(isA<SkipStage>())
+      }
+    }
+
+    given("the stage is optional and the execution has no user") {
+      val pipeline = pipeline {
+        application = "foo"
+        stage {
+          refId = "1"
+          type = stageWithSyntheticBefore.type
+          context["stageEnabled"] = mapOf(
+            "type" to "expression",
+            "expression" to "false"
+          )
+        }
+      }
+      val message = StartStage(pipeline.stages.first())
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, pipeline.id)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving a message") {
+        subject.handle(message)
+      }
+
+      it("evaluates the skip check without a user") {
+        assertThat(usersSeenDuringExpressionEvaluation).isNotEmpty
+        assertThat(usersSeenDuringExpressionEvaluation.first()).isNull()
+      }
+
+      it("skips the stage") {
+        verify(queue).push(isA<SkipStage>())
+      }
+    }
+
+    given("the stage is optional but should run, and the queue handler set MDC") {
+      val pipeline = pipeline {
+        application = "foo"
+        authentication = PipelineExecution.AuthenticationDetails("some-user", "some-account")
+        stage {
+          refId = "1"
+          type = stageWithSyntheticBefore.type
+          context["stageEnabled"] = mapOf(
+            "type" to "expression",
+            "expression" to "true"
+          )
+        }
+      }
+      val message = StartStage(pipeline.stages.first())
+      val executionId = "${pipeline.id}:${message.stageId}"
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, pipeline.id)) doReturn pipeline
+      }
+
+      afterGroup {
+        MDC.clear()
+        resetMocks()
+      }
+
+      on("receiving a message") {
+        MDC.put(Header.EXECUTION_ID.header, executionId)
+        MDC.put(Header.APPLICATION.header, "foo")
+        subject.handle(message)
+      }
+
+      it("does not skip the stage") {
+        verify(queue, never()).push(isA<SkipStage>())
+      }
+
+      it("still has the execution id in MDC when the stage is planned") {
+        assertThat(executionIdsSeenDuringExpressionEvaluation.last()).isEqualTo(executionId)
       }
     }
 

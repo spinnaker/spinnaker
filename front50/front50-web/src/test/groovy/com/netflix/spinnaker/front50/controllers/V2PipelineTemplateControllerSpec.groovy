@@ -20,6 +20,8 @@ package com.netflix.spinnaker.front50.controllers
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.netflix.spinnaker.front50.exceptions.InvalidEntityException
+import com.netflix.spinnaker.front50.exceptions.InvalidRequestException
+import com.netflix.spinnaker.kork.web.exceptions.NotFoundException
 import static com.netflix.spinnaker.front50.api.model.pipeline.Pipeline.TYPE_TEMPLATED;
 import static com.netflix.spinnaker.front50.model.pipeline.TemplateConfiguration.TemplateSource.SPINNAKER_PREFIX;
 import com.netflix.spinnaker.front50.api.model.pipeline.Pipeline;
@@ -35,6 +37,12 @@ import spock.lang.Unroll
 class V2PipelineTemplateControllerSpec extends Specification {
   def pipelineDAO = Mock(PipelineDAO)
   def pipelineTemplateDAO = Mock(PipelineTemplateDAO)
+
+  Closure<String> storageKey = { String id -> id }
+
+  def setup() {
+    pipelineTemplateDAO.storageKey(_ as String) >> { String id -> storageKey(id) }
+  }
 
   @Subject
   def controller = new V2PipelineTemplateController(
@@ -260,8 +268,102 @@ class V2PipelineTemplateControllerSpec extends Specification {
     dependentConfigIds == ["id-of-my-templated-pipeline"]
   }
 
+  def 'rejects #operation before writing when a pipeline references #version'() {
+    given:
+    pipelineDAO.all() >> [v2Dependent(version)]
+    pipelineTemplateDAO.findById('example:stable') >> { throw new NotFoundException('example:stable') }
+    def template = new PipelineTemplate(id: 'example')
+
+    when:
+    if (operation == 'create') {
+      controller.save('stable', template)
+    } else {
+      controller.update('example', 'stable', template)
+    }
+
+    then:
+    thrown(InvalidRequestException)
+    0 * pipelineTemplateDAO.create(_, _)
+    0 * pipelineTemplateDAO.update(_, _)
+
+    where:
+    operation | version
+    'create'  | 'example:latest'
+    'update'  | 'example:latest'
+    'update'  | 'example:stable'
+  }
+
+  def 'rejects an object-storage write when a case variant references the #version'() {
+    given:
+    storageKey = { String id -> id.toLowerCase() }
+    pipelineDAO.all() >> [v2Dependent(version)]
+
+    when:
+    controller.update('Example', 'stable', new PipelineTemplate(id: 'Example'))
+
+    then:
+    thrown(InvalidRequestException)
+    0 * pipelineTemplateDAO.update(_, _)
+
+    where:
+    version << ['example:stable', 'example:latest']
+  }
+
+  def 'updates a mutable version when the pipeline is pinned to an existing digest'() {
+    given:
+    pipelineDAO.all() >> [v2Dependent('example@sha256:abcdef')]
+    pipelineTemplateDAO.findById(_ as String) >> { String id -> throw new NotFoundException(id) }
+
+    when:
+    def result = controller.update('example', 'stable', new PipelineTemplate(id: 'example', digest: 'abcdef'))
+
+    then:
+    1 * pipelineTemplateDAO.update('example:stable', { it.getId() == 'example:stable' && !it.containsKey('digest') })
+    1 * pipelineTemplateDAO.update('example:latest', { it.getId() == 'example:latest' && !it.containsKey('digest') })
+    1 * pipelineTemplateDAO.create({ it ==~ /example@sha256:[0-9a-f]{64}/ }, _)
+    result.getId() ==~ /example@sha256:[0-9a-f]{64}/
+  }
+
+  def 'accepts a path id with different case on object storage'() {
+    given:
+    storageKey = { String id -> id.toLowerCase() }
+    pipelineDAO.all() >> []
+
+    when:
+    controller.update('Example', 'latest', new PipelineTemplate(id: 'example'))
+
+    then:
+    1 * pipelineTemplateDAO.update('example:latest', _)
+  }
+
+  def 'rejects updates with invalid path or body ids before writing'() {
+    when:
+    controller.update(path, null, new PipelineTemplate(id: body))
+
+    then:
+    def error = thrown(InvalidEntityException)
+    error.message == expectedMessage
+    0 * pipelineTemplateDAO.update(_, _)
+    0 * pipelineTemplateDAO.create(_, _)
+
+    where:
+    path                   | body              | expectedMessage
+    'Example'              | 'example'         | 'The path and body pipeline template ids must match'
+    'example:stable'       | 'example'         | 'Use a base pipeline template id without a tag or digest'
+    'example'              | 'example:stable'  | 'Use a base pipeline template id without a tag or digest'
+    'example@sha256:abcdef' | 'example'         | 'Use a base pipeline template id without a tag or digest'
+    'example@sha256'        | 'example'         | 'Use a base pipeline template id without a tag or digest'
+    'example'              | 'example@sha256'  | 'Use a base pipeline template id without a tag or digest'
+    'example'              | null              | 'A pipeline template requires an id'
+  }
+
+  private Pipeline v2Dependent(String version) {
+    new Pipeline(id: 'dependent', type: TYPE_TEMPLATED, schema: 'v2',
+      template: [reference: SPINNAKER_PREFIX + version])
+  }
+
   @Unroll
-  def 'should fail with InvalidEntityException if Id(#id) is not provided or empty'() {
+  def 'rejects create when the base id is missing, blank or version-qualified: #id'() {
     when:
     controller.save('latest', new PipelineTemplate(id: id))
 
@@ -269,6 +371,6 @@ class V2PipelineTemplateControllerSpec extends Specification {
     thrown(InvalidEntityException)
 
     where:
-    id << [null, "", "    "]
+    id << [null, '', '    ', 'example:stable', 'example@sha256:abcdef', 'example@sha256']
   }
 }

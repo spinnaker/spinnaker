@@ -16,6 +16,7 @@
 package com.netflix.spinnaker.front50.controllers;
 
 import static com.netflix.spinnaker.front50.api.model.pipeline.Pipeline.TYPE_TEMPLATED;
+import static com.netflix.spinnaker.front50.config.controllers.PipelineTemplateWriteConfig.AUTHORIZE_WRITE;
 import static com.netflix.spinnaker.front50.model.pipeline.TemplateConfiguration.TemplateSource.SPINNAKER_PREFIX;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -37,6 +38,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -55,14 +57,13 @@ public class PipelineTemplateController {
 
   @Autowired ObjectMapper objectMapper;
 
-  // TODO rz - Add fiat authz
-
   @RequestMapping(value = "", method = RequestMethod.GET)
   List<PipelineTemplate> list(
       @RequestParam(required = false, value = "scopes") List<String> scopes) {
     return (List<PipelineTemplate>) getPipelineTemplateDAO().getPipelineTemplatesByScope(scopes);
   }
 
+  @PreAuthorize(AUTHORIZE_WRITE)
   @RequestMapping(value = "", method = RequestMethod.POST)
   void save(@RequestBody PipelineTemplate pipelineTemplate) {
     validatePipelineTemplate(pipelineTemplate);
@@ -74,6 +75,7 @@ public class PipelineTemplateController {
     return getPipelineTemplateDAO().findById(id);
   }
 
+  @PreAuthorize(AUTHORIZE_WRITE)
   @RequestMapping(value = "{id}", method = RequestMethod.PUT)
   PipelineTemplate update(@PathVariable String id, @RequestBody PipelineTemplate pipelineTemplate) {
     PipelineTemplate existingPipelineTemplate = getPipelineTemplateDAO().findById(id);
@@ -85,12 +87,15 @@ public class PipelineTemplateController {
               + pipelineTemplate.getId());
     }
 
+    checkForDependentConfigs(id, true);
+    checkForDependentTemplates(id);
     pipelineTemplate.setLastModified(System.currentTimeMillis());
     getPipelineTemplateDAO().update(id, pipelineTemplate);
 
     return pipelineTemplate;
   }
 
+  @PreAuthorize(AUTHORIZE_WRITE)
   @RequestMapping(value = "{id}", method = RequestMethod.DELETE)
   void delete(@PathVariable String id) {
     checkForDependentConfigs(id, true);

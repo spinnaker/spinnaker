@@ -283,11 +283,11 @@ final class HelmTemplateUtilsTest {
   }
 
   private static Stream<Arguments> helmRendererArgs() {
-    // The command here (e.g. helm, helm3) must match the defaults in
+    // The command here (e.g. helm3, helm4) must match the defaults in
     // RoscoHelmConfigurationProperties
     return Stream.of(
-        Arguments.of("helm", BakeManifestRequest.TemplateRenderer.HELM2),
-        Arguments.of("helm3", BakeManifestRequest.TemplateRenderer.HELM3));
+        Arguments.of("helm3", BakeManifestRequest.TemplateRenderer.HELM3),
+        Arguments.of("helm4", BakeManifestRequest.TemplateRenderer.HELM4));
   }
 
   @Test
@@ -354,9 +354,8 @@ final class HelmTemplateUtilsTest {
     HelmBakeManifestRequest request = new HelmBakeManifestRequest();
 
     // So we know where to look for the path to the chart in the resulting helm
-    // template command, specify the renderer.  Use HELM2 since the path appears
-    // earlier in the argument list.
-    request.setTemplateRenderer(BakeManifestRequest.TemplateRenderer.HELM2);
+    // template command, specify the renderer.
+    request.setTemplateRenderer(BakeManifestRequest.TemplateRenderer.HELM4);
 
     // Note that supplying a location for a git/repo artifact doesn't change the
     // path in the resulting tarball.  It's here because it's likely that it's
@@ -393,13 +392,59 @@ final class HelmTemplateUtilsTest {
 
       // And that the helm template command includes the path to the subdirectory
       //
-      // Given that we're using the HELM2 renderer, the expected elements in the
+      // Given that we're using the HELM4 renderer, the expected elements in the
       // command list are:
       //
       // 0 - the helm executable
       // 1 - template
-      // 2 - the path to Chart.yaml
-      assertEquals(env.resolvePath(subDirName).toString(), recipe.getCommand().get(2));
+      // 2 - the release name
+      // 3 - the path to Chart.yaml
+      assertEquals(env.resolvePath(subDirName).toString(), recipe.getCommand().get(3));
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "--some-flag=value",
+        "--other-flag=a=b",
+        "--generate-name",
+        "-f",
+        "_leading-underscore",
+        "has space",
+        ""
+      })
+  public void buildCommandRejectsInvalidOutputName(String outputName) throws IOException {
+    for (BakeManifestRequest.TemplateRenderer renderer :
+        List.of(
+            BakeManifestRequest.TemplateRenderer.HELM3,
+            BakeManifestRequest.TemplateRenderer.HELM4)) {
+      HelmBakeManifestRequest request = new HelmBakeManifestRequest();
+      request.setTemplateRenderer(renderer);
+      request.setOutputName(outputName);
+
+      try (BakeManifestEnvironment env = BakeManifestEnvironment.create()) {
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                helmTemplateUtils.buildCommand(
+                    request, Collections.emptyList(), Path.of("/tmp/chart"), env));
+      }
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"output_name", "my-release", "release.v1", "a", "Release1"})
+  public void buildCommandAcceptsOrdinaryOutputName(String outputName) throws IOException {
+    HelmBakeManifestRequest request = new HelmBakeManifestRequest();
+    request.setTemplateRenderer(BakeManifestRequest.TemplateRenderer.HELM3);
+    request.setOutputName(outputName);
+
+    try (BakeManifestEnvironment env = BakeManifestEnvironment.create()) {
+      BakeRecipe recipe =
+          helmTemplateUtils.buildCommand(
+              request, Collections.emptyList(), Path.of("/tmp/chart"), env);
+      assertEquals(outputName, recipe.getCommand().get(2));
     }
   }
 
@@ -434,7 +479,7 @@ final class HelmTemplateUtilsTest {
   }
 
   @Test
-  public void buildBakeRecipeIncludingHelmVersionsOptionsWithHelm2() throws IOException {
+  public void buildBakeRecipeIncludingHelmVersionsOptionsWithHelm4() throws IOException {
     ArtifactDownloader artifactDownloader = mock(ArtifactDownloader.class);
     RoscoHelmConfigurationProperties helmConfigurationProperties =
         new RoscoHelmConfigurationProperties();
@@ -448,7 +493,7 @@ final class HelmTemplateUtilsTest {
 
     HelmBakeManifestRequest request = new HelmBakeManifestRequest();
     Artifact artifact = Artifact.builder().build();
-    request.setTemplateRenderer(BakeManifestRequest.TemplateRenderer.HELM2);
+    request.setTemplateRenderer(BakeManifestRequest.TemplateRenderer.HELM4);
     request.setApiVersions("customApiVersion");
     request.setKubeVersion("customKubernetesVersion");
     request.setInputArtifacts(Collections.singletonList(artifact));
@@ -479,6 +524,34 @@ final class HelmTemplateUtilsTest {
     HelmBakeManifestRequest request = new HelmBakeManifestRequest();
     Artifact artifact = Artifact.builder().build();
     request.setTemplateRenderer(BakeManifestRequest.TemplateRenderer.HELM3);
+    request.setIncludeCRDs(true);
+    request.setInputArtifacts(Collections.singletonList(artifact));
+    request.setOverrides(Collections.emptyMap());
+
+    try (BakeManifestEnvironment env = BakeManifestEnvironment.create()) {
+      BakeRecipe recipe = helmTemplateUtils.buildBakeRecipe(env, request);
+      assertTrue(recipe.getCommand().contains("--include-crds"));
+      // Assert that the flag position goes after 'helm template' subcommand
+      assertTrue(recipe.getCommand().indexOf("--include-crds") > 1);
+    }
+  }
+
+  @Test
+  public void buildBakeRecipeIncludingCRDsWithHelm4() throws IOException {
+    ArtifactDownloader artifactDownloader = mock(ArtifactDownloader.class);
+    RoscoHelmConfigurationProperties helmConfigurationProperties =
+        new RoscoHelmConfigurationProperties();
+    HelmTemplateUtils helmTemplateUtils =
+        new HelmTemplateUtils(
+            artifactDownloader,
+            Optional.empty(),
+            artifactStoreConfig,
+            helmConfigurationProperties,
+            new YamlHelper(new YamlParserProperties()));
+
+    HelmBakeManifestRequest request = new HelmBakeManifestRequest();
+    Artifact artifact = Artifact.builder().build();
+    request.setTemplateRenderer(BakeManifestRequest.TemplateRenderer.HELM4);
     request.setIncludeCRDs(true);
     request.setInputArtifacts(Collections.singletonList(artifact));
     request.setOverrides(Collections.emptyMap());
@@ -637,9 +710,8 @@ final class HelmTemplateUtilsTest {
 
   private static Stream<Arguments> helmRendererArgsCRDs() {
     return Stream.of(
-        Arguments.of(true, BakeManifestRequest.TemplateRenderer.HELM2),
-        Arguments.of(false, BakeManifestRequest.TemplateRenderer.HELM2),
-        Arguments.of(false, BakeManifestRequest.TemplateRenderer.HELM3));
+        Arguments.of(false, BakeManifestRequest.TemplateRenderer.HELM3),
+        Arguments.of(false, BakeManifestRequest.TemplateRenderer.HELM4));
   }
 
   @Test
@@ -856,9 +928,8 @@ final class HelmTemplateUtilsTest {
     HelmBakeManifestRequest request = new HelmBakeManifestRequest();
 
     // So we know where to look for the path to the chart in the resulting helm
-    // template command, specify the renderer.  Use HELM2 since the path appears
-    // earlier in the argument list.
-    request.setTemplateRenderer(BakeManifestRequest.TemplateRenderer.HELM2);
+    // template command, specify the renderer.
+    request.setTemplateRenderer(BakeManifestRequest.TemplateRenderer.HELM4);
 
     // Note that supplying a location for a helm/image artifact doesn't change the
     // path in the resulting tarball.  It's here because it's likely that it's
@@ -897,13 +968,14 @@ final class HelmTemplateUtilsTest {
 
       // And that the helm template command includes the path to the subdirectory
       //
-      // Given that we're using the HELM2 renderer, the expected elements in the
+      // Given that we're using the HELM4 renderer, the expected elements in the
       // command list are:
       //
       // 0 - the helm executable
       // 1 - template
-      // 2 - the path to Chart.yaml
-      assertEquals(env.resolvePath(subDirName).toString(), recipe.getCommand().get(2));
+      // 2 - the release name
+      // 3 - the path to Chart.yaml
+      assertEquals(env.resolvePath(subDirName).toString(), recipe.getCommand().get(3));
     }
   }
 

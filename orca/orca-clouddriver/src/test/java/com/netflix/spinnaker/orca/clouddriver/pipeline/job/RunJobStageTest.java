@@ -18,6 +18,10 @@ package com.netflix.spinnaker.orca.clouddriver.pipeline.job;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,16 +30,19 @@ import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus;
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType;
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution;
 import com.netflix.spinnaker.orca.clouddriver.tasks.job.DestroyJobTask;
+import com.netflix.spinnaker.orca.clouddriver.tasks.manifest.DeleteManifestTask;
 import com.netflix.spinnaker.orca.clouddriver.tasks.providers.kubernetes.Manifest;
 import com.netflix.spinnaker.orca.jackson.OrcaObjectMapper;
 import com.netflix.spinnaker.orca.pipeline.graph.StageGraphBuilderImpl;
 import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl;
 import com.netflix.spinnaker.orca.pipeline.model.StageExecutionImpl;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -43,6 +50,8 @@ class RunJobStageTest {
   private RunJobStage runJobStage;
 
   private DestroyJobTask destroyJobTask;
+
+  private DeleteManifestTask deleteManifestTask;
 
   private static final String APPLICATION = "my-app";
 
@@ -54,7 +63,89 @@ class RunJobStageTest {
 
   @BeforeEach
   void setUp() {
-    runJobStage = new RunJobStage(destroyJobTask, null);
+    destroyJobTask = mock(DestroyJobTask.class);
+    deleteManifestTask = mock(DeleteManifestTask.class);
+    runJobStage =
+        new RunJobStage(
+            destroyJobTask, List.of(new KubernetesRunJobStageDecorator(deleteManifestTask)));
+  }
+
+  @Test
+  void cancelDeletesRunningKubernetesJobWithDeleteManifest() {
+    StageExecutionImpl stage = runJobStage("kubernetes", "Running");
+
+    runJobStage.cancel(stage);
+
+    ArgumentCaptor<StageExecution> captor = ArgumentCaptor.forClass(StageExecution.class);
+    verify(deleteManifestTask).execute(captor.capture());
+    verify(destroyJobTask, never()).execute(any());
+    assertThat(captor.getValue().getContext())
+        .contains(
+            entry("cloudProvider", "kubernetes"),
+            entry("manifestName", "job my-job-abc12"),
+            entry("location", "my-namespace"),
+            entry("account", ACCOUNT),
+            entry("credentials", ACCOUNT),
+            entry("options", Map.of("cascading", "true")));
+  }
+
+  @Test
+  void cancelKeepsFinishedKubernetesJob() {
+    StageExecutionImpl stage = runJobStage("kubernetes", "Failed");
+
+    runJobStage.cancel(stage);
+
+    verify(deleteManifestTask, never()).execute(any());
+    verify(destroyJobTask, never()).execute(any());
+  }
+
+  @Test
+  void cancelSendsDestroyJobForOtherProviders() {
+    StageExecutionImpl stage = runJobStage("aws", "Running");
+
+    runJobStage.cancel(stage);
+
+    ArgumentCaptor<StageExecution> captor = ArgumentCaptor.forClass(StageExecution.class);
+    verify(destroyJobTask).execute(captor.capture());
+    verify(deleteManifestTask, never()).execute(any());
+    assertThat(captor.getValue().getContext())
+        .contains(
+            entry("jobName", "my-job-abc12"),
+            entry("cloudProvider", "aws"),
+            entry("region", "us-west-2"),
+            entry("credentials", ACCOUNT))
+        .doesNotContainKey("manifestName");
+  }
+
+  @Test
+  void cancelDoesNothingBeforeJobStatusIsKnown() {
+    StageExecutionImpl stage = runJobStage("kubernetes", "Running");
+    stage.getContext().remove("jobStatus");
+
+    runJobStage.cancel(stage);
+
+    verify(deleteManifestTask, never()).execute(any());
+    verify(destroyJobTask, never()).execute(any());
+  }
+
+  private static StageExecutionImpl runJobStage(String cloudProvider, String jobState) {
+    Map<String, Object> jobStatus = new HashMap<>();
+    jobStatus.put("name", "my-job-abc12");
+    jobStatus.put("location", "my-namespace");
+    jobStatus.put("region", "us-west-2");
+    jobStatus.put("account", ACCOUNT);
+    jobStatus.put("provider", cloudProvider);
+    jobStatus.put("jobState", jobState);
+
+    Map<String, Object> context = new HashMap<>();
+    context.put("cloudProvider", cloudProvider);
+    context.put("account", ACCOUNT);
+    context.put("credentials", ACCOUNT);
+    context.put("deploy.jobs", Map.of("my-namespace", List.of("job my-job-abc12")));
+    context.put("jobStatus", jobStatus);
+
+    return new StageExecutionImpl(
+        new PipelineExecutionImpl(ExecutionType.PIPELINE, APPLICATION), RUNJOB_STAGE_TYPE, context);
   }
 
   @Test

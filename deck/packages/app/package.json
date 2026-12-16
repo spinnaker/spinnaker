@@ -34,7 +34,6 @@
     "@spinnaker/styleguide": "^2.0.0",
     "core-js": "2.6.12",
     "graphql": "15.5.0",
-    "jquery": "3.7.1",
     "lodash": "4.18.1",
     "react": "17.0.2"
   },
@@ -52,7 +51,7 @@
     "shx": "0.3.3",
     "terser": "5.49.0",
     "typescript": "5.0.4",
-    "vite": "7.3.6",
+    "vite": "7.3.7",
     "vite-plugin-static-copy": "4.1.1"
   }
 }

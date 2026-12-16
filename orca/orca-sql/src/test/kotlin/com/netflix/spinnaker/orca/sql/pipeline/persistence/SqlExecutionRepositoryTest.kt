@@ -35,6 +35,7 @@ import com.netflix.spinnaker.orca.pipeline.model.PipelineTrigger
 import com.netflix.spinnaker.orca.pipeline.model.StageExecutionImpl
 import com.netflix.spinnaker.orca.pipeline.model.support.TriggerDeserializer
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionNotFoundException
+import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository.ExecutionCriteria
 import com.netflix.spinnaker.orca.sql.PipelineRefTriggerDeserializerSupplier
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doReturn
@@ -44,11 +45,18 @@ import dev.minutest.junit.JUnit5Minutests
 import dev.minutest.rootContext
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.jooq.ConnectionProvider
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.jooq.impl.DSL.field
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.testcontainers.DockerClientFactory
 import java.lang.System.currentTimeMillis
+import java.sql.Connection
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.TimeoutException
 import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource
 import javax.sql.DataSource
 import io.reactivex.rxjava3.core.Observable
@@ -66,6 +74,147 @@ class SqlExecutionRepositoryTest : JUnit5Minutests {
 
     after {
       SqlTestUtil.cleanupDb(database.context)
+      database.close()
+    }
+
+    context("retrieving pipelines by application and name") {
+      test("retrieves pipelines matching application and name") {
+        val app = "test-app"
+        val pipelineName = "My Pipeline"
+
+        val pipeline1 = PipelineExecutionImpl(ExecutionType.PIPELINE, app).apply {
+          id = "pipeline-1"
+          name = pipelineName
+          pipelineConfigId = "config-1"
+        }
+        val pipeline2 = PipelineExecutionImpl(ExecutionType.PIPELINE, app).apply {
+          id = "pipeline-2"
+          name = "Different Pipeline"
+          pipelineConfigId = "config-2"
+        }
+        val pipeline3 = PipelineExecutionImpl(ExecutionType.PIPELINE, "other-app").apply {
+          id = "pipeline-3"
+          name = pipelineName
+          pipelineConfigId = "config-3"
+        }
+
+        sqlExecutionRepository.store(pipeline1)
+        sqlExecutionRepository.store(pipeline2)
+        sqlExecutionRepository.store(pipeline3)
+
+        val results = sqlExecutionRepository
+          .retrievePipelinesForApplicationAndName(app, pipelineName, ExecutionCriteria().setPageSize(10))
+          .toList()
+          .blockingGet()
+
+        assertThat(results).hasSize(1)
+        assertThat(results[0].id).isEqualTo("pipeline-1")
+        assertThat(results[0].name).isEqualTo(pipelineName)
+        assertThat(results[0].application).isEqualTo(app)
+      }
+
+      test("returns empty list when no pipelines match") {
+        val app = "test-app"
+        val pipeline = PipelineExecutionImpl(ExecutionType.PIPELINE, app).apply {
+          id = "pipeline-1"
+          name = "Different Pipeline"
+          pipelineConfigId = "config-1"
+        }
+        sqlExecutionRepository.store(pipeline)
+
+        val results = sqlExecutionRepository
+          .retrievePipelinesForApplicationAndName(app, "Nonexistent Pipeline", ExecutionCriteria().setPageSize(10))
+          .toList()
+          .blockingGet()
+
+        assertThat(results).isEmpty()
+      }
+
+      test("filters by status when criteria includes statuses") {
+        val app = "test-app"
+        val pipelineName = "My Pipeline"
+
+        val pipeline1 = PipelineExecutionImpl(ExecutionType.PIPELINE, app).apply {
+          id = "pipeline-1"
+          name = pipelineName
+          pipelineConfigId = "config-1"
+          status = SUCCEEDED
+        }
+        val pipeline2 = PipelineExecutionImpl(ExecutionType.PIPELINE, app).apply {
+          id = "pipeline-2"
+          name = pipelineName
+          pipelineConfigId = "config-2"
+          status = RUNNING
+        }
+
+        sqlExecutionRepository.store(pipeline1)
+        sqlExecutionRepository.store(pipeline2)
+
+        val results = sqlExecutionRepository
+          .retrievePipelinesForApplicationAndName(
+            app,
+            pipelineName,
+            ExecutionCriteria().setPageSize(10).setStatuses(SUCCEEDED)
+          )
+          .toList()
+          .blockingGet()
+
+        assertThat(results).hasSize(1)
+        assertThat(results[0].id).isEqualTo("pipeline-1")
+        assertThat(results[0].status).isEqualTo(SUCCEEDED)
+      }
+
+      test("respects page size limit") {
+        val app = "test-app"
+        val pipelineName = "My Pipeline"
+
+        repeat(5) { i ->
+          val pipeline = PipelineExecutionImpl(ExecutionType.PIPELINE, app).apply {
+            id = "pipeline-$i"
+            name = pipelineName
+            pipelineConfigId = "config-$i"
+            startTime = currentTimeMillis() + i
+          }
+          sqlExecutionRepository.store(pipeline)
+        }
+
+        val results = sqlExecutionRepository
+          .retrievePipelinesForApplicationAndName(app, pipelineName, ExecutionCriteria().setPageSize(2))
+          .toList()
+          .blockingGet()
+
+        assertThat(results).hasSize(2)
+      }
+
+      test("does not return executions whose name column is null") {
+        val app = "test-app"
+        val pipelineName = "My Pipeline"
+
+        val pipelineWithName = PipelineExecutionImpl(ExecutionType.PIPELINE, app).apply {
+          id = "pipeline-with-name"
+          name = pipelineName
+          pipelineConfigId = "config-1"
+        }
+        val pipelineWithoutName = PipelineExecutionImpl(ExecutionType.PIPELINE, app).apply {
+          id = "pipeline-null-name"
+          name = pipelineName
+          pipelineConfigId = "config-2"
+        }
+
+        sqlExecutionRepository.store(pipelineWithName)
+        sqlExecutionRepository.store(pipelineWithoutName)
+        database.context.update(ExecutionType.PIPELINE.tableName)
+          .set(field("name"), null as String?)
+          .where(field("legacy_id").eq("pipeline-null-name"))
+          .execute()
+
+        val results = sqlExecutionRepository
+          .retrievePipelinesForApplicationAndName(app, pipelineName, ExecutionCriteria().setPageSize(10))
+          .toList()
+          .blockingGet()
+
+        assertThat(results.map { it.id }).containsExactly("pipeline-with-name")
+      }
     }
 
     context("execution body compression") {
@@ -330,6 +479,54 @@ class SqlExecutionRepositoryTest : JUnit5Minutests {
 
         assertThat(sqlExecutionRepositoryNoCompression.retrieve(testType, pipelineExecution.id).status)
           .isEqualTo(SUCCEEDED)
+      }
+
+      test("waits for a concurrent writer and compares against the status it committed") {
+        val pipelineExecution = PipelineExecutionImpl(testType, "test-application").apply {
+          stage {}
+        }
+        sqlExecutionRepositoryNoCompression.store(pipelineExecution)
+        val staleCopy = sqlExecutionRepositoryNoCompression.retrieve(testType, pipelineExecution.id)
+        val statusField = field("status", String::class.java)
+        val idField = field("id", String::class.java)
+
+        val lockHeld = CountDownLatch(1)
+        val commit = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+          // another writer holds the row lock and moves the execution on
+          val writer = executor.submit {
+            database.context.transaction { config ->
+              val ctx = DSL.using(config)
+              ctx.select(statusField).from(testType.tableName)
+                .where(idField.eq(pipelineExecution.id)).forUpdate().fetch()
+              lockHeld.countDown()
+              commit.await(30, SECONDS)
+              ctx.update(testType.tableName).set(statusField, SUCCEEDED.toString())
+                .where(idField.eq(pipelineExecution.id)).execute()
+            }
+          }
+          assertThat(lockHeld.await(30, SECONDS)).isTrue()
+
+          staleCopy.updateStatus(RUNNING)
+          val conditionalUpdate = executor.submit<Boolean> {
+            sqlExecutionRepositoryNoCompression.updateStatusIfExpected(staleCopy, NOT_STARTED)
+          }
+
+          // the conditional update must wait for the lock instead of reading a stale status
+          assertThatThrownBy { conditionalUpdate.get(1, SECONDS) }.isInstanceOf(TimeoutException::class.java)
+
+          commit.countDown()
+          writer.get(30, SECONDS)
+          assertThat(conditionalUpdate.get(30, SECONDS)).isFalse()
+          assertThat(
+            database.context.select(statusField).from(testType.tableName)
+              .where(idField.eq(pipelineExecution.id)).fetchOne(statusField)
+          ).isEqualTo(SUCCEEDED.toString())
+        } finally {
+          commit.countDown()
+          executor.shutdownNow()
+        }
       }
 
       test("updates the execution when the stored status matches") {
@@ -681,6 +878,40 @@ class SqlExecutionRepositoryTest : JUnit5Minutests {
       }
 
     }
+
+    context("connections held by a write") {
+      test("cancel loads stages using the transaction connection") {
+        val pipeline = PipelineExecutionImpl(ExecutionType.PIPELINE, "app").apply {
+          status = RUNNING
+          stage { status = RUNNING }
+        }
+        sqlExecutionRepositoryNoCompression.store(pipeline)
+
+        assertThat(
+          connections.maxHeldDuring {
+            sqlExecutionRepositoryCountingConnections.cancel(ExecutionType.PIPELINE, pipeline.id)
+          }
+        ).isEqualTo(1)
+        assertThat(sqlExecutionRepositoryNoCompression.retrieve(ExecutionType.PIPELINE, pipeline.id).isCanceled)
+          .isTrue()
+      }
+
+      test("updateStatus holds one connection") {
+        val pipeline = PipelineExecutionImpl(ExecutionType.PIPELINE, "app").apply {
+          status = RUNNING
+          stage { status = RUNNING }
+        }
+        sqlExecutionRepositoryNoCompression.store(pipeline)
+
+        assertThat(
+          connections.maxHeldDuring {
+            sqlExecutionRepositoryCountingConnections.updateStatus(ExecutionType.PIPELINE, pipeline.id, SUCCEEDED)
+          }
+        ).isEqualTo(1)
+        assertThat(sqlExecutionRepositoryNoCompression.retrieve(ExecutionType.PIPELINE, pipeline.id).status)
+          .isEqualTo(SUCCEEDED)
+      }
+    }
   }
 
   private inner class Fixture {
@@ -801,6 +1032,25 @@ class SqlExecutionRepositoryTest : JUnit5Minutests {
         mockDataSource
       )
 
+    val connections = ConnectionCounter(database.context.configuration().connectionProvider())
+
+    val sqlExecutionRepositoryCountingConnections =
+      SqlExecutionRepository(
+        "test",
+        DSL.using(database.context.configuration().derive(connections)),
+        orcaObjectMapper,
+        testRetryProprties,
+        10,
+        100,
+        "poolName",
+        "myReadPoolName",
+        null,
+        emptyList(),
+        executionCompressionPropertiesDisabled,
+        false,
+        mockDataSource
+      )
+
     fun addCustomDeserializerWithFeatureFlagEnabled() {
       TriggerDeserializer.customTriggerSuppliers.clear()
       TriggerDeserializer.customTriggerSuppliers.add(deserializerEnabled)
@@ -828,4 +1078,26 @@ private fun PipelineExecution.stage(init: StageExecution.() -> Unit): StageExecu
   stages.add(stage)
   stage.init()
   return stage
+}
+
+/**
+ * Records the most connections jOOQ holds at once.
+ */
+private class ConnectionCounter(private val delegate: ConnectionProvider) : ConnectionProvider {
+  private var held = 0
+  private var maxHeld = 0
+
+  override fun acquire(): Connection? =
+    delegate.acquire().also { maxHeld = maxOf(maxHeld, ++held) }
+
+  override fun release(connection: Connection) {
+    held--
+    delegate.release(connection)
+  }
+
+  fun maxHeldDuring(block: () -> Unit): Int {
+    maxHeld = held
+    block()
+    return maxHeld
+  }
 }

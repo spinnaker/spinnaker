@@ -389,7 +389,7 @@ class SqlExecutionRepository(
         selectExecution(it, type, id)
           ?.let { execution ->
             execution.updateStatus(status)
-            updateStatus(execution)
+            storeExecutionInternal(it, execution)
           }
       }
     }
@@ -522,7 +522,9 @@ class SqlExecutionRepository(
         }
       )
 
-      return Observable.fromIterable(select.fetchExecutions())
+      return Observable.fromIterable(
+        select.fetchExecutions(skipUnreadableExecutions = criteria.skipUnreadableExecutions)
+      )
     }
   }
 
@@ -726,6 +728,31 @@ class SqlExecutionRepository(
           }
         )
       }
+
+      return Observable.fromIterable(select.fetchExecutions())
+    }
+  }
+
+  override fun retrievePipelinesForApplicationAndName(
+    application: String,
+    pipelineName: String,
+    criteria: ExecutionCriteria
+  ): Observable<PipelineExecution> {
+    withPool(readPoolName) {
+      val select = jooq.selectExecutions(
+        PIPELINE,
+        usingIndex = "pipelines_execution_name_idx",
+        conditions = {
+          it.where(field("application").eq(application))
+            .and(field("name").eq(pipelineName))
+            .statusIn(criteria.statuses)
+        },
+        seek = {
+          it.orderBy(field("start_time").desc())
+            .limit(criteria.pageSize)
+            .offset((criteria.page - 1) * criteria.pageSize)
+        }
+      )
 
       return Observable.fromIterable(select.fetchExecutions())
     }
@@ -1098,12 +1125,15 @@ class SqlExecutionRepository(
         field("updated_at") to currentTimeMillis()
       )
 
-      // Set startTime only if it is not null
-      // jooq has some issues casting nulls when updating in the Postgres dialect
+      // Skip nulls. jOOQ mis-casts them when updating in the Postgres dialect.
       val startTime = execution.startTime
       if (startTime != null) {
         insertPairs[field("start_time")] = startTime
         updatePairs[field("start_time")] = startTime
+      }
+      execution.name?.let { executionName ->
+        insertPairs[field("name")] = executionName
+        updatePairs[field("name")] = executionName
       }
 
       when (execution.type) {
@@ -1394,7 +1424,7 @@ class SqlExecutionRepository(
   ): PipelineExecution? {
     withPool(poolName) {
       val select = ctx.selectExecution(type, compressionProperties).where(id.toWhereCondition())
-      return select.fetchExecution()
+      return select.fetchExecution(ctx)
     }
   }
 
@@ -1407,7 +1437,7 @@ class SqlExecutionRepository(
     val selectPool = if (requireLatestVersion) poolName else readPoolName
     withPool(selectPool) {
       val select = ctx.selectExecution(type, compressionProperties).where(id.toWhereCondition())
-      return select.fetchExecution()
+      return select.fetchExecution(ctx)
     }
   }
 
@@ -1494,11 +1524,14 @@ class SqlExecutionRepository(
       .let { seek(it) }
   }
 
-  private fun SelectForUpdateStep<out Record>.fetchExecutions() =
-    ExecutionMapper(mapper, stageReadSize, compressionProperties, pipelineRefEnabled).map(fetch().intoResultSet(), jooq)
+  private fun SelectForUpdateStep<out Record>.fetchExecutions(
+    ctx: DSLContext = jooq,
+    skipUnreadableExecutions: Boolean = false
+  ) = ExecutionMapper(mapper, stageReadSize, compressionProperties, pipelineRefEnabled)
+    .map(fetch().intoResultSet(), ctx, skipUnreadableExecutions)
 
-  private fun SelectForUpdateStep<out Record>.fetchExecution() =
-    fetchExecutions().firstOrNull()
+  private fun SelectForUpdateStep<out Record>.fetchExecution(ctx: DSLContext = jooq) =
+    fetchExecutions(ctx).firstOrNull()
 
   private fun fetchExecutions(nextPage: (Int, String?) -> Iterable<PipelineExecution>) =
     object : Iterable<PipelineExecution> {

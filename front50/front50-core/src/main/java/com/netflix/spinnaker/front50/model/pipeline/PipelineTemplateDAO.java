@@ -22,6 +22,11 @@ import java.util.stream.Collectors;
 
 public interface PipelineTemplateDAO extends ItemDAO<PipelineTemplate> {
 
+  /** Returns the key used to look up a template ID in this store. */
+  default String storageKey(String id) {
+    return id;
+  }
+
   default Collection<PipelineTemplate> getPipelineTemplatesByScope(List<String> scope) {
     if (scope == null || scope.isEmpty()) {
       return all();

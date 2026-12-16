@@ -1,7 +1,6 @@
 import { UIRouterContext, UIRouterReact } from '@uirouter/react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import $ from 'jquery';
 import React from 'react';
 
 import { PageNavigator } from './PageNavigator';
@@ -15,7 +14,6 @@ describe('PageNavigator', () => {
   });
 
   afterEach(() => {
-    $.fx.off = false;
     router.dispose();
   });
 
@@ -37,8 +35,9 @@ describe('PageNavigator', () => {
   }
 
   it('scrolls to the selected section in direct React usage', async () => {
-    $.fx.off = true;
     const { container } = renderNavigator();
+    const scrollable = container.querySelector<HTMLElement>('.container');
+    scrollable.scrollTo = vi.fn();
 
     const navigationControl = await screen.findByRole('button', { name: 'Two' });
     expect(screen.getByRole('button', { name: 'One' })).toHaveAttribute('aria-current', 'location');
@@ -50,6 +49,9 @@ describe('PageNavigator', () => {
     expect(container.querySelector('[data-page-id="two"]')).toHaveClass('highlighted');
     expect(screen.getByRole('button', { name: 'One' })).not.toHaveAttribute('aria-current');
     expect(navigationControl).toHaveAttribute('aria-current', 'location');
+    await waitFor(() =>
+      expect(scrollable.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' })),
+    );
   });
 
   it('loads navigation styles for direct React usage', async () => {

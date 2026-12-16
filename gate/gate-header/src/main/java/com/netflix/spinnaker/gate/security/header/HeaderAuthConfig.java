@@ -17,7 +17,7 @@
 package com.netflix.spinnaker.gate.security.header;
 
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
-import com.netflix.spinnaker.gate.services.PermissionService;
+import com.netflix.spinnaker.gate.services.AuthenticationService;
 import com.netflix.spinnaker.gate.services.internal.Front50Service;
 import com.netflix.spinnaker.kork.common.Header;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -71,8 +71,7 @@ public class HeaderAuthConfig {
     // PreAuthenticatedAuthenticationToken tokens whose details are of type
     // WebAuthenticationDetails, since that's the default in
     // AbstractPreAuthenticatedProcessingFilter.  To pave the way to migrate to
-    // "real" GrantedAuthorities, as opposed roles and allowedAccounts in kork's
-    // User class (which derives authorities from roles), let's use
+    // "real" GrantedAuthorities, let's use
     // PreAuthenticatedGrantedAuthoritiesWebAuthenticationDetails.
     //
     // Since PreAuthenticatedGrantedAuthoritiesWebAuthenticationDetails
@@ -103,7 +102,7 @@ public class HeaderAuthConfig {
 
   @Bean
   public AuthenticationProvider authenticationProvider(
-      PermissionService permissionService,
+      AuthenticationService authenticationService,
       AllowedAccountsSupport allowedAccountsSupport,
       Front50Service front50Service,
       HeaderAuthProperties headerAuthProperties) {
@@ -122,18 +121,12 @@ public class HeaderAuthConfig {
     // implementation of GrantedAuthoritiesContainer, and happily,
     // PreAuthenticatedGrantedAuthoritiesWebAuthenticationDetails implements it.
     //
-    // However, there's a snag.  Some parts of gate (e.g. the /auth/user and
-    // /credentials/{account} endpoints) expect a User from kork-security, as
-    // opposed to the UserDetails interface that spring security specifies (or
-    // perhaps the User from spring-security-core.  So,
-    // PreAuthenticatedGrantedAuthoritiesUserDetailsService isn't sufficient.
-    // We eiter need to stop using User from kork-security, or implement
-    // something that generates user details with kork-security User objects.
-    // To try to rock the boat as little as possible, generate kork-security
-    // User objects via gate's own user details service
+    // However, that service doesn't look up allowed accounts, which gate expresses as
+    // ALLOWED_ACCOUNT_ authorities.  So, build the user details via gate's own user details
+    // service.
     provider.setPreAuthenticatedUserDetailsService(
         new HeaderAuthenticationUserDetailsService(
-            permissionService, allowedAccountsSupport, front50Service, headerAuthProperties));
+            authenticationService, allowedAccountsSupport, front50Service, headerAuthProperties));
     return provider;
   }
 

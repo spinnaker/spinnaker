@@ -69,6 +69,12 @@ class GCEUtil {
   private static final String CERTIFICATE_MANAGER_API_PREFIX = "//certificatemanager.googleapis.com/projects/"
   private static final List<Integer> RETRY_ERROR_CODES = [400, 403, 412, 429, 503]
 
+  /**
+   * Transient GCE API status codes that are safe to retry for read-only (get/list) requests,
+   * e.g. 503 backendError returned when a GCE control-plane backend sheds load.
+   */
+  public static final List<Integer> TRANSIENT_READ_RETRY_ERROR_CODES = [429, 500, 502, 503, 504]
+
   public static final String TARGET_POOL_NAME_PREFIX = "tp"
   public static final String REGIONAL_LOAD_BALANCER_NAMES = "load-balancer-names"
   // Subset of REGIONAL_LOAD_BALANCER_NAMES that are EXTERNAL_MANAGED or REGIONAL_EXTERNAL_NETWORK.
@@ -697,6 +703,7 @@ class GCEUtil {
     // templates created before the Compute v1 cutover. Legacy values arrive as Map/GenericJson
     // from wire JSON, so normalize rather than casting directly to ShieldedInstanceConfig.
     def shieldedConfig = resolveShieldedInstanceConfig(instanceTemplateProperties)
+    def workloadIdentityConfig = instanceTemplateProperties.workloadIdentityConfig
 
     return new BaseGoogleInstanceDescription(
       image: image,
@@ -713,7 +720,29 @@ class GCEUtil {
       authScopes: retrieveScopesFromServiceAccount(serviceAccountEmail, instanceTemplateProperties.serviceAccounts),
       enableSecureBoot: shieldedConfig?.enableSecureBoot,
       enableVtpm: shieldedConfig?.enableVtpm,
-      enableIntegrityMonitoring: shieldedConfig?.enableIntegrityMonitoring
+      enableIntegrityMonitoring: shieldedConfig?.enableIntegrityMonitoring,
+      workloadIdentityConfig: workloadIdentityConfig ? new BaseGoogleInstanceDescription.WorkloadIdentityConfig(
+        identity: workloadIdentityConfig.identity,
+        identityCertificateEnabled: workloadIdentityConfig.identityCertificateEnabled
+      ) : null
+    )
+  }
+
+  /**
+   * Converts a description's Workload Identity setting into the Compute API model.
+   *
+   * <p>Returns null when the setting is absent or empty (no identity and identity certificates
+   * disabled). Callers that modify an existing template treat a non-null but empty setting as a
+   * request to clear Workload Identity.
+   */
+  static WorkloadIdentityConfig buildWorkloadIdentityConfig(
+      BaseGoogleInstanceDescription.WorkloadIdentityConfig config) {
+    if (config == null || (!config.identity && !config.identityCertificateEnabled)) {
+      return null
+    }
+    return new WorkloadIdentityConfig(
+      identity: config.identity ?: null,
+      identityCertificateEnabled: config.identityCertificateEnabled
     )
   }
 
@@ -2214,18 +2243,29 @@ class GCEUtil {
   /**
    * Resolve the L7 load balancer names that need added to the instance metadata.
    *
+   * <p>Target proxies are fetched with project-wide list calls instead of one get per global
+   * forwarding rule, so the number of GCE requests no longer grows with the number of load
+   * balancers in the project. Every request is wrapped in {@link SafeRetry} so that transient
+   * errors (e.g. 503 backendError) are retried instead of failing the deploy.
+   *
    * @param backendServiceNames - Backend service names explicitly included in the request.
    * @param compute
    * @param project
+   * @param phase - Task phase used for retry metric tags.
+   * @param safeRetry
+   * @param executor
    * @return List of L7 load balancer names to put into the instance metadata.
    */
-  static List<String> resolveHttpLoadBalancerNamesMetadata(List<String> backendServiceNames, Compute compute, String project, GoogleExecutorTraits executor) {
+  static List<String> resolveHttpLoadBalancerNamesMetadata(List<String> backendServiceNames,
+                                                           Compute compute,
+                                                           String project,
+                                                           String phase,
+                                                           SafeRetry safeRetry,
+                                                           GoogleExecutorTraits executor) {
     def loadBalancerNames = []
-    def projectUrlMaps = executor.timeExecute(
-      compute.urlMaps().list(project),
-      "compute.urlMaps.list",
-      executor.TAG_SCOPE, executor.SCOPE_GLOBAL
-    ).getItems() ?: []
+    List<UrlMap> projectUrlMaps = listAllGlobalPages(
+      { String pageToken -> withPageToken(compute.urlMaps().list(project), pageToken) },
+      "UrlMaps", "compute.urlMaps.list", phase, safeRetry, executor)
     def servicesByUrlMap = projectUrlMaps.collectEntries { UrlMap urlMap ->
       [(urlMap.name): Utils.getBackendServicesFromUrlMap(urlMap)]
     }
@@ -2239,33 +2279,93 @@ class GCEUtil {
       }
     }
 
-    def globalForwardingRules = executor.timeExecute(
-      compute.globalForwardingRules().list(project),
-      "compute.globalForwardingRules",
-      executor.TAG_SCOPE, executor.SCOPE_GLOBAL
-    ).getItems()
+    if (!urlMapsInUse) {
+      // No URL map routes to the requested backend services, so no HTTP(S) load balancer can match.
+      return loadBalancerNames
+    }
+
+    List<ForwardingRule> globalForwardingRules = listAllGlobalPages(
+      { String pageToken -> withPageToken(compute.globalForwardingRules().list(project), pageToken) },
+      "GlobalForwardingRules", "compute.globalForwardingRules.list", phase, safeRetry, executor)
+
+    def httpRules = globalForwardingRules.findAll { Utils.getTargetProxyType(it.target) == GoogleTargetProxyType.HTTP }
+    def httpsRules = globalForwardingRules.findAll { Utils.getTargetProxyType(it.target) == GoogleTargetProxyType.HTTPS }
+
+    Map<String, String> urlMapByHttpProxy = [:]
+    if (httpRules) {
+      List<TargetHttpProxy> httpProxies = listAllGlobalPages(
+        { String pageToken -> withPageToken(compute.targetHttpProxies().list(project), pageToken) },
+        "TargetHttpProxies", "compute.targetHttpProxies.list", phase, safeRetry, executor)
+      urlMapByHttpProxy = httpProxies.collectEntries { [(it.name): it.urlMap] }
+    }
+
+    Map<String, String> urlMapByHttpsProxy = [:]
+    if (httpsRules) {
+      List<TargetHttpsProxy> httpsProxies = listAllGlobalPages(
+        { String pageToken -> withPageToken(compute.targetHttpsProxies().list(project), pageToken) },
+        "TargetHttpsProxies", "compute.targetHttpsProxies.list", phase, safeRetry, executor)
+      urlMapByHttpsProxy = httpsProxies.collectEntries { [(it.name): it.urlMap] }
+    }
+
     globalForwardingRules.each { ForwardingRule fr ->
-      GoogleTargetProxyType proxyType = Utils.getTargetProxyType(fr.target)
-      def proxy = null
-      switch (proxyType) {
+      String proxyUrlMap = null
+      switch (Utils.getTargetProxyType(fr.target)) {
         case GoogleTargetProxyType.HTTP:
-          proxy = executor.timeExecute(compute.targetHttpProxies().get(project, getLocalName(fr.target)),
-            "compute.targetHttpProxies.get",
-            executor.TAG_SCOPE, executor.SCOPE_GLOBAL)
+          proxyUrlMap = urlMapByHttpProxy[getLocalName(fr.target)]
           break
         case GoogleTargetProxyType.HTTPS:
-          proxy = executor.timeExecute(compute.targetHttpsProxies().get(project, getLocalName(fr.target)),
-            "compute.targetHttpsProxies.get",
-            executor.TAG_SCOPE, executor.SCOPE_GLOBAL)
+          proxyUrlMap = urlMapByHttpsProxy[getLocalName(fr.target)]
           break
         default:
           break
       }
-      if (proxy && getLocalName(proxy.urlMap) in urlMapsInUse) {
+      if (proxyUrlMap && getLocalName(proxyUrlMap) in urlMapsInUse) {
         loadBalancerNames << fr.name
       }
     }
     return loadBalancerNames
+  }
+
+  private static <R> R withPageToken(R listRequest, String pageToken) {
+    // Only touch the request when paging, so the first request is sent exactly as built.
+    if (pageToken) {
+      listRequest.setPageToken(pageToken)
+    }
+    return listRequest
+  }
+
+  /**
+   * Fetches every page of a global GCE list request, retrying each page request on transient
+   * errors via {@link SafeRetry}.
+   *
+   * @param requestForPage - Closure that builds the list request for the given page token (null
+   *     for the first page).
+   */
+  private static List listAllGlobalPages(Closure requestForPage,
+                                         String resource,
+                                         String operation,
+                                         String phase,
+                                         SafeRetry safeRetry,
+                                         GoogleExecutorTraits executor) {
+    def items = []
+    String pageToken = null
+    while (true) {
+      String currentPageToken = pageToken
+      def page = safeRetry.doRetry(
+        { executor.timeExecute(requestForPage(currentPageToken), operation, executor.TAG_SCOPE, executor.SCOPE_GLOBAL) },
+        resource,
+        null,
+        TRANSIENT_READ_RETRY_ERROR_CODES,
+        [],
+        [action: "list", phase: phase, operation: operation, (executor.TAG_SCOPE): executor.SCOPE_GLOBAL],
+        executor.registry
+      )
+      items.addAll(page?.items ?: [])
+      pageToken = page?.nextPageToken
+      if (!pageToken) {
+        return items
+      }
+    }
   }
 
   def static getTargetProxyFromRule(Compute compute, String project, ForwardingRule forwardingRule, String phase, SafeRetry safeRetry, GoogleExecutorTraits executor) {
@@ -2601,31 +2701,45 @@ class GCEUtil {
       descriptionHealthCheck.unhealthyThreshold != existingHealthCheck.getUnhealthyThreshold() ||
       descriptionHealthCheck.timeoutSec != existingHealthCheck.getTimeoutSec()
 
+    def descPortSpec = descriptionHealthCheck.portSpecification ?: 'USE_FIXED_PORT'
+    // With USE_SERVING_PORT the update path always clears the port, so a leftover port in the
+    // description (for example from a JSON-defined pipeline) must not trigger an update every time.
+    def portDiffers = { existingPort ->
+      descPortSpec != 'USE_SERVING_PORT' && descriptionHealthCheck.port != existingPort
+    }
+
     switch (descriptionHealthCheck.healthCheckType) {
       case GoogleHealthCheck.HealthCheckType.HTTP:
-        shouldUpdate |= (descriptionHealthCheck.port != existingHealthCheck.httpHealthCheck.port ||
-          descriptionHealthCheck.requestPath != existingHealthCheck.httpHealthCheck.requestPath)
+        shouldUpdate |= (portDiffers(existingHealthCheck.httpHealthCheck.port) ||
+          (descriptionHealthCheck.requestPath != existingHealthCheck.httpHealthCheck.requestPath) ||
+          (descPortSpec != (existingHealthCheck.httpHealthCheck.portSpecification ?: 'USE_FIXED_PORT')))
         break
       case GoogleHealthCheck.HealthCheckType.HTTPS:
-        shouldUpdate |= (descriptionHealthCheck.port != existingHealthCheck.httpsHealthCheck.port ||
-          descriptionHealthCheck.requestPath != existingHealthCheck.httpsHealthCheck.requestPath)
+        shouldUpdate |= (portDiffers(existingHealthCheck.httpsHealthCheck.port) ||
+          (descriptionHealthCheck.requestPath != existingHealthCheck.httpsHealthCheck.requestPath) ||
+          (descPortSpec != (existingHealthCheck.httpsHealthCheck.portSpecification ?: 'USE_FIXED_PORT')))
         break
       case GoogleHealthCheck.HealthCheckType.HTTP2:
-        shouldUpdate |= (descriptionHealthCheck.port != existingHealthCheck.http2HealthCheck.port ||
-          descriptionHealthCheck.requestPath != existingHealthCheck.http2HealthCheck.requestPath)
+        shouldUpdate |= (portDiffers(existingHealthCheck.http2HealthCheck.port) ||
+          (descriptionHealthCheck.requestPath != existingHealthCheck.http2HealthCheck.requestPath) ||
+          (descPortSpec != (existingHealthCheck.http2HealthCheck.portSpecification ?: 'USE_FIXED_PORT')))
         break
       case GoogleHealthCheck.HealthCheckType.GRPC:
-        shouldUpdate |= (descriptionHealthCheck.port != existingHealthCheck.grpcHealthCheck.port ||
-          descriptionHealthCheck.requestPath != existingHealthCheck.grpcHealthCheck.requestPath)
+        shouldUpdate |= (portDiffers(existingHealthCheck.grpcHealthCheck.port) ||
+          (descriptionHealthCheck.grpcServiceName != existingHealthCheck.grpcHealthCheck.grpcServiceName) ||
+          (descPortSpec != (existingHealthCheck.grpcHealthCheck.portSpecification ?: 'USE_FIXED_PORT')))
         break
       case GoogleHealthCheck.HealthCheckType.TCP:
-        shouldUpdate |= descriptionHealthCheck.port != existingHealthCheck.tcpHealthCheck.port
+        shouldUpdate |= (portDiffers(existingHealthCheck.tcpHealthCheck.port) ||
+          (descPortSpec != (existingHealthCheck.tcpHealthCheck.portSpecification ?: 'USE_FIXED_PORT')))
         break
       case GoogleHealthCheck.HealthCheckType.SSL:
-        shouldUpdate |= descriptionHealthCheck.port != existingHealthCheck.sslHealthCheck.port
+        shouldUpdate |= (portDiffers(existingHealthCheck.sslHealthCheck.port) ||
+          (descPortSpec != (existingHealthCheck.sslHealthCheck.portSpecification ?: 'USE_FIXED_PORT')))
         break
       case GoogleHealthCheck.HealthCheckType.UDP:
-        shouldUpdate |= descriptionHealthCheck.port != existingHealthCheck.udpHealthCheck.port
+        shouldUpdate |= (portDiffers(existingHealthCheck.udpHealthCheck.port) ||
+          (descPortSpec != (existingHealthCheck.udpHealthCheck.portSpecification ?: 'USE_FIXED_PORT')))
         break
       default:
         throw new IllegalArgumentException("Description contains illegal health check type.")
@@ -2647,29 +2761,36 @@ class GCEUtil {
 
     switch (descriptionHealthCheck.healthCheckType) {
       case GoogleHealthCheck.HealthCheckType.HTTP:
-        existingHealthCheck.httpHealthCheck.port = descriptionHealthCheck.port
+        existingHealthCheck.httpHealthCheck.port = descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port
+        existingHealthCheck.httpHealthCheck.portSpecification = descriptionHealthCheck.portSpecification
         existingHealthCheck.httpHealthCheck.requestPath = descriptionHealthCheck.requestPath
         break
       case GoogleHealthCheck.HealthCheckType.HTTPS:
-        existingHealthCheck.httpsHealthCheck.port = descriptionHealthCheck.port
+        existingHealthCheck.httpsHealthCheck.port = descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port
+        existingHealthCheck.httpsHealthCheck.portSpecification = descriptionHealthCheck.portSpecification
         existingHealthCheck.httpsHealthCheck.requestPath = descriptionHealthCheck.requestPath
         break
       case GoogleHealthCheck.HealthCheckType.HTTP2:
-        existingHealthCheck.http2HealthCheck.port = descriptionHealthCheck.port
+        existingHealthCheck.http2HealthCheck.port = descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port
+        existingHealthCheck.http2HealthCheck.portSpecification = descriptionHealthCheck.portSpecification
         existingHealthCheck.http2HealthCheck.requestPath = descriptionHealthCheck.requestPath
         break
       case GoogleHealthCheck.HealthCheckType.GRPC:
-        existingHealthCheck.grpcHealthCheck.port = descriptionHealthCheck.port
-        existingHealthCheck.grpcHealthCheck.requestPath = descriptionHealthCheck.requestPath
+        existingHealthCheck.grpcHealthCheck.port = descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port
+        existingHealthCheck.grpcHealthCheck.portSpecification = descriptionHealthCheck.portSpecification
+        existingHealthCheck.grpcHealthCheck.grpcServiceName = descriptionHealthCheck.grpcServiceName
         break
       case GoogleHealthCheck.HealthCheckType.TCP:
-        existingHealthCheck.tcpHealthCheck.port = descriptionHealthCheck.port
+        existingHealthCheck.tcpHealthCheck.port = descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port
+        existingHealthCheck.tcpHealthCheck.portSpecification = descriptionHealthCheck.portSpecification
         break
       case GoogleHealthCheck.HealthCheckType.SSL:
-        existingHealthCheck.sslHealthCheck.port = descriptionHealthCheck.port
+        existingHealthCheck.sslHealthCheck.port = descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port
+        existingHealthCheck.sslHealthCheck.portSpecification = descriptionHealthCheck.portSpecification
         break
 //      case GoogleHealthCheck.HealthCheckType.UDP:
-//        existingHealthCheck.udpHealthCheck.port = descriptionHealthCheck.port
+//        existingHealthCheck.udpHealthCheck.port = descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port
+//        existingHealthCheck.udpHealthCheck.portSpecification = descriptionHealthCheck.portSpecification
 //        break
       default:
         throw new IllegalArgumentException("Description contains illegal health check type.")
@@ -2694,42 +2815,55 @@ class GCEUtil {
       case GoogleHealthCheck.HealthCheckType.HTTP:
         newHealthCheck.type = 'HTTP'
         newHealthCheck.httpHealthCheck = new HttpHealthCheck(
-          port: descriptionHealthCheck.port,
+          port: descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port,
+          portSpecification: descriptionHealthCheck.portSpecification,
           requestPath: descriptionHealthCheck.requestPath,
         )
         break
       case GoogleHealthCheck.HealthCheckType.HTTPS:
         newHealthCheck.type = 'HTTPS'
         newHealthCheck.httpsHealthCheck = new HttpsHealthCheck(
-          port: descriptionHealthCheck.port,
+          port: descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port,
+          portSpecification: descriptionHealthCheck.portSpecification,
           requestPath: descriptionHealthCheck.requestPath,
         )
         break
       case GoogleHealthCheck.HealthCheckType.HTTP2:
         newHealthCheck.type = 'HTTP2'
         newHealthCheck.http2HealthCheck = new HTTP2HealthCheck(
-          port: descriptionHealthCheck.port,
+          port: descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port,
+          portSpecification: descriptionHealthCheck.portSpecification,
           requestPath: descriptionHealthCheck.requestPath,
         )
         break
       case GoogleHealthCheck.HealthCheckType.GRPC:
         newHealthCheck.type = 'GRPC'
         newHealthCheck.grpcHealthCheck = new GRPCHealthCheck(
-          port: descriptionHealthCheck.port,
+          port: descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port,
+          portSpecification: descriptionHealthCheck.portSpecification,
           grpcServiceName: descriptionHealthCheck.grpcServiceName,
         )
         break
       case GoogleHealthCheck.HealthCheckType.TCP:
         newHealthCheck.type = 'TCP'
-        newHealthCheck.tcpHealthCheck = new TCPHealthCheck(port: descriptionHealthCheck.port)
+        newHealthCheck.tcpHealthCheck = new TCPHealthCheck(
+          port: descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port,
+          portSpecification: descriptionHealthCheck.portSpecification,
+        )
         break
       case GoogleHealthCheck.HealthCheckType.SSL:
         newHealthCheck.type = 'SSL'
-        newHealthCheck.sslHealthCheck = new SSLHealthCheck(port: descriptionHealthCheck.port)
+        newHealthCheck.sslHealthCheck = new SSLHealthCheck(
+          port: descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port,
+          portSpecification: descriptionHealthCheck.portSpecification,
+        )
         break
 //      case GoogleHealthCheck.HealthCheckType.UDP:
 //        newHealthCheck.type = 'UDP'
-//        newHealthCheck.udpHealthCheck = new UDPHealthCheck(port: descriptionHealthCheck.port)
+//        newHealthCheck.udpHealthCheck = new UDPHealthCheck(
+//          port: descriptionHealthCheck.portSpecification == 'USE_SERVING_PORT' ? null : descriptionHealthCheck.port,
+//          portSpecification: descriptionHealthCheck.portSpecification,
+//        )
 //        break
       default:
         throw new IllegalArgumentException("Description contains illegal health check type.")

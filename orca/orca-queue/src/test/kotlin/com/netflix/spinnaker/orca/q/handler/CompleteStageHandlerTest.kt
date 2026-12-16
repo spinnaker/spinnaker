@@ -35,6 +35,7 @@ import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SUCCEEDED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.TERMINAL
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType.PIPELINE
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution
+import com.netflix.spinnaker.orca.api.pipeline.models.TaskExecution
 import com.netflix.spinnaker.orca.api.test.pipeline
 import com.netflix.spinnaker.orca.api.test.stage
 import com.netflix.spinnaker.orca.api.test.task
@@ -187,6 +188,48 @@ object CompleteStageHandlerTest : SubjectSpek<CompleteStageHandler>({
   fun resetMocks() = reset(queue, repository, publisher, registry)
 
   describe("completing top level stages") {
+    given("a continued failure leaves dependent tasks unstarted") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = multiTaskStage.type
+          multiTaskStage.plan(this)
+          tasks.first().status = FAILED_CONTINUE
+          context["continuePipeline"] = true
+          status = RUNNING
+        }
+        stage {
+          refId = "2"
+          requisiteStageRefIds = setOf("1")
+          type = singleTaskStage.type
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      action("the handler receives a message") {
+        subject.handle(message)
+      }
+
+      it("completes the failed stage without running its remaining tasks") {
+        verify(repository).storeStage(
+          check {
+            assertThat(it.status).isEqualTo(FAILED_CONTINUE)
+            assertThat(it.tasks.drop(1).map(TaskExecution::getStatus)).containsOnly(NOT_STARTED)
+          }
+        )
+      }
+
+      it("continues to the downstream stage") {
+        verify(queue).push(StartStage(pipeline.stageByRef("2")))
+      }
+    }
+
     setOf(SUCCEEDED, FAILED_CONTINUE).forEach { taskStatus ->
       describe("when a stage's tasks complete with $taskStatus status") {
         and("it is already complete") {
@@ -1791,6 +1834,184 @@ object CompleteStageHandlerTest : SubjectSpek<CompleteStageHandler>({
       }
     }
   }
-})
 
+  describe("expression evaluation summary handling") {
+    describe("when ignoreExpressionEvaluationSummary is not set") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks.first().status = SUCCEEDED
+          status = RUNNING
+          context["expressionEvaluationSummary"] = mapOf(
+            "failedExpression" to listOf(
+              mapOf(
+                "description" to "Failed to evaluate expression",
+                "level" to "ERROR"
+              )
+            )
+          )
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving the message") {
+        subject.handle(message)
+      }
+
+      it("calls includeExpressionEvaluationSummary") {
+        verify(repository).storeStage(
+          check { stage ->
+            assertThat(stage.context).containsKey("exception")
+            val exception = stage.context["exception"] as Map<*, *>
+            val details = exception["details"] as Map<*, *>
+            val errors = details["errors"] as List<*>
+            assertThat(errors).contains("Failed to evaluate expression")
+          }
+        )
+      }
+    }
+
+    describe("when ignoreExpressionEvaluationSummary is set to false") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks.first().status = SUCCEEDED
+          status = RUNNING
+          context["ignoreExpressionEvaluationSummary"] = false
+          context["expressionEvaluationSummary"] = mapOf(
+            "failedExpression" to listOf(
+              mapOf(
+                "description" to "Failed to evaluate expression",
+                "level" to "ERROR"
+              )
+            )
+          )
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving the message") {
+        subject.handle(message)
+      }
+
+      it("calls includeExpressionEvaluationSummary") {
+        verify(repository).storeStage(
+          check { stage ->
+            assertThat(stage.context).containsKey("exception")
+            val exception = stage.context["exception"] as Map<*, *>
+            val details = exception["details"] as Map<*, *>
+            val errors = details["errors"] as List<*>
+            assertThat(errors).contains("Failed to evaluate expression")
+          }
+        )
+      }
+    }
+
+    describe("when ignoreExpressionEvaluationSummary is set to true") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks.first().status = SUCCEEDED
+          status = RUNNING
+          context["ignoreExpressionEvaluationSummary"] = true
+          context["expressionEvaluationSummary"] = mapOf(
+            "failedExpression" to listOf(
+              mapOf(
+                "description" to "Failed to evaluate expression",
+                "level" to "ERROR"
+              )
+            )
+          )
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving the message") {
+        subject.handle(message)
+      }
+
+      it("does not call includeExpressionEvaluationSummary") {
+        verify(repository).storeStage(
+          check { stage ->
+            // Should not have exception context added from expression evaluation
+            if (stage.context.containsKey("exception")) {
+              val exception = stage.context["exception"] as Map<*, *>
+              val details = exception["details"] as Map<*, *>?
+              if (details != null) {
+                val errors = details["errors"] as List<*>?
+                assertThat(errors).doesNotContain("Failed to evaluate expression")
+              }
+            }
+          }
+        )
+      }
+    }
+
+    describe("when stage has no expression evaluation summary") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks.first().status = SUCCEEDED
+          status = RUNNING
+          // No expressionEvaluationSummary in context
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving the message") {
+        subject.handle(message)
+      }
+
+      it("completes normally without adding exception context") {
+        verify(repository).storeStage(
+          check { stage ->
+            assertThat(stage.status).isEqualTo(SUCCEEDED)
+            assertThat(stage.endTime).isEqualTo(clock.millis())
+            // Should not have exception context from expression evaluation
+            if (stage.context.containsKey("exception")) {
+              val exception = stage.context["exception"] as Map<*, *>
+              val details = exception["details"] as Map<*, *>?
+              if (details != null) {
+                val errors = details["errors"] as List<*>?
+                assertThat(errors).isNullOrEmpty()
+              }
+            }
+          }
+        )
+      }
+    }
+  }
+})
 

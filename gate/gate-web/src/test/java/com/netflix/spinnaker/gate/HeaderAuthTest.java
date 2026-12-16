@@ -49,7 +49,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -163,13 +162,10 @@ public class HeaderAuthTest {
     assertThat(jsonResponse.get("firstName")).isNull();
     assertThat(jsonResponse.get("lastName")).isNull();
     assertThat(jsonResponse.get("roles")).asInstanceOf(LIST).containsExactly("testRoleA");
-    assertThat(jsonResponse.get("allowedAccounts"))
-        .asInstanceOf(LIST)
-        .containsExactly("test-account-a");
     assertThat(jsonResponse.get("enabled")).asInstanceOf(BOOLEAN).isTrue();
     assertThat(jsonResponse.get("authorities"))
         .asInstanceOf(LIST)
-        .contains(Map.of("authority", "testRoleA"));
+        .containsExactly(Map.of("authority", "ALLOWED_ACCOUNT_test-account-a"));
     assertThat(jsonResponse.get("accountNonExpired")).asInstanceOf(BOOLEAN).isTrue();
     assertThat(jsonResponse.get("accountNonLocked")).asInstanceOf(BOOLEAN).isTrue();
     assertThat(jsonResponse.get("credentialsNonExpired")).asInstanceOf(BOOLEAN).isTrue();
@@ -185,65 +181,6 @@ public class HeaderAuthTest {
 
     // Verify that there were no other fiat interactions
     verifyNoMoreInteractions(fiatService);
-  }
-
-  @Test
-  void testAuthRawUserWithUser() throws Exception {
-    URI uri = new URI("http://localhost:" + port + "/auth/rawUser");
-
-    HttpRequest request =
-        HttpRequest.newBuilder(uri).GET().header(USER.getHeader(), USERNAME).build();
-
-    when(fiatService.loginUser(USERNAME)).thenReturn(Calls.response((Void) null));
-
-    when(fiatService.getUserPermission(USERNAME))
-        .thenReturn(
-            Calls.response(
-                new UserPermission.View()
-                    .setName(USERNAME)
-                    .setAdmin(false)
-                    .setAccounts(
-                        Set.of(
-                            new Account.View()
-                                .setName("test-account-b")
-                                .setAuthorizations(ImmutableSet.of(Authorization.WRITE))))
-                    .setRoles(
-                        Set.of(
-                            new Role.View()
-                                .setName("testRoleB")
-                                .setSource(Role.Source.LDAP))))); // arbitrary
-
-    HttpResponse<String> response = callGate(request, 200);
-
-    Map<String, Object> jsonResponse = objectMapper.readValue(response.body(), mapType);
-
-    assertThat(jsonResponse.get("email")).isEqualTo(USERNAME);
-    assertThat(jsonResponse.get("username")).isEqualTo(USERNAME);
-    assertThat(jsonResponse.get("firstName")).isNull();
-    assertThat(jsonResponse.get("lastName")).isNull();
-    assertThat(jsonResponse.get("roles")).asInstanceOf(LIST).isEmpty();
-    assertThat(jsonResponse.get("allowedAccounts"))
-        .asInstanceOf(LIST)
-        .containsExactly("test-account-b");
-    assertThat(jsonResponse.get("enabled")).asInstanceOf(BOOLEAN).isTrue();
-    assertThat(jsonResponse.get("authorities")).asInstanceOf(LIST).isEmpty();
-    assertThat(jsonResponse.get("accountNonExpired")).asInstanceOf(BOOLEAN).isTrue();
-    assertThat(jsonResponse.get("accountNonLocked")).asInstanceOf(BOOLEAN).isTrue();
-    assertThat(jsonResponse.get("credentialsNonExpired")).asInstanceOf(BOOLEAN).isTrue();
-
-    // Make sure there isn't some exception-handling path that added a message to the response
-    assertThat(jsonResponse.containsKey("message")).isFalse();
-
-    verifyRequestProcessing(1);
-
-    // Verify interactions with fiat.
-    verify(fiatService).loginUser(USERNAME);
-    verify(fiatService).getUserPermission(USERNAME);
-    verifyNoMoreInteractions(fiatService);
-
-    // Verify there's no session cookie in the response
-    Optional<String> sessionCookieOptional = response.headers().firstValue("set-cookie");
-    assertThat(sessionCookieOptional).isEmpty();
   }
 
   // TODO: expect anonymous once the code is set up to do that

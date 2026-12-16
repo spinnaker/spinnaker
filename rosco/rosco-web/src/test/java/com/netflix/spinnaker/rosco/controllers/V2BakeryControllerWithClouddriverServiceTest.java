@@ -139,7 +139,7 @@ class V2BakeryControllerWithClouddriverServiceTest {
     String userValue = "some user";
     webAppMockMvc
         .perform(
-            post("/api/v2/manifest/bake/HELM2")
+            post("/api/v2/manifest/bake/HELM4")
                 .contentType(MediaType.APPLICATION_JSON_VALUE)
                 .characterEncoding(StandardCharsets.UTF_8.toString())
                 .header(

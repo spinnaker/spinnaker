@@ -15,6 +15,7 @@
  */
 package com.netflix.spinnaker.orca.sql.pipeline.persistence
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.google.common.annotations.VisibleForTesting
@@ -69,31 +70,43 @@ class ExecutionMapper(
     }
   }
 
-  fun map(rs: ResultSet, context: DSLContext): Collection<PipelineExecution> {
+  @JvmOverloads
+  fun map(
+    rs: ResultSet,
+    context: DSLContext,
+    skipUnreadableExecutions: Boolean = false
+  ): Collection<PipelineExecution> {
     val results = mutableListOf<PipelineExecution>()
     val executionMap = mutableMapOf<String, PipelineExecution>()
     val legacyMap = mutableMapOf<String, String>()
+    val unreadableExecutionIds = mutableSetOf<String>()
 
     while (rs.next()) {
       val body = getDecompressedBody(rs)
-      if (body.isNotEmpty()) {
-        mapper.readValue<PipelineExecution>(body)
-          .also {
-            execution ->
-            convertPipelineRefTrigger(execution, context)
-            execution.setSize(body.length.toLong())
-            results.add(execution)
-            execution.partition = rs.getString("partition")
+      if (body.isEmpty()) continue
 
-            if (rs.getString("id") != execution.id) {
-              // Map legacyId executions to their current ULID
-              legacyMap[execution.id] = rs.getString("id")
-              executionMap[rs.getString("id")] = execution
-            } else {
-              executionMap[execution.id] = execution
-            }
-          }
+      val id = rs.getString("id")
+      val execution = try {
+        mapper.readValue<PipelineExecution>(body).also { convertPipelineRefTrigger(it, context) }
+      } catch (e: JsonProcessingException) {
+        if (!skipUnreadableExecutions) throw e
+        log.warn(
+          "Skipping execution {} because its execution data could not be deserialized ({})",
+          id,
+          e.javaClass.simpleName
+        )
+        continue
       }
+
+      execution.setSize(body.length.toLong())
+      results.add(execution)
+      execution.partition = rs.getString("partition")
+
+      if (id != execution.id) {
+        // Map legacyId executions to their current ULID
+        legacyMap[execution.id] = id
+      }
+      executionMap[id] = execution
     }
 
     if (results.isNotEmpty()) {
@@ -110,7 +123,20 @@ class ExecutionMapper(
 
         context.selectExecutionStages(type, executionIds, compressionProperties).let { stageResultSet ->
           while (stageResultSet.next()) {
-            mapStage(stageResultSet, executionMap)
+            val execution = executionMap.getValue(stageResultSet.getString("execution_id"))
+            if (execution.id in unreadableExecutionIds) continue
+            try {
+              mapStage(stageResultSet, execution)
+            } catch (e: JsonProcessingException) {
+              if (!skipUnreadableExecutions) throw e
+              unreadableExecutionIds.add(execution.id)
+              log.warn(
+                "Skipping {} execution {} because a stage could not be deserialized ({})",
+                execution.type,
+                execution.id,
+                e.javaClass.simpleName
+              )
+            }
           }
         }
 
@@ -120,21 +146,21 @@ class ExecutionMapper(
       }
     }
 
+    if (unreadableExecutionIds.isNotEmpty()) {
+      // A partially loaded execution cannot be used safely by a caller.
+      results.removeAll { it.id in unreadableExecutionIds }
+    }
     return results
   }
 
-  private fun mapStage(rs: ResultSet, executions: Map<String, PipelineExecution>) {
-    val executionId = rs.getString("execution_id")
+  private fun mapStage(rs: ResultSet, parent: PipelineExecution) {
     val body = getDecompressedBody(rs)
-    executions.getValue(executionId)
-      .stages
-      .add(
-        mapper.readValue<StageExecution>(body)
-          .apply {
-            execution = executions.getValue(executionId)
-            setSize(body.length.toLong())
-          }
-      )
+    parent.stages.add(
+      mapper.readValue<StageExecution>(body).apply {
+        execution = parent
+        setSize(body.length.toLong())
+      }
+    )
   }
 
   @VisibleForTesting
