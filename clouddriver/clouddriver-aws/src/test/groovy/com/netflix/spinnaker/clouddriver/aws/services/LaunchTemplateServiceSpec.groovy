@@ -618,4 +618,37 @@ class LaunchTemplateServiceSpec extends Specification {
       null      |  LT_ID_1    |  "unexpectedError"
       null      |  LT_ID_1    |  "launchTemplateIdMalformed"
   }
+
+  @Unroll
+  void "should resolve launch template version '#specVersion' to version #expectedVersionNumber"() {
+    given:
+    def ltSpec = software.amazon.awssdk.services.autoscaling.model.LaunchTemplateSpecification.builder()
+      .launchTemplateId(LT_ID_1)
+      .version(specVersion)
+      .build()
+
+    when:
+    def result = launchTemplateService.getLaunchTemplateVersion(ltSpec)
+
+    then:
+    1 * mockEc2.describeLaunchTemplateVersions(_ as DescribeLaunchTemplateVersionsRequest) >> DescribeLaunchTemplateVersionsResponse.builder()
+      .launchTemplateVersions(
+        LaunchTemplateVersion.builder().launchTemplateId(LT_ID_1).versionNumber(1L).defaultVersion(false).build(),
+        LaunchTemplateVersion.builder().launchTemplateId(LT_ID_1).versionNumber(2L).defaultVersion(true).build(),
+        LaunchTemplateVersion.builder().launchTemplateId(LT_ID_1).versionNumber(3L).defaultVersion(false).build())
+      .build()
+
+    and:
+    result.map { it.versionNumber() }.orElse(null) == expectedVersionNumber
+
+    where:
+    specVersion | expectedVersionNumber
+    '1'         | 1L
+    '$Default'  | 2L
+    '$Latest'   | 3L
+    null        | 2L // AWS uses $Default when the version is omitted
+    ''          | 2L
+    '  '        | 2L
+    '4'         | null
+  }
 }
