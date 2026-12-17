@@ -527,7 +527,10 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
   }
 
   /**
-   * Gets a launch template by version
+   * Gets a launch template by version.
+   *
+   * An ASG launch template specification without a version uses the template's default version,
+   * so a missing or blank version resolves to $Default.
    */
   private static Map<String, Object> getLaunchTemplateForVersion(CacheData launchTemplate, String version) {
     if (!launchTemplate) {
@@ -536,19 +539,23 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
 
     Map<String, Object> launchTemplateAttrs = launchTemplate.attributes
     def versions = launchTemplateAttrs["versions"] as List<Map>
+    String resolvedVersion = version?.trim() ?: '$Default'
 
     // Handle special version placeholders: $Latest and $Default
-    if (version == '$Latest') {
+    if (resolvedVersion == '$Latest') {
       return launchTemplateAttrs["latestVersion"] as Map
-    } else if (version == '$Default') {
-      return versions.find {
+    } else if (resolvedVersion == '$Default') {
+      return versions?.find {
         it["defaultVersion"] as Boolean
       }
-    } else {
-      return versions.find {
-        it["versionNumber"] == version.toInteger()
+    } else if (resolvedVersion.isInteger()) {
+      return versions?.find {
+        it["versionNumber"] == resolvedVersion.toInteger()
       }
     }
+
+    log.warn("Unable to resolve version '{}' of launch template {}", version, launchTemplate.id)
+    return null
   }
 
   /**
