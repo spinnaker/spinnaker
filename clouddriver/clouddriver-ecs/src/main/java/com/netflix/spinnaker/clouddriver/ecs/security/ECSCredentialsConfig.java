@@ -26,6 +26,14 @@ public class ECSCredentialsConfig {
   String defaultNamingStrategy = "default";
   List<Account> accounts;
 
+  /**
+   * Number of threads used to register ECS accounts (and so schedule their caching agents) when
+   * credentials are loaded. 1 registers accounts one after another. Raise it when startup with many
+   * accounts is slow; the work is dominated by waiting on the agent scheduler, so more threads than
+   * cores is reasonable.
+   */
+  int loadParallelism = 1;
+
   @Data
   @JsonTypeName("ecs")
   public static class Account implements CredentialsDefinition {
