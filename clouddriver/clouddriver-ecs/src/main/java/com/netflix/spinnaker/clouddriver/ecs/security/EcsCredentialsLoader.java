@@ -27,6 +27,8 @@ import com.netflix.spinnaker.kork.exceptions.SpinnakerException;
 import java.util.Collection;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ForkJoinPool;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -48,13 +50,31 @@ public class EcsCredentialsLoader
   // account definition itself hasn't changed.
   private final Map<String, AccountCredentials> loadedAwsCredentials = new ConcurrentHashMap<>();
 
+  // null when accounts are registered one after another
+  private final ForkJoinPool pool;
+
   public EcsCredentialsLoader(
       CredentialsDefinitionSource<ECSCredentialsConfig.Account> definitionSource,
       CredentialsParser<ECSCredentialsConfig.Account, NetflixECSCredentials> parser,
       CredentialsRepository<NetflixECSCredentials> credentialsRepository,
       CompositeCredentialsRepository<AccountCredentials> compositeCredentialsRepository) {
-    super(definitionSource, parser, credentialsRepository);
+    this(definitionSource, parser, credentialsRepository, compositeCredentialsRepository, 1);
+  }
+
+  /**
+   * @param parallelism how many accounts are registered at once. Above 1 the accounts are saved on
+   *     a pool of this size rather than the common pool, which is sized by core count and is shared
+   *     with the rest of the process.
+   */
+  public EcsCredentialsLoader(
+      CredentialsDefinitionSource<ECSCredentialsConfig.Account> definitionSource,
+      CredentialsParser<ECSCredentialsConfig.Account, NetflixECSCredentials> parser,
+      CredentialsRepository<NetflixECSCredentials> credentialsRepository,
+      CompositeCredentialsRepository<AccountCredentials> compositeCredentialsRepository,
+      int parallelism) {
+    super(definitionSource, parser, credentialsRepository, parallelism > 1);
     this.compositeCredentialsRepository = compositeCredentialsRepository;
+    this.pool = parallelism > 1 ? new ForkJoinPool(parallelism) : null;
   }
 
   @Override
@@ -83,6 +103,22 @@ public class EcsCredentialsLoader
       }
     }
 
-    super.parse(definitions);
+    if (pool == null) {
+      super.parse(definitions);
+      return;
+    }
+    // A parallel stream runs on the pool it is started from, so starting it here keeps the work
+    // off the common pool.
+    try {
+      pool.submit(() -> super.parse(definitions)).get();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted while loading ECS accounts", e);
+    } catch (ExecutionException e) {
+      if (e.getCause() instanceof RuntimeException) {
+        throw (RuntimeException) e.getCause();
+      }
+      throw new IllegalStateException("Failed to load ECS accounts", e.getCause());
+    }
   }
 }
