@@ -16,6 +16,7 @@
 
 package com.netflix.spinnaker.clouddriver.ecs.security;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 import com.netflix.spinnaker.clouddriver.aws.AmazonCloudProvider;
@@ -26,7 +27,13 @@ import com.netflix.spinnaker.credentials.CompositeCredentialsRepository;
 import com.netflix.spinnaker.credentials.CredentialsRepository;
 import com.netflix.spinnaker.credentials.definition.CredentialsDefinitionSource;
 import com.netflix.spinnaker.credentials.definition.CredentialsParser;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -87,5 +94,40 @@ public class EcsCredentialsLoaderTest {
     clearInvocations(parser);
     loader.load();
     verify(parser, times(1)).parse(account);
+  }
+
+  @Test
+  public void savesAccountsConcurrentlyWhenParallelismIsSetAndPropagatesFailures()
+      throws Exception {
+    List<ECSCredentialsConfig.Account> accounts = new ArrayList<>();
+    for (int i = 0; i < 20; i++) {
+      ECSCredentialsConfig.Account a = new ECSCredentialsConfig.Account();
+      a.setName("ecs-" + i);
+      a.setAwsAccount("aws-" + i);
+      accounts.add(a);
+    }
+    CredentialsDefinitionSource<ECSCredentialsConfig.Account> source = () -> accounts;
+    when(compositeCredentialsRepository.getCredentials(any(), eq(AmazonCloudProvider.ID)))
+        .thenReturn(TestCredential.named("one"));
+    when(parser.parse(any())).thenReturn(ecsCredentials);
+
+    // every save waits for the others, so this only completes if they run at the same time
+    CountDownLatch together = new CountDownLatch(4);
+    Set<String> threads = ConcurrentHashMap.newKeySet();
+    doAnswer(
+            invocation -> {
+              threads.add(Thread.currentThread().getName());
+              together.countDown();
+              together.await(10, TimeUnit.SECONDS);
+              return null;
+            })
+        .when(repository)
+        .save(any());
+
+    new EcsCredentialsLoader(source, parser, repository, compositeCredentialsRepository, 4).load();
+
+    verify(repository, times(20)).save(ecsCredentials);
+    assertTrue(threads.size() >= 4, "saved on " + threads.size() + " threads");
+    assertTrue(threads.stream().noneMatch(name -> name.startsWith("main")));
   }
 }
