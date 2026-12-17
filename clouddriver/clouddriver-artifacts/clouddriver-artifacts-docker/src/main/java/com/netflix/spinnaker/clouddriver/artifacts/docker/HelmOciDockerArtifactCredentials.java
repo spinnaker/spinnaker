@@ -19,6 +19,7 @@ package com.netflix.spinnaker.clouddriver.artifacts.docker;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
 import com.netflix.spinnaker.clouddriver.artifacts.config.ArtifactCredentials;
 import com.netflix.spinnaker.clouddriver.artifacts.config.BaseHttpArtifactCredentials;
@@ -33,6 +34,7 @@ import java.io.InputStream;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
+import javax.annotation.Nullable;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
@@ -105,8 +107,10 @@ public class HelmOciDockerArtifactCredentials
     String helmArtifactVersion = artifact.getVersion();
 
     if (HelmOciFileSystem.tryTimedLock(helmArtifactName, helmArtifactVersion)) {
+      FileInputStream archive = null;
       try {
-        return getInputStream(artifact, outputFile);
+        archive = getInputStream(artifact, outputFile);
+        return archive;
       } finally {
         try {
           if (!HelmOciFileSystem.canRetainClone()) {
@@ -114,6 +118,10 @@ public class HelmOciDockerArtifactCredentials
                 "Deleting helm chart for {} (version {})", helmArtifactName, helmArtifactVersion);
             FileUtils.deleteDirectory(outputFile.getParent().toFile());
           }
+        } catch (IOException | RuntimeException e) {
+          // the archive is not returned when cleanup fails, so close it here
+          closeOnFailure(archive, e);
+          throw e;
         } finally {
           HelmOciFileSystem.unlock(helmArtifactName, helmArtifactVersion);
         }
@@ -131,8 +139,20 @@ public class HelmOciDockerArtifactCredentials
     }
   }
 
+  private static void closeOnFailure(@Nullable FileInputStream archive, Exception failure) {
+    if (archive == null) {
+      return;
+    }
+    try {
+      archive.close();
+    } catch (IOException e) {
+      failure.addSuppressed(e);
+    }
+  }
+
   @NotNull
-  private FileInputStream getInputStream(Artifact artifact, Path outputFile) throws IOException {
+  @VisibleForTesting
+  FileInputStream getInputStream(Artifact artifact, Path outputFile) throws IOException {
 
     if (!outputFile.toFile().exists()) {
       String helmArtifactName = artifact.getName();

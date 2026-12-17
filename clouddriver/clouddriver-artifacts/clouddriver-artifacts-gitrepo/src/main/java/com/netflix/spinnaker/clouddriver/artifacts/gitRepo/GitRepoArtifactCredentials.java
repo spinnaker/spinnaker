@@ -16,6 +16,7 @@
 
 package com.netflix.spinnaker.clouddriver.artifacts.gitRepo;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 import com.netflix.spinnaker.clouddriver.artifacts.config.AbstractArtifactCredentials;
@@ -153,8 +154,10 @@ public class GitRepoArtifactCredentials extends AbstractArtifactCredentials {
       throws InterruptedException, IOException {
 
     if (gitRepoFileSystem.tryTimedLock(repoUrl, branch)) {
+      FileInputStream archive = null;
       try {
-        return getInputStream(repoUrl, subPath, branch, stagingPath, repoBasename, outputFile);
+        archive = getInputStream(repoUrl, subPath, branch, stagingPath, repoBasename, outputFile);
+        return archive;
 
       } finally {
         try {
@@ -164,6 +167,10 @@ public class GitRepoArtifactCredentials extends AbstractArtifactCredentials {
             log.debug("Deleting clone for {} (branch {})", repoUrl, branch);
             FileUtils.deleteDirectory(stagingPath.toFile());
           }
+        } catch (IOException | RuntimeException e) {
+          // the archive is not returned when cleanup fails, so close it here
+          closeOnFailure(archive, e);
+          throw e;
         } finally {
           gitRepoFileSystem.unlock(repoUrl, branch);
         }
@@ -181,8 +188,20 @@ public class GitRepoArtifactCredentials extends AbstractArtifactCredentials {
     }
   }
 
+  private static void closeOnFailure(@Nullable FileInputStream archive, Exception failure) {
+    if (archive == null) {
+      return;
+    }
+    try {
+      archive.close();
+    } catch (IOException e) {
+      failure.addSuppressed(e);
+    }
+  }
+
   @NotNull
-  private FileInputStream getInputStream(
+  @VisibleForTesting
+  FileInputStream getInputStream(
       String repoUrl,
       String subPath,
       String branch,
