@@ -87,7 +87,10 @@ public class LaunchTemplateService {
   public Optional<LaunchTemplateVersion> getLaunchTemplateVersion(
       LaunchTemplateSpecification launchTemplateSpecification) {
     final List<LaunchTemplateVersion> versions = new ArrayList<>();
-    final String version = launchTemplateSpecification.version();
+    // an ASG launch template specification without a version uses the default version
+    final String specVersion = launchTemplateSpecification.version();
+    final String version =
+        specVersion == null || specVersion.isBlank() ? "$Default" : specVersion.trim();
     DescribeLaunchTemplateVersionsRequest request =
         DescribeLaunchTemplateVersionsRequest.builder()
             .launchTemplateId(launchTemplateSpecification.launchTemplateId())
