@@ -251,13 +251,80 @@ class AmazonClusterProviderSpec extends Specification {
     result.serverGroups.size() == 1
     result.serverGroups[0].launchConfig == null
     result.serverGroups[0].mixedInstancesPolicy == null
-    result.serverGroups[0].launchTemplate.versionNumber == resolvedVersion
+    result.serverGroups[0].launchTemplate?.versionNumber == resolvedVersion
 
     where:
     asgLaunchTemplateVersion | resolvedVersion
     '1'                      | 1
+    '0'                      | 0
     '$Default'               | 0
     '$Latest'                | 1
+    null                     | 0    // AWS uses $Default when the version is omitted
+    ''                       | 0
+    '  '                     | 0
+    '7'                      | null // only $Default and $Latest are cached
+    'invalid'                | null
+  }
+
+  @Unroll
+  def "should resolve mixed instances policy launch template for version '#asgLaunchTemplateVersion'"() {
+    given:
+    serverGroup.asg = [
+      mixedInstancesPolicy: [
+        launchTemplate: [
+          launchTemplateSpecification: [
+            launchTemplateName: launchTemplateName,
+            version: asgLaunchTemplateVersion
+          ]
+        ]
+      ]
+    ]
+
+    def defaultVersion = [
+      launchTemplateName: launchTemplateName,
+      versionNumber: 0,
+      defaultVersion: true,
+      launchTemplateData: [imageId: "ami-345", instanceType: "some.type.small"]
+    ]
+
+    def latestVersion = [
+      launchTemplateName: launchTemplateName,
+      versionNumber: 1,
+      defaultVersion: false,
+      launchTemplateData: [imageId: "ami-123", instanceType: "some.type.large"]
+    ]
+
+    def launchTemplate = new DefaultCacheData(
+      Keys.getLaunchTemplateKey(launchTemplateName, account, region),
+      [
+        launchTemplateName: launchTemplateName,
+        latestVersion: latestVersion,
+        versions: [defaultVersion, latestVersion]
+      ], [:])
+
+    and:
+    cacheView.getAll(LAUNCH_TEMPLATES.ns, _ as Set) >> [launchTemplate]
+    cacheView.get(CLUSTERS.ns, clusterId) >> new DefaultCacheData(clusterId, clusterAttributes, [serverGroups: [serverGroupId]])
+    cacheView.getAll(SERVER_GROUPS.ns, [ serverGroupId ], _ as CacheFilter) >> [
+      new DefaultCacheData(serverGroupId, serverGroup, [launchTemplates: [launchTemplate.id]])
+    ]
+
+    when:
+    def result = provider.getCluster(app, account, clusterName)
+
+    then:
+    result.serverGroups.size() == 1
+    result.serverGroups[0].launchTemplate == null
+    result.serverGroups[0].mixedInstancesPolicy.launchTemplates*.versionNumber == [resolvedVersion]
+    result.serverGroups[0].mixedInstancesPolicy.allowedInstanceTypes == [instanceType]
+
+    where:
+    asgLaunchTemplateVersion | resolvedVersion | instanceType
+    '1'                      | 1               | "some.type.large"
+    '$Default'               | 0               | "some.type.small"
+    '$Latest'                | 1               | "some.type.large"
+    null                     | 0               | "some.type.small"
+    ''                       | 0               | "some.type.small"
   }
 
   def "should get server group with expected properties for asg with launch configuration"() {
