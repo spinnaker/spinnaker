@@ -9,8 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -25,9 +29,12 @@ import com.netflix.spinnaker.kork.docker.service.DockerRegistryClient;
 import com.netflix.spinnaker.kork.docker.service.RegistryService;
 import com.netflix.spinnaker.kork.retrofit.ErrorHandlingExecutorCallAdapterFactory;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 import okhttp3.OkHttpClient;
@@ -254,6 +261,29 @@ public class HelmOciDockerArtifactCredentialsTest {
     // Verify file system operations
     verify(helmOciFileSystem).tryTimedLock(artifactName, version);
     verify(helmOciFileSystem).unlock(artifactName, version);
+  }
+
+  @Test
+  void testDownloadReleasesLockWhenRetentionCheckFails() throws IOException, InterruptedException {
+    String artifactName = "test-repo";
+    String version = "1.0.0";
+    Artifact artifact = Artifact.builder().name(artifactName).version(version).build();
+
+    Path stagingPath = tempDir.resolve("test-repo-hash");
+    Files.createDirectories(stagingPath);
+    Files.createFile(stagingPath.resolve("1.0.0.tar.gz"));
+
+    when(helmOciFileSystem.getLocalClonePath(artifactName, version)).thenReturn(stagingPath);
+    when(helmOciFileSystem.tryTimedLock(artifactName, version)).thenReturn(true);
+    when(helmOciFileSystem.canRetainClone())
+        .thenThrow(new UncheckedIOException(new NoSuchFileException("vanished-chart")));
+    HelmOciDockerArtifactCredentials spiedCredentials = spy(credentials);
+    FileInputStream archive = mock(FileInputStream.class);
+    doReturn(archive).when(spiedCredentials).getInputStream(eq(artifact), any());
+
+    assertThrows(UncheckedIOException.class, () -> spiedCredentials.download(artifact));
+    verify(helmOciFileSystem).unlock(artifactName, version);
+    verify(archive).close();
   }
 
   @Test
