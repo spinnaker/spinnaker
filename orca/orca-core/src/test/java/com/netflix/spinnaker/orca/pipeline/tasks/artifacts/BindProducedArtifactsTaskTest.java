@@ -31,6 +31,7 @@ import com.netflix.spinnaker.orca.pipeline.util.ContextParameterProcessor;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -135,6 +136,51 @@ public class BindProducedArtifactsTaskTest {
     // result won't contain either outputs or context properties
     assertThat(result.getOutputs()).isEmpty();
     assertThat(result.getContext()).isEmpty();
+  }
+
+  @Test
+  void skipsBindingWhenManifestNotFound() throws IOException {
+    bindProducedArtifactsTask =
+        new BindProducedArtifactsTask(artifactUtils, objectMapper, configService);
+
+    Map<String, Object> context =
+        objectMapper.readValue(getResource("bake-manifest-context.json"), Map.class);
+    context.remove("artifacts");
+    StageExecutionImpl stage =
+        new StageExecutionImpl(
+            new PipelineExecutionImpl(ExecutionType.PIPELINE, "test"),
+            "findArtifactFromResource",
+            context);
+    stage.getOutputs().put("manifestFound", false);
+
+    TaskResult result = bindProducedArtifactsTask.execute(stage);
+
+    assertThat(result).isEqualTo(TaskResult.SUCCEEDED);
+    assertThat(result.getOutputs()).isEmpty();
+    assertThat(result.getContext()).isEmpty();
+  }
+
+  @Test
+  void ancestorManifestNotFoundDoesNotSkipBinding() throws IOException {
+    bindProducedArtifactsTask =
+        new BindProducedArtifactsTask(artifactUtils, objectMapper, configService);
+
+    PipelineExecutionImpl execution = new PipelineExecutionImpl(ExecutionType.PIPELINE, "test");
+    StageExecutionImpl ancestor =
+        new StageExecutionImpl(execution, "findArtifactFromResource", new HashMap<>());
+    ancestor.setRefId("1");
+    ancestor.getOutputs().put("manifestFound", false);
+
+    Map<String, Object> context =
+        objectMapper.readValue(getResource("bake-manifest-context.json"), Map.class);
+    StageExecutionImpl stage = new StageExecutionImpl(execution, "test", context);
+    stage.setRefId("2");
+    stage.setRequisiteStageRefIds(List.of("1"));
+    execution.getStages().addAll(List.of(ancestor, stage));
+
+    TaskResult result = bindProducedArtifactsTask.execute(stage);
+
+    assertThat(result.getOutputs()).containsKey("resolvedExpectedArtifacts");
   }
 
   private InputStream getResource(String name) {

@@ -59,6 +59,10 @@ public class BindProducedArtifactsTask implements Task {
   @Nonnull
   @Override
   public TaskResult execute(@Nonnull StageExecution stage) {
+    if (Boolean.FALSE.equals(stage.getOutputs().get("manifestFound"))) {
+      return TaskResult.SUCCEEDED;
+    }
+
     Map<String, Object> context = stage.getContext();
     Map<String, Object> outputs = new HashMap<>();
 
