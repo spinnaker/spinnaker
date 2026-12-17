@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.netflix.spinnaker.cats.cache.Cache
 import com.netflix.spinnaker.cats.cache.CacheFilter
 import com.netflix.spinnaker.cats.cache.DefaultCacheData
+import com.netflix.spinnaker.cats.cache.RelationshipCacheFilter
 import com.netflix.spinnaker.clouddriver.aws.AmazonCloudProvider
 import com.netflix.spinnaker.clouddriver.aws.data.Keys
 import com.netflix.spinnaker.clouddriver.aws.model.AmazonServerGroup
@@ -33,6 +34,7 @@ import spock.lang.Unroll
 import static com.netflix.spinnaker.clouddriver.core.provider.agent.Namespace.APPLICATIONS
 import static com.netflix.spinnaker.clouddriver.core.provider.agent.Namespace.CLUSTERS
 import static com.netflix.spinnaker.clouddriver.core.provider.agent.Namespace.IMAGES
+import static com.netflix.spinnaker.clouddriver.core.provider.agent.Namespace.INSTANCES
 import static com.netflix.spinnaker.clouddriver.core.provider.agent.Namespace.LAUNCH_CONFIGS
 import static com.netflix.spinnaker.clouddriver.core.provider.agent.Namespace.LAUNCH_TEMPLATES
 import static com.netflix.spinnaker.clouddriver.core.provider.agent.Namespace.SERVER_GROUPS
@@ -92,13 +94,13 @@ class AmazonClusterProviderSpec extends Specification {
     cacheView.get(APPLICATIONS.ns, Keys.getApplicationKey(app)) >> new DefaultCacheData(
       Keys.getApplicationKey(app), [name: app], [serverGroups: [serverGroupId], clusters: [clusterId]]
     )
-    cacheView.getAll(LAUNCH_CONFIGS.ns, _ as Set) >> [launchConfiguration]
+    cacheView.getAll(LAUNCH_CONFIGS.ns, _ as Set, _ as CacheFilter) >> [launchConfiguration]
     cacheView.filterIdentifiers(CLUSTERS.ns, _) >> [clusterId]
     cacheView.getAll(CLUSTERS.ns, _ as Collection<String>) >> [new DefaultCacheData(clusterId, clusterAttributes, [serverGroups: [serverGroupId]])]
     cacheView.getAll(SERVER_GROUPS.ns, [ serverGroupId ], _ as CacheFilter) >> [
       new DefaultCacheData(serverGroupId, serverGroup, [launchConfigs: [launchConfiguration.id]])
     ]
-    cacheView.getAll(IMAGES.ns, _ as Set) >> [
+    cacheView.getAll(IMAGES.ns, _ as Set, _ as CacheFilter) >> [
       new DefaultCacheData(imageKey, imageAttributes, [:])
     ]
 
@@ -146,12 +148,12 @@ class AmazonClusterProviderSpec extends Specification {
       images: [image]
     ]
 
-    cacheView.getAll(LAUNCH_CONFIGS.ns, _ as Set) >> [launchConfiguration]
+    cacheView.getAll(LAUNCH_CONFIGS.ns, _ as Set, _ as CacheFilter) >> [launchConfiguration]
     cacheView.filterIdentifiers(CLUSTERS.ns, _) >> [cluster.id]
     cacheView.getAll(CLUSTERS.ns, _ as Collection<String>) >> [cluster]
     cacheView.getAll(SERVER_GROUPS.ns, [ serverGroupId ], _ as CacheFilter) >> [serverGroup]
 
-    cacheView.getAll(IMAGES.ns, _ as Set) >> [image]
+    cacheView.getAll(IMAGES.ns, _ as Set, _ as CacheFilter) >> [image]
 
     when:
     def result = provider.getClusterDetails(app)
@@ -176,7 +178,7 @@ class AmazonClusterProviderSpec extends Specification {
       Keys.getLaunchConfigKey(launchConfigName, account, "us-east-1"), [ imageId: "ami-1"], [:])
 
     and:
-    cacheView.getAll(LAUNCH_CONFIGS.ns, _ as Set) >> [launchConfiguration]
+    cacheView.getAll(LAUNCH_CONFIGS.ns, _ as Set, _ as CacheFilter) >> [launchConfiguration]
     cacheView.get(CLUSTERS.ns, clusterId) >> new DefaultCacheData(clusterId, clusterAttributes, [serverGroups: [serverGroupId]])
     cacheView.getAll(SERVER_GROUPS.ns, [ serverGroupId ], _ as CacheFilter) >> [
       new DefaultCacheData(serverGroupId, serverGroup, [launchConfigs: [launchConfiguration.id]])
@@ -238,7 +240,7 @@ class AmazonClusterProviderSpec extends Specification {
       ], [:])
 
     and:
-    cacheView.getAll(LAUNCH_TEMPLATES.ns, _ as Set) >> [launchTemplate]
+    cacheView.getAll(LAUNCH_TEMPLATES.ns, _ as Set, _ as CacheFilter) >> [launchTemplate]
     cacheView.get(CLUSTERS.ns, clusterId) >> new DefaultCacheData(clusterId, clusterAttributes, [serverGroups: [serverGroupId]])
     cacheView.getAll(SERVER_GROUPS.ns, [ serverGroupId ], _ as CacheFilter) >> [
       new DefaultCacheData(serverGroupId, serverGroup, [launchTemplates: [launchTemplate.id]])
@@ -303,7 +305,7 @@ class AmazonClusterProviderSpec extends Specification {
       ], [:])
 
     and:
-    cacheView.getAll(LAUNCH_TEMPLATES.ns, _ as Set) >> [launchTemplate]
+    cacheView.getAll(LAUNCH_TEMPLATES.ns, _ as Set, _ as CacheFilter) >> [launchTemplate]
     cacheView.get(CLUSTERS.ns, clusterId) >> new DefaultCacheData(clusterId, clusterAttributes, [serverGroups: [serverGroupId]])
     cacheView.getAll(SERVER_GROUPS.ns, [ serverGroupId ], _ as CacheFilter) >> [
       new DefaultCacheData(serverGroupId, serverGroup, [launchTemplates: [launchTemplate.id]])
@@ -346,7 +348,7 @@ class AmazonClusterProviderSpec extends Specification {
     and:
     cacheView.get(SERVER_GROUPS.ns, serverGroupId) >> sgCache
     cacheView.get(LAUNCH_CONFIGS.ns, lcKey) >> lcCache
-    cacheView.get(IMAGES.ns, imageKey) >> imageCache
+    cacheView.get(IMAGES.ns, imageKey, _ as CacheFilter) >> imageCache
 
     when:
     def actualServerGroup = provider.getServerGroup(account, region, serverGroupName, false)
@@ -391,7 +393,7 @@ class AmazonClusterProviderSpec extends Specification {
     and:
     cacheView.get(SERVER_GROUPS.ns, serverGroupId) >> sgCache
     cacheView.get(LAUNCH_TEMPLATES.ns, ltKey) >> ltCache
-    cacheView.get(IMAGES.ns, imageKey) >> imageCache
+    cacheView.get(IMAGES.ns, imageKey, _ as CacheFilter) >> imageCache
 
     when:
     def actualServerGroup = provider.getServerGroup(account, region, serverGroupName, false)
@@ -450,7 +452,7 @@ class AmazonClusterProviderSpec extends Specification {
     and:
     cacheView.get(SERVER_GROUPS.ns, serverGroupId) >> sgCache
     cacheView.get(LAUNCH_TEMPLATES.ns, ltKey) >> ltCache
-    cacheView.get(IMAGES.ns, imageKey) >> imageCache
+    cacheView.get(IMAGES.ns, imageKey, _ as CacheFilter) >> imageCache
 
     when:
     def actualServerGroup = provider.getServerGroup(account, region, serverGroupName, false)
@@ -493,7 +495,7 @@ class AmazonClusterProviderSpec extends Specification {
     and:
     cacheView.get(SERVER_GROUPS.ns, serverGroupId) >> new DefaultCacheData(serverGroupId, serverGroup, [launchTemplates: [ltKey]])
     cacheView.get(LAUNCH_TEMPLATES.ns, ltKey) >> ltCache
-    cacheView.get(IMAGES.ns, _ as String) >> { String type, String id -> images.find { it.id == id } }
+    cacheView.get(IMAGES.ns, _ as String, _ as CacheFilter) >> { String type, String id, CacheFilter filter -> images.find { it.id == id } }
 
     when:
     def actualServerGroup = provider.getServerGroup(account, region, serverGroupName, false)
@@ -566,23 +568,33 @@ class AmazonClusterProviderSpec extends Specification {
     and:
     def fetchedLaunchTemplates = [] as Set
     def fetchedImages = [] as Set
+    Map<String, Set<List<String>>> fetchedRelationships = [:].withDefault { [] as Set }
+    Map<String, CacheFilter> byApplicationFilters = null
     cacheView.supportsGetAllByApplication() >> sqlCache
-    cacheView.getAllByApplication(_, app, _) >> [
-      clusters: [cluster],
-      serverGroups: serverGroups,
-      launchTemplates: [appLt],
-      launchConfigs: [lc],
-      instances: []
-    ]
+    cacheView.getAllByApplication(_, app, _) >> { Collection<String> types, String application, Map<String, CacheFilter> filters ->
+      byApplicationFilters = filters
+      [
+        clusters: [cluster],
+        serverGroups: serverGroups,
+        launchTemplates: [appLt],
+        launchConfigs: [lc],
+        instances: []
+      ]
+    }
     cacheView.filterIdentifiers(CLUSTERS.ns, _) >> [clusterId]
     cacheView.getAll(CLUSTERS.ns, _ as Collection<String>) >> [cluster]
     cacheView.getAll(SERVER_GROUPS.ns, _ as Collection<String>, _ as CacheFilter) >> serverGroups
-    cacheView.getAll(LAUNCH_TEMPLATES.ns, _ as Set) >> { String type, Set<String> ids ->
+    cacheView.getAll(LAUNCH_TEMPLATES.ns, _ as Set, _ as CacheFilter) >> { String type, Set<String> ids, RelationshipCacheFilter filter ->
+      fetchedRelationships[type] << filter.allowableRelationshipPrefixes
       fetchedLaunchTemplates.addAll(ids)
       [appLt, sharedLt].findAll { it.id in ids }
     }
-    cacheView.getAll(LAUNCH_CONFIGS.ns, _ as Set) >> { String type, Set<String> ids -> [lc].findAll { it.id in ids } }
-    cacheView.getAll(IMAGES.ns, _ as Set) >> { String type, Set<String> ids ->
+    cacheView.getAll(LAUNCH_CONFIGS.ns, _ as Set, _ as CacheFilter) >> { String type, Set<String> ids, RelationshipCacheFilter filter ->
+      fetchedRelationships[type] << filter.allowableRelationshipPrefixes
+      [lc].findAll { it.id in ids }
+    }
+    cacheView.getAll(IMAGES.ns, _ as Set, _ as CacheFilter) >> { String type, Set<String> ids, RelationshipCacheFilter filter ->
+      fetchedRelationships[type] << filter.allowableRelationshipPrefixes
       fetchedImages.addAll(ids)
       images.findAll { it.id in ids }
     }
@@ -623,8 +635,15 @@ class AmazonClusterProviderSpec extends Specification {
     }
 
     // launch config shared by server groups
-    ["app-main-v004", "app-main-v005"].every {
-      byName[it].launchConfig == lc.attributes && byName[it].image.imageId == "ami-lc" && byName[it].buildInfo.version == "0.4.0"
+    with(byName["app-main-v004"]) {
+      launchConfig == lc.attributes
+      image.imageId == "ami-lc"
+      buildInfo.version == "0.4.0"
+    }
+    with(byName["app-main-v005"]) {
+      launchConfig == lc.attributes
+      image.imageId == "ami-lc"
+      buildInfo.version == "0.4.0"
     }
 
     // launch template version not cached
@@ -640,10 +659,39 @@ class AmazonClusterProviderSpec extends Specification {
     fetchedLaunchTemplates == expectedFetchedLaunchTemplates as Set
     fetchedImages == ["ami-default", "ami-latest", "ami-shared", "ami-lc"].collect { imageKey(it) } as Set
 
+    // only the relationships that are read are fetched, images relate to every instance running them
+    fetchedRelationships[IMAGES.ns] == [[]] as Set
+    fetchedRelationships[LAUNCH_TEMPLATES.ns] == [[]] as Set
+    fetchedRelationships[LAUNCH_CONFIGS.ns] == (sqlCache ? [] : [[IMAGES.ns]]) as Set
+    !sqlCache || byApplicationFilters[SERVER_GROUPS.ns].allowableRelationshipPrefixes.containsAll(
+      [INSTANCES.ns, LAUNCH_CONFIGS.ns, LAUNCH_TEMPLATES.ns]
+    )
+
     where:
     sqlCache || expectedFetchedLaunchTemplates
     false    || [Keys.getLaunchTemplateKey("app-main", "test", "us-east-1"), Keys.getLaunchTemplateKey("shared", "test", "us-east-1")]
     true     || [Keys.getLaunchTemplateKey("shared", "test", "us-east-1")]
+  }
+
+  def "should not resolve launch settings or images for cluster summaries"() {
+    given:
+    serverGroup.asg = [launchTemplate: [launchTemplateName: launchTemplateName, version: '1']]
+    def cluster = new DefaultCacheData(clusterId, clusterAttributes, [serverGroups: [serverGroupId]])
+
+    and:
+    cacheView.filterIdentifiers(CLUSTERS.ns, _) >> [clusterId]
+    cacheView.getAll(CLUSTERS.ns, _ as Collection<String>) >> [cluster]
+    // server group relationships are not requested for summaries
+    cacheView.getAll(SERVER_GROUPS.ns, [serverGroupId], _ as CacheFilter) >> [new DefaultCacheData(serverGroupId, serverGroup, [:])]
+
+    when:
+    def result = provider.getClusterSummaries(app)
+
+    then:
+    result.values().flatten()*.serverGroups.flatten()*.name == [serverGroupName]
+    0 * cacheView.getAll(LAUNCH_TEMPLATES.ns, *_)
+    0 * cacheView.getAll(LAUNCH_CONFIGS.ns, *_)
+    0 * cacheView.getAll(IMAGES.ns, *_)
   }
 
   private DefaultCacheData serverGroupData(String name, Map asg, String launchTemplateKey, String launchConfigKey) {

@@ -100,7 +100,7 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
     }
 
     String imageKey = applyLaunchSettings(serverGroup, launchTemplate, launchConfig, account, region)
-    applyImage(serverGroup, imageKey ? cacheView.get(IMAGES.ns, imageKey) : null)
+    applyImage(serverGroup, imageKey ? cacheView.get(IMAGES.ns, imageKey, RelationshipCacheFilter.none()) : null)
 
     serverGroup.accountName = account
 
@@ -512,8 +512,10 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
         launchConfigKeys[sg.id] = launchConfigKey
       }
     }
-    fetchMissing(LAUNCH_TEMPLATES.ns, launchTemplateKeys.values(), launchData)
-    fetchMissing(LAUNCH_CONFIGS.ns, launchConfigKeys.values(), launchData)
+    // only the relationships read by applyLaunchSettings, launch templates and launch configs also relate to every
+    // server group using them
+    fetchMissing(LAUNCH_TEMPLATES.ns, launchTemplateKeys.values(), launchData, RelationshipCacheFilter.none())
+    fetchMissing(LAUNCH_CONFIGS.ns, launchConfigKeys.values(), launchData, RelationshipCacheFilter.include(IMAGES.ns))
 
     Map<String, Set<String>> serverGroupIdsByImageKey = [:]
     serverGroupData?.each { sg ->
@@ -530,17 +532,18 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
       }
     }
 
+    // images relate to every instance and server group running them, none of which is needed here
     if (serverGroupIdsByImageKey) {
-      cacheView.getAll(IMAGES.ns, serverGroupIdsByImageKey.keySet())?.each { image ->
+      cacheView.getAll(IMAGES.ns, serverGroupIdsByImageKey.keySet(), RelationshipCacheFilter.none())?.each { image ->
         serverGroupIdsByImageKey[image.id]?.each { applyImage(serverGroups[it], image) }
       }
     }
   }
 
-  private void fetchMissing(String type, Collection<String> keys, Map<String, CacheData> launchData) {
+  private void fetchMissing(String type, Collection<String> keys, Map<String, CacheData> launchData, CacheFilter cacheFilter) {
     Set<String> missing = keys.findAll { !launchData.containsKey(it) } as Set<String>
     if (missing) {
-      cacheView.getAll(type, missing)?.each { if (it) { launchData[it.id] = it } }
+      cacheView.getAll(type, missing, cacheFilter)?.each { if (it) { launchData[it.id] = it } }
     }
   }
 
