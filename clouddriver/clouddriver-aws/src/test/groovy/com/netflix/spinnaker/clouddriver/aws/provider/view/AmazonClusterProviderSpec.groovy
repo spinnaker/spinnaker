@@ -461,13 +461,214 @@ class AmazonClusterProviderSpec extends Specification {
     actualServerGroup.launchTemplate == null
     actualServerGroup.mixedInstancesPolicy.allowedInstanceTypes == expectedAllowedInstanceTypes
     actualServerGroup.mixedInstancesPolicy.instancesDistribution == serverGroup.asg["mixedInstancesPolicy"]["instancesDistribution"]
-    actualServerGroup.mixedInstancesPolicy.launchTemplates == expectedInstanceTypeInLtData ? latestVersion : {latestVersion.clone(); latestVersion["launchTemplateData"].remove("instanceType")}
+    actualServerGroup.mixedInstancesPolicy.launchTemplates*.versionNumber == [1]
+    actualServerGroup.mixedInstancesPolicy.launchTemplates*.launchTemplateData*.instanceType == [expectedInstanceTypeInLtData]
     actualServerGroup.mixedInstancesPolicy.launchTemplateOverridesForInstanceType == overrides
+
+    // the cached launch template version is left untouched
+    latestVersion.launchTemplateData.instanceType == "some.type.small"
 
     where:
                         overrides                             || expectedInstanceTypeInLtData | expectedAllowedInstanceTypes
                                             null              ||     "some.type.small"        | ["some.type.small"]
     [[instanceType: "some.type.large", weightedCapacity: 2],
      [instanceType: "some.type.xlarge", weightedCapacity: 4]] ||           null               | ["some.type.large", "some.type.xlarge"]
+  }
+
+  @Unroll
+  def "should get server group image from the launch template version '#version' it uses"() {
+    given:
+    def ltKey = Keys.getLaunchTemplateKey(launchTemplateName, account, region)
+    def latestVersion = ltVersion(launchTemplateName, 2, false, "ami-latest")
+    def ltCache = new DefaultCacheData(ltKey, [
+      launchTemplateName: launchTemplateName,
+      latestVersion: latestVersion,
+      versions: [ltVersion(launchTemplateName, 1, true, "ami-default"), latestVersion]
+    ], [images: [imageKey("ami-latest"), imageKey("ami-default")], serverGroups: [serverGroupId]])
+    def images = [image("ami-default", "app-0.1.0-h1.aaaaaaa/job/1"), image("ami-latest", "app-0.2.0-h2.bbbbbbb/job/2")]
+
+    and:
+    serverGroup.asg = [launchTemplate: [launchTemplateName: launchTemplateName, version: version]]
+
+    and:
+    cacheView.get(SERVER_GROUPS.ns, serverGroupId) >> new DefaultCacheData(serverGroupId, serverGroup, [launchTemplates: [ltKey]])
+    cacheView.get(LAUNCH_TEMPLATES.ns, ltKey) >> ltCache
+    cacheView.get(IMAGES.ns, _ as String) >> { String type, String id -> images.find { it.id == id } }
+
+    when:
+    def actualServerGroup = provider.getServerGroup(account, region, serverGroupName, false)
+
+    then:
+    actualServerGroup.launchTemplate?.versionNumber == expectedVersion
+    actualServerGroup.image?.imageId == expectedImageId
+    actualServerGroup.buildInfo?.version == expectedBuildVersion
+
+    where:
+    version    || expectedVersion | expectedImageId | expectedBuildVersion
+    null       || 1               | "ami-default"   | "0.1.0"
+    '$Default' || 1               | "ami-default"   | "0.1.0"
+    '$Latest'  || 2               | "ami-latest"    | "0.2.0"
+    '2'        || 2               | "ami-latest"    | "0.2.0"
+    '7'        || null            | null            | null // not cached, the image is unknown
+  }
+
+  @Unroll
+  def "should resolve launch settings and image of every server group in cluster details (sql cache: #sqlCache)"() {
+    given:
+    def appLtName = "app-main"      // indexed under the application
+    def sharedLtName = "shared"     // indexed under another application
+    def lcName = "app-main-20260101"
+    def appLtKey = Keys.getLaunchTemplateKey(appLtName, account, region)
+    def sharedLtKey = Keys.getLaunchTemplateKey(sharedLtName, account, region)
+    def lcKey = Keys.getLaunchConfigKey(lcName, account, region)
+
+    def appLtLatest = ltVersion(appLtName, 2, false, "ami-latest")
+    def appLt = new DefaultCacheData(appLtKey, [
+      launchTemplateName: appLtName,
+      latestVersion: appLtLatest,
+      versions: [ltVersion(appLtName, 1, true, "ami-default"), appLtLatest]
+    ], [images: [imageKey("ami-latest"), imageKey("ami-default")]])
+    def sharedLtLatest = ltVersion(sharedLtName, 1, true, "ami-shared")
+    def sharedLt = new DefaultCacheData(sharedLtKey, [
+      launchTemplateName: sharedLtName,
+      latestVersion: sharedLtLatest,
+      versions: [sharedLtLatest]
+    ], [images: [imageKey("ami-shared")]])
+    def lc = new DefaultCacheData(lcKey, [launchConfigurationName: lcName, imageId: "ami-lc"], [images: [imageKey("ami-lc")]])
+
+    def images = [
+      image("ami-default", "app-0.1.0-h1.aaaaaaa/job/1"),
+      image("ami-latest", "app-0.2.0-h2.bbbbbbb/job/2"),
+      image("ami-shared", "app-0.3.0-h3.ccccccc/job/3"),
+      image("ami-lc", "app-0.4.0-h4.ddddddd/job/4")
+    ]
+
+    def overrides = [[instanceType: "some.type.large"], [instanceType: "some.type.xlarge"]]
+    def serverGroups = [
+      serverGroupData("app-main-v000", [launchTemplate: [launchTemplateName: appLtName, version: null]], appLtKey, null),
+      serverGroupData("app-main-v001", [launchTemplate: [launchTemplateName: appLtName, version: '2']], appLtKey, null),
+      serverGroupData("app-main-v002", [mixedInstancesPolicy: [launchTemplate: [
+        launchTemplateSpecification: [launchTemplateName: appLtName, version: '$Latest'],
+        overrides: overrides
+      ]]], appLtKey, null),
+      serverGroupData("app-main-v003", [launchTemplate: [launchTemplateName: sharedLtName, version: '$Default']], sharedLtKey, null),
+      serverGroupData("app-main-v004", [launchConfigurationName: lcName], null, lcKey),
+      serverGroupData("app-main-v005", [launchConfigurationName: lcName], null, lcKey),
+      serverGroupData("app-main-v006", [launchTemplate: [launchTemplateName: appLtName, version: '7']], appLtKey, null)
+    ]
+    def cluster = new DefaultCacheData(clusterId, clusterAttributes, [serverGroups: serverGroups*.id])
+
+    // ClusterCachingAgent also links launch templates and launch configs back to their server groups
+    [appLt, sharedLt, lc].each { launchData ->
+      launchData.relationships.serverGroups = serverGroups.findAll { launchData.id in it.relationships.values().flatten() }*.id
+    }
+
+    and:
+    def fetchedLaunchTemplates = [] as Set
+    def fetchedImages = [] as Set
+    cacheView.supportsGetAllByApplication() >> sqlCache
+    cacheView.getAllByApplication(_, app, _) >> [
+      clusters: [cluster],
+      serverGroups: serverGroups,
+      launchTemplates: [appLt],
+      launchConfigs: [lc],
+      instances: []
+    ]
+    cacheView.filterIdentifiers(CLUSTERS.ns, _) >> [clusterId]
+    cacheView.getAll(CLUSTERS.ns, _ as Collection<String>) >> [cluster]
+    cacheView.getAll(SERVER_GROUPS.ns, _ as Collection<String>, _ as CacheFilter) >> serverGroups
+    cacheView.getAll(LAUNCH_TEMPLATES.ns, _ as Set) >> { String type, Set<String> ids ->
+      fetchedLaunchTemplates.addAll(ids)
+      [appLt, sharedLt].findAll { it.id in ids }
+    }
+    cacheView.getAll(LAUNCH_CONFIGS.ns, _ as Set) >> { String type, Set<String> ids -> [lc].findAll { it.id in ids } }
+    cacheView.getAll(IMAGES.ns, _ as Set) >> { String type, Set<String> ids ->
+      fetchedImages.addAll(ids)
+      images.findAll { it.id in ids }
+    }
+
+    when:
+    def result = provider.getClusterDetails(app)
+    Map<String, AmazonServerGroup> byName = (result.values().flatten()*.serverGroups.flatten() as List<AmazonServerGroup>)
+      .collectEntries { [(it.name): it] }
+
+    then:
+    byName.size() == 7
+
+    // launch template default and latest versions use different images
+    with(byName["app-main-v000"]) {
+      launchTemplate.versionNumber == 1
+      image.imageId == "ami-default"
+      buildInfo.version == "0.1.0"
+    }
+    with(byName["app-main-v001"]) {
+      launchTemplate.versionNumber == 2
+      launchTemplate.launchTemplateData.instanceType == "some.type.small"
+      image.imageId == "ami-latest"
+      buildInfo.version == "0.2.0"
+    }
+    with(byName["app-main-v002"]) {
+      launchTemplate == null
+      mixedInstancesPolicy.launchTemplates*.versionNumber == [2]
+      !mixedInstancesPolicy.launchTemplates[0].launchTemplateData.containsKey("instanceType")
+      mixedInstancesPolicy.allowedInstanceTypes == ["some.type.large", "some.type.xlarge"]
+      image.imageId == "ami-latest"
+    }
+
+    // launch template not indexed under the application
+    with(byName["app-main-v003"]) {
+      launchTemplate.versionNumber == 1
+      image.imageId == "ami-shared"
+      buildInfo.version == "0.3.0"
+    }
+
+    // launch config shared by server groups
+    ["app-main-v004", "app-main-v005"].every {
+      byName[it].launchConfig == lc.attributes && byName[it].image.imageId == "ami-lc" && byName[it].buildInfo.version == "0.4.0"
+    }
+
+    // launch template version not cached
+    with(byName["app-main-v006"]) {
+      launchTemplate == null
+      image == null
+      buildInfo == null
+    }
+
+    // the cached launch template version is left untouched
+    appLtLatest.launchTemplateData.instanceType == "some.type.small"
+
+    fetchedLaunchTemplates == expectedFetchedLaunchTemplates as Set
+    fetchedImages == ["ami-default", "ami-latest", "ami-shared", "ami-lc"].collect { imageKey(it) } as Set
+
+    where:
+    sqlCache || expectedFetchedLaunchTemplates
+    false    || [Keys.getLaunchTemplateKey("app-main", "test", "us-east-1"), Keys.getLaunchTemplateKey("shared", "test", "us-east-1")]
+    true     || [Keys.getLaunchTemplateKey("shared", "test", "us-east-1")]
+  }
+
+  private DefaultCacheData serverGroupData(String name, Map asg, String launchTemplateKey, String launchConfigKey) {
+    // ClusterCachingAgent adds both relationships, one of them being null
+    new DefaultCacheData(
+      Keys.getServerGroupKey(clusterName, name, account, region),
+      [name: name, instances: [], asg: asg],
+      [instances: [], launchTemplates: [launchTemplateKey], launchConfigs: [launchConfigKey]]
+    )
+  }
+
+  private static Map<String, Object> ltVersion(String launchTemplateName, int versionNumber, boolean defaultVersion, String imageId) {
+    [
+      launchTemplateName: launchTemplateName,
+      versionNumber: versionNumber,
+      defaultVersion: defaultVersion,
+      launchTemplateData: [imageId: imageId, instanceType: "some.type.small"]
+    ]
+  }
+
+  private DefaultCacheData image(String imageId, String appVersion) {
+    new DefaultCacheData(imageKey(imageId), [imageId: imageId, tags: [[key: "appversion", value: appVersion]]], [:])
+  }
+
+  private String imageKey(String imageId) {
+    Keys.getImageKey(imageId, account, region)
   }
 }

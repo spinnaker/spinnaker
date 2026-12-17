@@ -86,28 +86,21 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
     }
 
     def asg = serverGroupData.attributes["asg"]
-    def serverGroupById = [(serverGroupData.id): new AmazonServerGroup(serverGroupData.attributes)]
-    def serverGroup = serverGroupById.values().first()
+    def serverGroup = new AmazonServerGroup(serverGroupData.attributes)
 
-    String imageId
+    CacheData launchTemplate = null
+    CacheData launchConfig = null
     Map<String, Object> ltSpec = serverGroup.getLaunchTemplateSpecification()
     if (ltSpec) {
       String launchTemplateName = ltSpec.get('launchTemplateName')
-      String launchTemplateKey = Keys.getLaunchTemplateKey(launchTemplateName, account, region)
-      CacheData launchTemplate = cacheView.get(LAUNCH_TEMPLATES.ns, launchTemplateKey)
-      updateServerGroupLaunchSettings(serverGroupById, [launchTemplate])
-      def launchTemplateData = (launchTemplate?.attributes?.get("latestVersion") as Map)?.get("launchTemplateData")
-      imageId = (launchTemplateData as Map)?.get("imageId")
+      launchTemplate = cacheView.get(LAUNCH_TEMPLATES.ns, Keys.getLaunchTemplateKey(launchTemplateName, account, region))
     } else {
-      String launchConfigKey = Keys.getLaunchConfigKey(serverGroupData?.attributes['launchConfigName'] as String, account, region)
-      CacheData launchConfigs = cacheView.get(LAUNCH_CONFIGS.ns, launchConfigKey)
-      updateServerGroupLaunchSettings(serverGroupById, [launchConfigs])
-      imageId = launchConfigs?.attributes?.get('imageId')
+      String launchConfigKey = Keys.getLaunchConfigKey(serverGroupData.attributes['launchConfigName'] as String, account, region)
+      launchConfig = cacheView.get(LAUNCH_CONFIGS.ns, launchConfigKey)
     }
 
-    CacheData imageConfigs = imageId ? cacheView.get(IMAGES.ns, Keys.getImageKey(imageId, account, region)) : null
-    serverGroup.image = imageConfigs ? imageConfigs.attributes : null
-    serverGroup.buildInfo = imageConfigs ? getBuildInfoFromImage(imageConfigs) : null
+    String imageKey = applyLaunchSettings(serverGroup, launchTemplate, launchConfig, account, region)
+    applyImage(serverGroup, imageKey ? cacheView.get(IMAGES.ns, imageKey) : null)
 
     serverGroup.accountName = account
 
@@ -170,8 +163,8 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
     List<String> toFetch = [CLUSTERS.ns, SERVER_GROUPS.ns, LAUNCH_CONFIGS.ns, INSTANCES.ns, LAUNCH_TEMPLATES.ns]
     Map<String, CacheFilter> filters = [:]
     filters[SERVER_GROUPS.ns] = RelationshipCacheFilter.include(INSTANCES.ns, LAUNCH_CONFIGS.ns, LAUNCH_TEMPLATES.ns)
-    filters[LAUNCH_CONFIGS.ns] = RelationshipCacheFilter.include(IMAGES.ns, SERVER_GROUPS.ns)
-    filters[LAUNCH_TEMPLATES.ns] = RelationshipCacheFilter.include(IMAGES.ns, SERVER_GROUPS.ns)
+    filters[LAUNCH_CONFIGS.ns] = RelationshipCacheFilter.include(IMAGES.ns)
+    filters[LAUNCH_TEMPLATES.ns] = RelationshipCacheFilter.none()
     filters[INSTANCES.ns] = RelationshipCacheFilter.include(SERVER_GROUPS.ns)
 
     def cacheResults = cacheView.getAllByApplication(toFetch, application, filters)
@@ -188,23 +181,13 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
       RelationshipCacheFilter.none()
     )
 
-    Collection<CacheData> allImages = []
-    allImages.addAll(
-      resolveRelationshipDataForCollection(cacheResults[LAUNCH_CONFIGS.ns], IMAGES.ns, RelationshipCacheFilter.none())
-    )
-
-    allImages.addAll(
-      resolveRelationshipDataForCollection(cacheResults[LAUNCH_TEMPLATES.ns], IMAGES.ns, RelationshipCacheFilter.none())
-    )
-
     Map<String, AmazonLoadBalancer> loadBalancers = translateLoadBalancers(allLoadBalancers)
     Map<String, AmazonTargetGroup> targetGroups = translateTargetGroups(allTargetGroups)
     Map<String, AmazonServerGroup> serverGroups = translateServerGroups(
       cacheResults[SERVER_GROUPS.ns],
       cacheResults[INSTANCES.ns],
       cacheResults[LAUNCH_CONFIGS.ns],
-      cacheResults[LAUNCH_TEMPLATES.ns],
-      allImages
+      cacheResults[LAUNCH_TEMPLATES.ns]
     )
 
     Collection<AmazonCluster> clusters = cacheResults[CLUSTERS.ns].collect { clusterData ->
@@ -293,8 +276,7 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
     Collection<CacheData> serverGroupData,
     Collection<CacheData> instanceData,
     Collection<CacheData> launchConfigData,
-    Collection<CacheData> launchTemplateData,
-    Collection<CacheData> imageData
+    Collection<CacheData> launchTemplateData
   ) {
     Map<String, AmazonInstance> instances = translateInstances(instanceData)
 
@@ -310,17 +292,9 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
       [(sg.id): serverGroup]
     }
 
-    // expand and set launch templates or mixed instances policy
-    updateServerGroupLaunchSettings(serverGroups, launchTemplateData)
-
-    // expand and set launch configs
-    updateServerGroupLaunchSettings(serverGroups, launchConfigData)
-
-    // update build info for launch templates
-    updateServerGroupBuildInfo(serverGroups, launchTemplateData, imageData)
-
-    // update build info for launch configs
-    updateServerGroupBuildInfo(serverGroups, launchConfigData, imageData)
+    // launch configs and launch templates are indexed by the application parsed from their own name, so the ones
+    // not named after this application are fetched on demand
+    populateLaunchSettingsAndImages(serverGroups, serverGroupData, (launchConfigData ?: []) + (launchTemplateData ?: []))
 
     serverGroups
   }
@@ -363,55 +337,7 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
       [(serverGroupEntry.id): serverGroup]
     }
 
-    Map<String, String> launchConfigurations = serverGroupData.findAll {
-      it.relationships[LAUNCH_CONFIGS.ns]
-    }.collectEntries {
-      [(it.relationships[LAUNCH_CONFIGS.ns].first()): it.id]
-    }
-
-    Map<String, String> templates = serverGroupData.findAll {
-      it.relationships[LAUNCH_TEMPLATES.ns]
-    }.collectEntries {
-      [(it.relationships[LAUNCH_TEMPLATES.ns].first()): it.id]
-    }
-
-    Collection<CacheData> launchConfigs = cacheView.getAll(LAUNCH_CONFIGS.ns, launchConfigurations.keySet())
-    Map<String, Collection<String>> allImages = [:]
-    launchConfigs.each { launchConfig ->
-      def serverGroupId = launchConfigurations[launchConfig.id]
-      def imageId = launchConfig.relationships[IMAGES.ns]?.first()
-      serverGroups[serverGroupId].launchConfig = launchConfig.attributes
-      if (imageId) {
-        if (!allImages.containsKey(imageId)) {
-          allImages.put(imageId, [])
-        }
-        allImages[imageId] << serverGroupId
-      }
-    }
-
-    Collection<CacheData> launchTemplates = cacheView.getAll(LAUNCH_TEMPLATES.ns, templates.keySet())
-    launchTemplates.each { launchTemplate ->
-      def serverGroupId = templates[launchTemplate.id]
-      populateServerGroupWithLtOrMip(serverGroups[serverGroupId], launchTemplate)
-      String imageId = launchTemplate.relationships[IMAGES.ns]?.first()
-      if (imageId) {
-        if (!allImages.containsKey(imageId)) {
-          allImages.put(imageId, [])
-        }
-        allImages[imageId] << serverGroupId
-      }
-    }
-
-    Collection<CacheData> images = cacheView.getAll(IMAGES.ns, allImages.keySet())
-    images.each { image ->
-      def serverGroupIds = allImages[image.id]
-
-      serverGroupIds.each { serverGroupId ->
-        def serverGroup = serverGroups[serverGroupId]
-        serverGroup.image = image.attributes
-        serverGroup.buildInfo = getBuildInfoFromImage(image)
-      }
-    }
+    populateLaunchSettingsAndImages(serverGroups, serverGroupData, [])
 
     serverGroups
   }
@@ -559,23 +485,97 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
   }
 
   /**
-   * Updates server groups launch config or launch template or mixed instances policy
+   * Sets the launch config, launch template or mixed instances policy, image and build info of server groups.
+   *
+   * Everything is resolved from each server group's own launch config or launch template relationship, so server
+   * groups sharing a launch config or launch template are all populated, and the image is the one of the launch
+   * template version the server group actually uses.
+   *
+   * @param knownLaunchData launch configs and launch templates that were already fetched, the others are fetched here
    */
-  private static void updateServerGroupLaunchSettings(Map<String, AmazonServerGroup> serverGroups, Collection<CacheData> launchData) {
-    for (ld in launchData) {
-      if (ld?.relationships?.containsKey(SERVER_GROUPS.ns)) {
-        ld.relationships[SERVER_GROUPS.ns].each {
-          def serverGroup = serverGroups[it]
-          if (serverGroup != null) {
-            if (serverGroup.getLaunchTemplateSpecification()) {
-              populateServerGroupWithLtOrMip(serverGroup, ld)
-            } else {
-              serverGroup.launchConfig = ld.attributes
-            }
-          }
-        }
+  private void populateLaunchSettingsAndImages(Map<String, AmazonServerGroup> serverGroups,
+                                               Collection<CacheData> serverGroupData,
+                                               Collection<CacheData> knownLaunchData) {
+    Map<String, CacheData> launchData = [:]
+    knownLaunchData?.each { if (it) { launchData[it.id] = it } }
+
+    // the relationships can hold a null entry (ClusterCachingAgent adds both, one of them is unset)
+    Map<String, String> launchTemplateKeys = [:]
+    Map<String, String> launchConfigKeys = [:]
+    serverGroupData?.each { sg ->
+      String launchTemplateKey = sg.relationships[LAUNCH_TEMPLATES.ns]?.find { it }
+      String launchConfigKey = sg.relationships[LAUNCH_CONFIGS.ns]?.find { it }
+      if (launchTemplateKey) {
+        launchTemplateKeys[sg.id] = launchTemplateKey
+      }
+      if (launchConfigKey) {
+        launchConfigKeys[sg.id] = launchConfigKey
       }
     }
+    fetchMissing(LAUNCH_TEMPLATES.ns, launchTemplateKeys.values(), launchData)
+    fetchMissing(LAUNCH_CONFIGS.ns, launchConfigKeys.values(), launchData)
+
+    Map<String, Set<String>> serverGroupIdsByImageKey = [:]
+    serverGroupData?.each { sg ->
+      AmazonServerGroup serverGroup = serverGroups[sg.id]
+      if (serverGroup == null) {
+        return
+      }
+      Map<String, String> parsed = Keys.parse(sg.id)
+      String imageKey = applyLaunchSettings(
+        serverGroup, launchData[launchTemplateKeys[sg.id]], launchData[launchConfigKeys[sg.id]], parsed.account, parsed.region
+      )
+      if (imageKey) {
+        serverGroupIdsByImageKey.computeIfAbsent(imageKey, { new LinkedHashSet<String>() }).add(sg.id)
+      }
+    }
+
+    if (serverGroupIdsByImageKey) {
+      cacheView.getAll(IMAGES.ns, serverGroupIdsByImageKey.keySet())?.each { image ->
+        serverGroupIdsByImageKey[image.id]?.each { applyImage(serverGroups[it], image) }
+      }
+    }
+  }
+
+  private void fetchMissing(String type, Collection<String> keys, Map<String, CacheData> launchData) {
+    Set<String> missing = keys.findAll { !launchData.containsKey(it) } as Set<String>
+    if (missing) {
+      cacheView.getAll(type, missing)?.each { if (it) { launchData[it.id] = it } }
+    }
+  }
+
+  /**
+   * Sets the launch template or mixed instances policy, or the launch config, of a server group.
+   *
+   * @return the key of the image the server group launches instances with, or null if it can't be determined
+   */
+  private static String applyLaunchSettings(AmazonServerGroup serverGroup,
+                                            CacheData launchTemplate,
+                                            CacheData launchConfig,
+                                            String account,
+                                            String region) {
+    if (serverGroup.getLaunchTemplateSpecification()) {
+      populateServerGroupWithLtOrMip(serverGroup, launchTemplate)
+
+      // the other cached version of the launch template ($Default or $Latest) may use another image, so only the
+      // version resolved for this server group is used
+      Map resolvedVersion = serverGroup.launchTemplate ?: serverGroup.mixedInstancesPolicy?.launchTemplates?.find { it }
+      String imageId = (resolvedVersion?.get("launchTemplateData") as Map)?.get("imageId")
+      return imageId ? Keys.getImageKey(imageId, account, region) : null
+    }
+
+    if (launchConfig) {
+      serverGroup.launchConfig = launchConfig.attributes
+      String imageId = launchConfig.attributes?.get("imageId")
+      return imageId ? Keys.getImageKey(imageId, account, region) : launchConfig.relationships?.get(IMAGES.ns)?.find { it }
+    }
+
+    return null
+  }
+
+  private void applyImage(AmazonServerGroup serverGroup, CacheData image) {
+    serverGroup.image = image?.attributes
+    serverGroup.buildInfo = image ? getBuildInfoFromImage(image) : null
   }
 
   /**
@@ -589,6 +589,7 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
     Map ec2Lt = getLaunchTemplateForVersion(launchData, ltSpec["version"] as String)
 
     if (!ec2Lt) {
+      log.debug("Unable to resolve launch template $ltSpec of server group $serverGroup.name from the cache.")
       return
     }
 
@@ -613,35 +614,15 @@ class AmazonClusterProvider implements ClusterProvider<AmazonCluster>, ServerGro
         }
 
         // launchTemplate#instanceType is ignored when it is overridden. So, remove it to prevent accidental misuse / ambiguity.
-        Map ec2LtDataMinusType = ec2Lt?."launchTemplateData".findAll {it.key != "instanceType"}
-        ec2Lt?.replace("launchTemplateData", ec2LtDataMinusType)
+        // The cached version is shared with other server groups using the launch template, so work on a copy.
+        Map ec2LtMinusType = new LinkedHashMap(ec2Lt)
+        ec2LtMinusType.put("launchTemplateData", (ec2Lt["launchTemplateData"] as Map)?.findAll { it.key != "instanceType" })
 
         serverGroup.mixedInstancesPolicy = new AmazonServerGroup.MixedInstancesPolicySettings().tap {
           allowedInstanceTypes = types.sort()
           instancesDistribution = serverGroup.asg.mixedInstancesPolicy["instancesDistribution"]
-          launchTemplates = [ ec2Lt ]
+          launchTemplates = [ ec2LtMinusType ]
           launchTemplateOverridesForInstanceType = overrides
-        }
-      }
-    }
-  }
-
-  /**
-   * Updates server groups build info
-   */
-  private void updateServerGroupBuildInfo(
-    Map<String, AmazonServerGroup> serverGroups, Collection<CacheData> launchData, Collection<CacheData> imageData) {
-    Map<String, CacheData> images = imageData?.collectEntries { image ->
-      [(image.id): image]
-    }
-
-    launchData.each { ld ->
-      if (ld?.relationships?.containsKey(SERVER_GROUPS.ns)) {
-        def serverGroup = serverGroups[ld.relationships[SERVER_GROUPS.ns].first()]
-        def imageId = ld.relationships[IMAGES.ns]?.first()
-        if (serverGroup && imageId && images.containsKey(imageId)) {
-          serverGroup.image = images[imageId].attributes
-          serverGroup.buildInfo = getBuildInfoFromImage(images[imageId])
         }
       }
     }
