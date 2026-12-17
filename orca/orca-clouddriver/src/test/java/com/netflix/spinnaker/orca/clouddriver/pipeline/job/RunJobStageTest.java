@@ -100,6 +100,19 @@ class RunJobStageTest {
   }
 
   @Test
+  void cancelDoesNotDeleteResourcesThatAreNotJobs() {
+    for (String name : List.of("deployment my-app", "secret my-secret", "job", "job ", "job  ")) {
+      StageExecutionImpl stage = runJobStage("kubernetes", "Running");
+      stage.getContext().put("deploy.jobs", Map.of("my-namespace", List.of(name)));
+
+      runJobStage.cancel(stage);
+    }
+
+    verify(deleteManifestTask, never()).execute(any());
+    verify(destroyJobTask, never()).execute(any());
+  }
+
+  @Test
   void cancelSendsDestroyJobForOtherProviders() {
     StageExecutionImpl stage = runJobStage("aws", "Running");
 
