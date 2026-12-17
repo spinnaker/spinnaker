@@ -16,12 +16,11 @@
 
 package com.netflix.spinnaker.clouddriver.ecs;
 
+import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+@Data
 @ConfigurationProperties("ecs")
-<<<<<<< HEAD
-class EcsConfigurationProperties {}
-=======
 public class EcsConfigurationProperties {
   private CacheProperties cache = new CacheProperties();
 
@@ -37,4 +36,3 @@ public class EcsConfigurationProperties {
     private boolean queryByApplication = false;
   }
 }
->>>>>>> 40fb800 (fix(ecs): look an application's services up once per request, not per account/region (#8382))

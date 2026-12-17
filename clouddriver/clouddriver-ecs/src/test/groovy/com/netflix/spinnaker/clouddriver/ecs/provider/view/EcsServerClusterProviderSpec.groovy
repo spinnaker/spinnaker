@@ -547,8 +547,6 @@ class EcsServerClusterProviderSpec extends Specification {
       .setNamer(EcsResource, NamerRegistry.getDefaultNamer())
   }
 
-<<<<<<< HEAD
-=======
   def 'looks tag-named services up through the application index when enabled'() {
     given:
     NamerRegistry.lookup().withProvider(EcsCloudProvider.ID).withAccount(CREDS_NAME)
@@ -611,7 +609,6 @@ class EcsServerClusterProviderSpec extends Specification {
       ecsTaskDefinitionRevisionService)
   }
 
->>>>>>> 40fb800 (fix(ecs): look an application's services up once per request, not per account/region (#8382))
   def 'looks up a server group by its exact service key in only the requested region'() {
     when:
     provider.getServerGroup(CREDS_NAME, 'us-east-1', "${FAMILY_NAME}-v007", true)

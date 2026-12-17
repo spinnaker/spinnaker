@@ -206,15 +206,6 @@ public class EcsServerClusterProvider implements ClusterProvider<EcsServerCluste
       AmazonCredentials.AWSRegion awsRegion,
       String application,
       Collection<String> serviceNamePatterns,
-<<<<<<< HEAD
-      boolean includeDetails) {
-
-    Set<String> ecsServices = new HashSet<>();
-    for (String pattern : serviceNamePatterns) {
-      ecsServices.addAll(
-          serviceCacheClient.filterIdentifiers(
-              Keys.getServiceKey(credentials.getName(), awsRegion.getName(), pattern)));
-=======
       boolean includeDetails,
       Collection<Service> indexedServices) {
 
@@ -238,13 +229,7 @@ public class EcsServerClusterProvider implements ClusterProvider<EcsServerCluste
         return clusterMap;
       }
       services = serviceCacheClient.getAll(ecsServices);
->>>>>>> 40fb800 (fix(ecs): look an application's services up once per request, not per account/region (#8382))
     }
-    if (ecsServices.isEmpty()) {
-      return clusterMap;
-    }
-
-    Collection<Service> services = serviceCacheClient.getAll(ecsServices);
     if (services.isEmpty()) {
       return clusterMap;
     }
