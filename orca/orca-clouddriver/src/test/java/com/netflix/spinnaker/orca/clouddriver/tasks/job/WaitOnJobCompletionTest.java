@@ -89,6 +89,11 @@ public final class WaitOnJobCompletionTest {
         .getWaitOnJobCompletionTask()
         .setExcludeKeysFromOutputs(Set.of("completionDetails"));
 
+    // Real capturer wired to the same mockKatoRestService so kato-level stubs drive both paths.
+    KubernetesJobLogCapturer capturer =
+        new KubernetesJobLogCapturer(
+            mockKatoRestService, retrySupport, objectMapper, configProperties);
+
     task =
         new WaitOnJobCompletion(
             mockKatoRestService,
@@ -97,7 +102,8 @@ public final class WaitOnJobCompletionTest {
             mockJobUtils,
             mockFront50Service,
             configProperties,
-            mockExecutionRepository);
+            mockExecutionRepository,
+            capturer);
   }
 
   @Test

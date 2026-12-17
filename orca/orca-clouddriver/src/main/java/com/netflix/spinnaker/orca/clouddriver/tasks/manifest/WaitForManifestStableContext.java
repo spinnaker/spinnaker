@@ -37,6 +37,8 @@ public class WaitForManifestStableContext extends HashMap<String, Object> {
   private final List warnings;
   private final List<Object> events;
   private final boolean includeEvents;
+  private final String propertyFile;
+  private final boolean failOnEmptyOutput;
 
   // There does not seem to be a way to auto-generate a constructor using our current version of
   // Lombok (1.16.20) that
@@ -48,7 +50,9 @@ public class WaitForManifestStableContext extends HashMap<String, Object> {
       @JsonProperty("failedManifests") Optional<List<Map<String, String>>> failedManifests,
       @JsonProperty("warnings") Optional<List> warnings,
       @JsonProperty("events") Optional<List<Object>> events,
-      @JsonProperty("includeEvents") Optional<Boolean> includeEvents) {
+      @JsonProperty("includeEvents") Optional<Boolean> includeEvents,
+      @JsonProperty("propertyFile") Optional<String> propertyFile,
+      @JsonProperty("failOnEmptyOutput") Optional<Boolean> failOnEmptyOutput) {
     this.messages = messages.orElseGet(ArrayList::new);
     this.failureMessages =
         exception
@@ -59,6 +63,8 @@ public class WaitForManifestStableContext extends HashMap<String, Object> {
     this.warnings = warnings.orElseGet(ArrayList::new);
     this.events = events.orElseGet(ArrayList::new);
     this.includeEvents = includeEvents.orElse(false);
+    this.propertyFile = propertyFile.orElse(null);
+    this.failOnEmptyOutput = failOnEmptyOutput.orElse(false);
   }
 
   public List<Map<String, String>> getCompletedManifests() {
