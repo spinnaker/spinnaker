@@ -53,7 +53,7 @@ public class EcsProvider extends BaseProvider implements SearchableProvider {
 
   private static final Map<String, String> urlMappingTemplates = new HashMap<>();
   private final Keys keys = new Keys();
-  private Collection<HealthProvidingCachingAgent> healthAgents;
+  private volatile Collection<HealthProvidingCachingAgent> healthAgents;
 
   @Override
   public Set<String> getDefaultCaches() {
@@ -82,7 +82,9 @@ public class EcsProvider extends BaseProvider implements SearchableProvider {
     return NAME;
   }
 
-  public void synchronizeHealthAgents() {
+  // Synchronized so that, with accounts registered in parallel, a snapshot taken before another
+  // account's agents were added can never be stored after one that includes them.
+  public synchronized void synchronizeHealthAgents() {
     healthAgents =
         Collections.unmodifiableCollection(
             getAgents().stream()
