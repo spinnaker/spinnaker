@@ -33,6 +33,9 @@ import org.springframework.stereotype.Component;
 public class KubernetesRunJobStageDecorator implements RunJobStageDecorator {
   private static final Set<String> FINISHED_JOB_STATES = Set.of("Succeeded", "Failed");
 
+  /** Clouddriver names a deployed job "job <name>" (kind, a space, then the name). */
+  private static final String JOB_KIND_PREFIX = "job ";
+
   private final DeleteManifestTask deleteManifestTask;
 
   public KubernetesRunJobStageDecorator(DeleteManifestTask deleteManifestTask) {
@@ -98,7 +101,8 @@ public class KubernetesRunJobStageDecorator implements RunJobStageDecorator {
 
   /**
    * Returns the job from "deploy.jobs", which maps the namespace to the job's full resource name,
-   * e.g. {"my-namespace": ["job my-job-abc12"]}.
+   * e.g. {"my-namespace": ["job my-job-abc12"]}. Any other kind is ignored, so cancel never deletes
+   * a resource that is not a Job.
    */
   private static Optional<DeployedJob> getDeployedJob(RunJobStageContext context) {
     if (!(context.other().get("deploy.jobs") instanceof Map<?, ?> jobs) || jobs.size() != 1) {
@@ -109,10 +113,15 @@ public class KubernetesRunJobStageDecorator implements RunJobStageDecorator {
         && entry.getValue() instanceof List<?> names
         && names.size() == 1
         && names.get(0) instanceof String name
-        && !name.isEmpty()) {
+        && isJob(name)) {
       return Optional.of(new DeployedJob(namespace, name));
     }
     return Optional.empty();
+  }
+
+  private static boolean isJob(String fullResourceName) {
+    return fullResourceName.regionMatches(true, 0, JOB_KIND_PREFIX, 0, JOB_KIND_PREFIX.length())
+        && !fullResourceName.substring(JOB_KIND_PREFIX.length()).isBlank();
   }
 
   private record DeployedJob(String namespace, String name) {}
