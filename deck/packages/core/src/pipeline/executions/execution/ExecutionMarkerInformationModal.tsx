@@ -1,10 +1,10 @@
 import { UISref } from '@uirouter/react';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import { PipelineGraph } from '../../config/graph/PipelineGraph';
 import type { IExecution, IExecutionStageSummary } from '../../../domain';
 import { ExecutionInformationService } from './executionInformation.service';
+import { Modal } from '../../../presentation/modal';
 import { ParametersAndArtifacts } from '../../status/ParametersAndArtifacts';
 import { duration, relativeTime, timestamp } from '../../../utils';
 import { Spinner } from '../../../widgets/spinners/Spinner';
@@ -364,7 +364,13 @@ export class ExecutionMarkerInformationModal extends React.PureComponent<
     );
 
     return (
-      <Modal show onHide={this.props.onClose} className="execution-marker-information-popover" backdrop="static">
+      <Modal
+        show
+        onHide={() => this.props.onClose()}
+        className="execution-marker-information-popover"
+        backdrop="static"
+        maxWidth="calc(100vw - 20%)"
+      >
         <Modal.Header closeButton={true}>
           <Modal.Title>{title}</Modal.Title>
         </Modal.Header>

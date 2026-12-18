@@ -2,14 +2,13 @@ import type { Formik, FormikProps } from 'formik';
 import { Form } from 'formik';
 import { get } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { IAwsCodeBuildSecondarySourcesVersion, IAwsCodeBuildSource } from './IAwsCodeBuildSource';
 import { EXCLUDED_ARTIFACT_TYPES, SOURCE_TYPES } from './IAwsCodeBuildSource';
 import { StageArtifactSelector } from '../../../../artifact';
 import type { IArtifact, IExpectedArtifact, IPipeline, IStage } from '../../../../domain';
 import { HelpField } from '../../../../help';
-import { ModalClose, SubmitButton } from '../../../../modal';
+import { SubmitButton } from '../../../../modal';
 import type { IFormInputProps, IModalComponentProps } from '../../../../presentation';
 import {
   FormikFormField,
@@ -19,6 +18,7 @@ import {
   SpinFormik,
   TextInput,
 } from '../../../../presentation';
+import { Modal } from '../../../../presentation/modal';
 
 export interface IEditAwsCodeBuildSourceModalProps extends IModalComponentProps {
   source: IAwsCodeBuildSource;
@@ -79,8 +79,7 @@ export class EditAwsCodeBuildSourceModal extends React.Component<IEditAwsCodeBui
         validate={this.validate}
         render={(formik) => (
           <Form className={`form-horizontal`}>
-            <ModalClose dismiss={dismissModal} />
-            <Modal.Header>
+            <Modal.Header onClose={dismissModal}>
               <Modal.Title>Edit Source</Modal.Title>
             </Modal.Header>
             <Modal.Body>

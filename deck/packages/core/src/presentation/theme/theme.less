@@ -1,24 +1,11 @@
 /*
+ * Deck base controls, Bootstrap overrides, and dark-theme token overrides.
+ * Light-theme color, typography, and --deck-* design tokens live in presentation/styleguide/colors.css.
  * Themes are CSS variable overrides keyed on <html data-theme="...">, applied by ./theme.ts.
- * The light theme is the unmodified @spinnaker/styleguide token set; only variables that are
- * not defined there are given a light default below.
+ * Loaded after Bootstrap, presentation/styleguide/app.css, and main.less.
  *
  * The dark palette is modeled on the Gate sign-in page (gate-core login/styles.css).
  */
-:root {
-  /* Raised surfaces: cards, modals, panels, table rows. */
-  --color-surface: var(--color-white);
-  --color-surface-raised: var(--color-white);
-  --color-field: var(--color-white);
-  --color-nav-active: #bbdee8;
-
-  /* Neutral grays used as fills (usually under white text). The dark theme can't reuse the inverted text values. */
-  --color-fill-dovegray: var(--color-dovegray);
-  --color-fill-concrete: var(--color-concrete);
-  --color-fill-titanium: var(--color-titanium);
-  --color-fill-mineshaft: var(--color-mineshaft);
-  --color-fill-black: var(--color-black);
-}
 
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -116,11 +103,385 @@
 
   --color-github-history-add: #17361f;
   --color-github-history-remove: #451f2b;
+
+  /* Semantic Deck tokens for dark surfaces */
+  --deck-surface: var(--color-surface);
+  --deck-surface-subtle: var(--color-surface-raised);
+  --deck-surface-tint: #123349;
+  --deck-surface-hover: #172b4d;
+  --deck-border: #263a58;
+  --deck-border-subtle: #1b2c52;
+  --deck-border-muted: #223554;
+  --deck-border-strong: #354c73;
+  --deck-border-accent: #1e5a7d;
+  --deck-border-icon: #1e5a7d;
+
+  --deck-heading: #e9f1fb;
+  --deck-text: #e9f1fb;
+  --deck-text-body: #d3e1f2;
+  --deck-text-secondary: #e2ecf8;
+  --deck-text-muted: #a3b6d0;
+  --deck-text-subtle: #8fa6c4;
+  --deck-accent-text: #67d8f0;
+  --deck-accent-hover: #09c2de;
+  --deck-status-success-text: #6fcf8a;
+  --deck-focus-ring: rgba(9, 194, 222, 0.24);
+  --deck-focus-on-dark: #67d8f0;
+
+  --deck-btn-default-bg: var(--color-surface-raised);
+  --deck-btn-default-hover-bg: var(--color-primary-g1);
+  --deck-btn-default-hover-border: #3a527a;
+  --deck-primary-btn-bg: #1e8fc0;
+  --deck-primary-btn-hover-bg: #09c2de;
+  --deck-primary-btn-text: #04121f;
+  --deck-badge-bg: #1b5c7d;
+  --deck-badge-text: #e9f1fb;
+  --deck-badge-muted-bg: #1b2c52;
+  --deck-badge-muted-text: #c3d3e8;
+  --deck-app-icon-bg: #1b2c52;
+  --deck-app-icon-color: #67d8f0;
+  --deck-project-header-bg: #14213f;
+  --deck-project-header-subtle: #67d8f0;
+  --deck-search-bg: #09152a;
+  --deck-search-border: #263a58;
+  --deck-search-placeholder: #7a94b8;
+  --deck-search-focus-bg: #14213f;
+  --deck-search-focus-text: #e9f1fb;
+  --deck-danger-surface: #3a1a26;
+  --deck-danger-text: #ffd2d6;
+  --deck-danger-border: #8a3445;
+  --deck-tooltip-bg: #1b2c52;
+  --deck-tooltip-text: #e9f1fb;
+  --deck-backdrop: rgba(2, 6, 16, 0.72);
+  --deck-modal-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 4px 16px rgba(0, 0, 0, 0.4);
+  --deck-graph-target-stroke: #67d8f0;
+
+  --deck-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --deck-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.36);
+  --deck-shadow-md: 0 2px 8px rgba(0, 0, 0, 0.42);
+  --deck-shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.58), 0 2px 8px rgba(0, 0, 0, 0.36);
+}
+
+/*
+ * Reserve antialiased/grayscale smoothing for light-on-dark surfaces so regular
+ * 400-weight body copy on light canvases retains full stroke thickness.
+ */
+.navbar-inverse,
+.tooltip .tooltip-inner,
+:root[data-theme='dark'] {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: var(--deck-font-sans);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--color-alabaster);
+  color: var(--deck-text);
+}
+
+.text-muted {
+  color: var(--deck-text-subtle);
+}
+
+.tooltip,
+.popover {
+  font-family: var(--deck-font-sans);
+}
+
+.tooltip {
+  .tooltip-inner {
+    background-color: var(--deck-tooltip-bg, #132c47);
+    color: var(--deck-tooltip-text, #ffffff);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    line-height: 1.4;
+    box-shadow: var(--deck-shadow-md);
+  }
+
+  &.top .tooltip-arrow {
+    border-top-color: var(--deck-tooltip-bg, #132c47);
+  }
+  &.bottom .tooltip-arrow {
+    border-bottom-color: var(--deck-tooltip-bg, #132c47);
+  }
+  &.left .tooltip-arrow {
+    border-left-color: var(--deck-tooltip-bg, #132c47);
+  }
+  &.right .tooltip-arrow {
+    border-right-color: var(--deck-tooltip-bg, #132c47);
+  }
+}
+
+.popover {
+  border: 1px solid var(--deck-border);
+  border-radius: 8px;
+  box-shadow: var(--deck-shadow-lg);
+  color: var(--deck-text-body);
+  font-size: 12.5px;
+
+  .popover-title {
+    background-color: var(--deck-surface-subtle);
+    border-bottom: 1px solid var(--deck-border-muted);
+    border-radius: 7px 7px 0 0;
+    color: var(--deck-heading, #132c47);
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 8px 12px;
+  }
+
+  .popover-content {
+    padding: 10px 12px;
+  }
+}
+
+code,
+pre,
+textarea.code,
+.keyboard-key {
+  font-family: var(--deck-font-mono);
+}
+
+/* Refined scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.48);
+}
+
+/* Form focus rings */
+input:where(:not(.invalid):not(.ng-invalid):not(:invalid):not(.borderless)):focus,
+select:where(:not(.invalid):not(.ng-invalid):not(:invalid)):focus,
+textarea:where(:not(.invalid):not(.ng-invalid):not(:invalid)):focus,
+.form-control:where(:not(.invalid):not(.ng-invalid):not(:invalid):not(.borderless)):focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--deck-focus-ring);
+}
+
+.Select-input > input:focus {
+  outline: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Dropdown menus */
+.dropdown-menu {
+  background-color: var(--deck-surface);
+  border: 1px solid var(--deck-border);
+  border-radius: 8px;
+  box-shadow: var(--deck-shadow-lg);
+  padding: 4px;
+  font-size: 13px;
+
+  li > a {
+    border-radius: 5px;
+    padding: 6px 12px;
+    color: var(--deck-text-secondary);
+    transition: background-color 0.12s ease, color 0.12s ease;
+
+    &:hover,
+    &:focus {
+      background-color: var(--deck-surface-tint);
+      color: var(--deck-accent-text);
+    }
+  }
+
+  .divider {
+    margin: 4px 0;
+    background-color: var(--deck-border-muted);
+  }
+
+  .dropdown-header {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--deck-text-subtle);
+    padding: 6px 12px 4px;
+  }
+}
+
+/* Buttons & inputs */
+.btn {
+  border-radius: var(--deck-radius-sm);
+  font-weight: 500;
+  letter-spacing: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, color 0.14s ease;
+}
+
+.btn-default {
+  background-color: var(--deck-btn-default-bg);
+  border-color: var(--deck-border-strong);
+  color: var(--deck-text-secondary);
+  box-shadow: var(--deck-shadow-xs);
+
+  &:hover,
+  &:focus {
+    background-color: var(--deck-btn-default-hover-bg);
+    border-color: var(--deck-btn-default-hover-border);
+    color: var(--deck-text);
+  }
+}
+
+html .btn-primary {
+  background-color: var(--deck-primary-btn-bg);
+  border-color: var(--deck-primary-btn-bg);
+  color: var(--deck-primary-btn-text);
+  box-shadow: 0 1px 2px rgba(3, 105, 161, 0.25);
+
+  &:hover,
+  &:focus,
+  &:active {
+    background-color: var(--deck-primary-btn-hover-bg);
+    border-color: var(--deck-primary-btn-hover-bg);
+    color: var(--deck-primary-btn-text);
+  }
+}
+
+.form-control {
+  border-radius: var(--deck-radius-sm);
+  box-shadow: none;
+  color: var(--deck-text);
+
+  &::placeholder {
+    color: var(--deck-text-subtle);
+    opacity: 1;
+  }
+
+  &:where(:not(.invalid):not(.ng-invalid):not(:invalid)) {
+    border-color: var(--deck-border-strong);
+  }
+}
+
+.panel {
+  border-color: var(--deck-border);
+  border-radius: var(--deck-radius-sm);
+}
+
+.modal-content {
+  border-radius: 12px;
+  border: 1px solid var(--deck-border);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+
+  .modal-header {
+    border-top-left-radius: 11px;
+    border-top-right-radius: 11px;
+  }
+
+  .modal-footer {
+    border-bottom-left-radius: 11px;
+    border-bottom-right-radius: 11px;
+  }
+}
+
+/* Filter tags */
+.filter-tags {
+  .filter-tag {
+    border-radius: 999px;
+    padding: 3px 10px;
+    background-color: var(--color-accent-g2);
+    color: var(--deck-accent-text);
+    border: 1px solid var(--deck-border-icon);
+    font-size: 12px;
+    font-weight: 500;
+
+    strong {
+      font-weight: 600;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+  }
+
+  .filter-toggle {
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 12px;
+    text-transform: none;
+  }
+}
+
+/* Collapsible headings */
+.collapsible-section {
+  border-top-color: var(--deck-border-muted);
+
+  h4.collapsible-heading {
+    background-color: var(--deck-surface-subtle);
+    text-transform: none;
+    letter-spacing: -0.01em;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--deck-text-secondary);
+  }
+}
+
+.collapsible-filter-section h4 {
+  text-transform: none;
+  letter-spacing: -0.01em;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--deck-text-secondary);
+
+  &:hover {
+    background-color: var(--deck-surface-tint);
+    border-radius: var(--deck-radius-md);
+  }
+}
+
+/* Base tables */
+.table {
+  th {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--deck-text-muted);
+  }
+
+  > thead > tr > th {
+    border-bottom-color: var(--deck-border);
+  }
+
+  > tbody > tr > td {
+    border-top-color: var(--deck-border-subtle);
+  }
+}
+
+/*
+ * Expand top-level page containers beyond Bootstrap's 1170px cap without constraining
+ * full-bleed views (Application, Pager, Project header) or overriding tablet padding.
+ */
+@media (min-width: 1201px) {
+  .spinnaker-container
+    .spinnaker-content
+    :where(:not(.pager-header):not(.project-header))
+    > .container:where(:not(.scrollable-columns)) {
+    width: 100%;
+    max-width: 1680px;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+
+  :where(.spinnaker-header).container {
+    width: 100%;
+  }
 }
 
 /*
  * Bootstrap 3 and a few vendored components bake light colors into compiled CSS rather than
- * reading the variables above, so they need explicit overrides.
+ * reading the variables above, so they need explicit dark-theme overrides.
  */
 :root[data-theme='dark'] body {
   color: var(--color-text-primary);
@@ -154,7 +515,7 @@
   }
 
   .text-muted {
-    color: var(--color-text-caption);
+    color: var(--deck-text-subtle);
   }
 
   .panel,
@@ -199,8 +560,8 @@
   .dropdown-menu > .active > a,
   .dropdown-menu > .active > a:hover,
   .dropdown-menu > .active > a:focus {
-    background-color: var(--color-primary-g1);
-    color: var(--color-text-primary);
+    background-color: var(--deck-surface-tint);
+    color: var(--deck-accent-text);
   }
   .dropdown-menu .divider {
     background-color: var(--color-divider);
@@ -217,13 +578,13 @@
   .Select-control,
   .Select-menu-outer {
     background-color: var(--color-field);
-    border-color: var(--color-seashell);
+    border-color: var(--deck-border-strong);
     color: var(--color-text-primary);
   }
   .form-control:focus,
   .Select.is-focused > .Select-control {
     border-color: var(--color-accent);
-    box-shadow: 0 0 0 3px rgba(9, 194, 222, 0.18);
+    box-shadow: 0 0 0 3px var(--deck-focus-ring);
   }
   .form-control[disabled],
   .form-control[readonly],
@@ -242,12 +603,12 @@
     color: var(--color-text-primary) !important;
   }
   ::placeholder {
-    color: #5c7496;
+    color: #7a94b8;
   }
 
   .btn-default {
     background-color: var(--color-surface-raised);
-    border-color: var(--color-seashell);
+    border-color: var(--deck-border-strong);
     color: var(--color-text-primary);
   }
   .btn-default:hover,
@@ -256,17 +617,23 @@
   .btn-default.active,
   .open > .dropdown-toggle.btn-default {
     background-color: var(--color-primary-g1);
-    border-color: var(--color-primary-g2);
+    border-color: var(--deck-btn-default-hover-border);
     color: var(--color-text-primary);
   }
 
-  // Header menu toggles (user, theme, help) sit directly on the navbar, so they must not pick up
-  // the raised-surface/hover backgrounds that .btn-default gets above.
+  /* Header menu toggles (user, theme, help) sit directly on the navbar, so they must not pick up
+     the raised-surface backgrounds that .btn-default gets above. */
   .spinnaker-header .dropdown .dropdown-toggle.btn-default {
     background-color: transparent;
     border-color: transparent;
     box-shadow: none;
-    color: var(--color-white);
+    color: rgba(241, 245, 249, 0.92);
+
+    &:hover,
+    &:focus {
+      background-color: rgba(255, 255, 255, 0.08);
+      color: var(--color-white);
+    }
   }
 
   .table {
@@ -317,6 +684,10 @@
   .modal-backdrop {
     background-color: #000;
   }
+
+  .modal-content {
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  }
 }
 
 /* @spinnaker/styleguide form controls and pods hardcode white. */
@@ -334,7 +705,7 @@
   .sp-form textarea,
   .sp-form select {
     background: var(--color-field);
-    border-color: var(--color-seashell);
+    border-color: var(--deck-border-strong);
     color: var(--color-text-primary);
   }
   .sp-form input:focus,
@@ -432,18 +803,8 @@
   }
 }
 
-/* Lighter cyan for navigation text and red for error text, to clear 4.5:1 on the tinted dark backgrounds. */
+/* Lighter red for error text, to clear 4.5:1 on dark backgrounds. */
 :root[data-theme='dark'] {
-  .vertical-navigation .nav-section {
-    .nav-category,
-    .page-category {
-      color: #7fdcec;
-    }
-    .active.nav-category {
-      color: var(--color-text-primary);
-    }
-  }
-
   .text-danger,
   .warning-text {
     color: #ff8a8f;
@@ -464,7 +825,7 @@
     > li > a:focus,
     > li > span:hover {
       background-color: var(--color-nav-active);
-      border-color: var(--color-divider);
+      border-color: var(--deck-border-accent);
       color: var(--color-text-primary);
     }
 
@@ -490,14 +851,16 @@
   button.primary,
   a.button.primary,
   .btn-primary {
-    background-color: #1e8fc0;
-    border-color: #1e8fc0;
-    color: #04121f;
+    background-color: var(--deck-primary-btn-bg);
+    border-color: var(--deck-primary-btn-bg);
+    color: var(--deck-primary-btn-text);
 
-    &:hover:not(:disabled) {
-      background-color: #09c2de;
-      border-color: #09c2de;
-      color: #04121f;
+    &:hover:not(:disabled),
+    &:focus:not(:disabled),
+    &:active:not(:disabled) {
+      background-color: var(--deck-primary-btn-hover-bg);
+      border-color: var(--deck-primary-btn-hover-bg);
+      color: var(--deck-primary-btn-text);
     }
   }
 

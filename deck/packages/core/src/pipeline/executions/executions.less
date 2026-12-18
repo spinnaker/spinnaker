@@ -4,37 +4,53 @@
   padding-top: 0 !important;
 }
 .executions-section {
+  position: relative;
   display: flex;
   width: 100%;
-  margin-top: 6px;
+  margin-top: 0;
+
+  .filters-toggle {
+    .filters-hidden {
+      margin-top: 1px;
+    }
+  }
 
   .insight {
     margin-left: 0;
-    margin-top: 6px;
+    margin-top: 0;
     display: flex;
     flex-direction: row;
     width: 100%;
+    min-width: 0;
+    align-items: stretch;
 
-    .nav {
-      flex-shrink: 0;
-      margin-top: 40px;
+    > .nav {
+      flex: 0 0 auto;
+      overflow-x: hidden;
+      margin-top: 44px;
     }
 
-    .nav-content {
-      margin-left: 12px;
-      max-width: 80%;
+    > .nav-content {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+      max-width: none;
+      margin-left: 16px;
+      margin-right: 0;
 
       .execution-groups-header {
-        margin-left: -8px;
         position: relative;
         z-index: 20;
-        padding: 30px 0 0 0;
-        margin-top: -30px;
-        background-color: var(--color-alabaster);
+        padding: 2px 2px 10px;
+        margin: 0 0 12px 0;
+        background-color: transparent;
+        border-bottom: 1px solid var(--deck-border, #d8e2ee);
         h3 {
           display: inline-block;
-          font-weight: 600;
-          margin-top: 0;
+          font-size: 16px;
+          font-weight: 700;
+          color: var(--deck-heading, #132c47);
+          margin: 0;
         }
         .execution-filters {
           padding-bottom: 5px;
@@ -59,12 +75,14 @@
     }
   }
 
+  .pipelines.executions.row {
+    margin-left: 0;
+    margin-right: 0;
+  }
+
   .insight.filters-collapsed {
-    .execution-groups-header {
-      margin-left: 84px;
-    }
-    .nav-content {
-      max-width: 100%;
+    > .nav-content .execution-groups-header {
+      margin-left: 112px;
     }
   }
 
@@ -102,12 +120,13 @@
 
   .execution {
     margin-bottom: 10px;
-    background-color: var(--color-alabaster);
+    background-color: transparent;
 
     .execution-overview {
       padding: 10px;
-      background-color: var(--color-surface);
-      border: 1px solid var(--color-alto);
+      background-color: var(--deck-surface, #ffffff);
+      border: 1px solid var(--deck-border, #d8e2ee);
+      border-radius: 0 0 var(--deck-radius-sm, 4px) var(--deck-radius-sm, 4px);
       .execution-name {
         margin-top: 0;
         font-weight: 600;
@@ -118,19 +137,20 @@
 
 // default
 .execution-status {
-  color: var(--color-concrete);
+  color: var(--deck-text-muted, #475569);
+  font-weight: 600;
 }
 
 // overrides
 .execution-status-executing,
 .execution-status-running {
-  color: var(--color-accent);
+  color: var(--deck-accent-text, #0369a1);
 }
 .execution-status-terminal {
   color: var(--color-danger);
 }
 .execution-status-succeeded {
-  color: var(--color-success);
+  color: var(--deck-status-success-text, #2e7d32);
 }
 
 .execution-marker {

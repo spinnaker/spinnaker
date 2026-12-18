@@ -2,14 +2,12 @@ import type { Formik, FormikProps } from 'formik';
 import { Form } from 'formik';
 import { merge, without } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { WizardPage } from './WizardPage';
 import { WizardStepLabel } from './WizardStepLabel';
-import { ModalClose } from '../buttons/ModalClose';
 import { SubmitButton } from '../buttons/SubmitButton';
-import { SpinFormik } from '../../presentation';
 import type { IModalComponentProps } from '../../presentation';
+import { ModalBody, ModalFooter, ModalHeader, SpinFormik } from '../../presentation';
 import type { TaskMonitor } from '../../task/monitor/TaskMonitor';
 import { TaskMonitorWrapper } from '../../task/monitor/TaskMonitorWrapper';
 import { Spinner } from '../../widgets/spinners/Spinner';
@@ -172,11 +170,10 @@ export class WizardModal<T = {}>
           onSubmit={closeModal}
           validate={this.validate}
           render={(formik) => (
-            <Form className={`form-horizontal ${formClassName}`}>
-              <ModalClose dismiss={dismissModal} />
-              <Modal.Header>{heading && <Modal.Title>{heading}</Modal.Title>}</Modal.Header>
+            <Form className={`form-horizontal ${formClassName ?? ''}`}>
+              <ModalHeader onClose={dismissModal}>{heading}</ModalHeader>
 
-              <Modal.Body>
+              <ModalBody className="wizard-modal-body">
                 {loading || !initialized ? (
                   spinner
                 ) : (
@@ -191,9 +188,9 @@ export class WizardModal<T = {}>
                     </div>
                   </div>
                 )}
-              </Modal.Body>
+              </ModalBody>
 
-              <Modal.Footer>
+              <ModalFooter>
                 <button className="btn btn-default" disabled={isSubmitting} onClick={dismissModal} type="button">
                   Cancel
                 </button>
@@ -203,7 +200,7 @@ export class WizardModal<T = {}>
                   isFormSubmit={true}
                   label={submitButtonLabel}
                 />
-              </Modal.Footer>
+              </ModalFooter>
             </Form>
           )}
         />

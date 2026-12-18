@@ -71,17 +71,18 @@ const ConfigEditingDisabledWarning = () => {
 function ConfigDetailHeader({ selectedConfig, editingDisabled, disableConfigEdit }: IConfigDetailStateProps) {
   return (
     <div className="vertical">
-      <div className="horizontal config-detail-header">
-        <div className="flex-3">
-          <h1 className="heading-1 color-text-primary">{selectedConfig ? selectedConfig.name : ''}</h1>
+      <div className="config-detail-header">
+        <div className="config-detail-title-group">
+          <h1 className="config-detail-title">{selectedConfig ? selectedConfig.name : ''}</h1>
+          {selectedConfig && (
+            <div className="config-detail-meta">
+              <span>
+                Edited <FormattedDate dateIso={selectedConfig.updatedTimestampIso} />
+              </span>
+            </div>
+          )}
         </div>
-        <div className="flex-1">
-          <h5 className="heading-5">
-            <strong>Edited:</strong>{' '}
-            <FormattedDate dateIso={selectedConfig ? selectedConfig.updatedTimestampIso : ''} />
-          </h5>
-        </div>
-        <div className="flex-2">
+        <div className="config-detail-actions">
           <ConfigDetailActionButtons />
         </div>
       </div>

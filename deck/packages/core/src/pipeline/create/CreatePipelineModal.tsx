@@ -2,7 +2,7 @@ import { UISref } from '@uirouter/react';
 import { cloneDeep, get, uniqBy } from 'lodash';
 import { Debounce } from 'lodash-decorators';
 import React from 'react';
-import { Button, Modal } from 'react-bootstrap';
+import { Button } from 'react-bootstrap';
 import type { Option } from 'react-select';
 import Select from 'react-select';
 
@@ -19,6 +19,7 @@ import type { IPipeline } from '../../domain/IPipeline';
 import type { IPipelineTemplateV2 } from '../../domain/IPipelineTemplateV2';
 import { SubmitButton } from '../../modal/buttons/SubmitButton';
 import { Overridable } from '../../overrideRegistry';
+import { Modal } from '../../presentation/modal';
 import { diagnosticLogger } from '../../utils/diagnosticLogger';
 import { Spinner } from '../../widgets/spinners/Spinner';
 

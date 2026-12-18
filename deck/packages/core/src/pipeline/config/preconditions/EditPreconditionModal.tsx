@@ -1,14 +1,13 @@
 import { cloneDeep } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import { PreconditionSelector } from './PreconditionSelector';
 import type { Application } from '../../../application';
 import type { IStage } from '../../../domain';
-import { ModalClose } from '../../../modal';
 import type { IPrecondition } from './preconditionTypes';
 import type { IModalComponentProps } from '../../../presentation';
 import { ReactModal } from '../../../presentation';
+import { Modal } from '../../../presentation/modal';
 
 export interface IEditPreconditionModalProps extends IModalComponentProps<IPrecondition> {
   application: Application;
@@ -71,8 +70,7 @@ export class EditPreconditionModal extends React.Component<IEditPreconditionModa
 
     return (
       <>
-        <ModalClose dismiss={dismissModal || (() => {})} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal || (() => {})}>
           <Modal.Title>Edit Precondition</Modal.Title>
         </Modal.Header>
         <Modal.Body>

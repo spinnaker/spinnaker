@@ -2,7 +2,7 @@ import React from 'react';
 
 import { useEventListener } from './hooks/useEventListener.hook';
 
-export const TabBoundary = ({ children }: { children: React.ReactNode }) => {
+export const TabBoundary = ({ active = true, children }: { active?: boolean; children: React.ReactNode }) => {
   const boundaryRef = React.createRef<HTMLDivElement>();
 
   const keydownCallback = (event: KeyboardEvent) => {
@@ -40,7 +40,7 @@ export const TabBoundary = ({ children }: { children: React.ReactNode }) => {
       }
     }
   };
-  useEventListener(document, 'keydown', keydownCallback);
+  useEventListener(document, 'keydown', active ? keydownCallback : null);
 
   return <div ref={boundaryRef}>{children}</div>;
 };

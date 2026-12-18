@@ -1,12 +1,11 @@
 import { isEmpty } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import { DiffSummary } from './DiffSummary';
 import type { IPipeline } from '../../../../domain';
-import { ModalClose } from '../../../../modal';
 import type { IModalComponentProps } from '../../../../presentation';
 import { FormField, ReactSelectInput, useData } from '../../../../presentation';
+import { Modal } from '../../../../presentation/modal';
 import { PipelineConfigService } from '../../services/PipelineConfigService';
 import type { IJsonDiff } from '../../../../utils';
 import { DiffView, JsonUtils, timestamp } from '../../../../utils';
@@ -97,8 +96,7 @@ export function ShowPipelineHistoryModal(props: IShowHistoryModalProps) {
 
   return (
     <>
-      <ModalClose dismiss={dismissModal} />
-      <Modal.Header>
+      <Modal.Header onClose={dismissModal}>
         <Modal.Title>Pipeline Revision History</Modal.Title>
       </Modal.Header>
       <Modal.Body>

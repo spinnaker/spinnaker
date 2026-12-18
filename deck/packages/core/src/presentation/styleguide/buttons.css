@@ -1,0 +1,221 @@
+:root {
+  --button-default-background-color: white;
+  --button-sm-font-size: 12px;
+  --button-md-font-size: 14px;
+  --button-solid-padding: 6px 14px;
+  --button-hollow-padding: 6px 14px;
+  --button-border-radius: 4px;
+  --button-letter-spacing: 0.04em;
+  --button-font-family: var(--deck-font-sans);
+  --button-primary-hover-bg: var(--deck-primary-btn-hover-bg, #075985);
+  --button-passive-hover-bg: var(--deck-surface-subtle, #f8fafc);
+}
+
+button.primary:disabled,
+button.passive:disabled,
+button.danger:disabled,
+button.zombie:disabled,
+a.button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+button.primary i,
+a.button.primary i,
+button.passive i,
+a.button.passive i,
+button.danger i,
+a.button.danger i,
+button.zombie i,
+a.button.zombie i {
+  margin-right: 6px;
+  vertical-align: middle;
+  margin-top: -2px;
+  font-size: inherit;
+}
+
+button.primary *:not(i),
+a.button.primary *:not(i),
+button.passive *:not(i),
+a.button.passive *:not(i),
+button.danger *:not(i),
+a.button.danger *:not(i),
+button.zombie *:not(i),
+a.button.zombie *:not(i) {
+  font-size: var(--button-sm-font-size);
+}
+
+button.medium.primary *:not(i),
+a.button.medium.primary *:not(i),
+button.medium.passive *:not(i),
+a.button.medium.passive *:not(i),
+button.medium.danger *:not(i),
+a.button.medium.danger *:not(i),
+button.medium.zombie *:not(i),
+a.button.medium.zombie *:not(i) {
+  font-size: var(--button-md-font-size);
+}
+
+button.primary,
+a.button.primary,
+button.passive,
+a.button.passive,
+button.danger,
+a.button.danger,
+button.zombie,
+a.button.zombie {
+  border-radius: var(--button-border-radius);
+  font-family: var(--button-font-family);
+  letter-spacing: var(--button-letter-spacing);
+  box-shadow: none;
+  border: none;
+  cursor: pointer;
+}
+
+button.primary,
+a.button.primary,
+button.passive,
+a.button.passive,
+button.danger,
+a.button.danger,
+button.zombie,
+a.button.zombie {
+  font-size: var(--button-sm-font-size);
+}
+
+button.medium.primary,
+a.button.medium.primary,
+button.medium.passive,
+a.button.medium.passive,
+button.medium.danger,
+a.button.medium.danger,
+button.medium.zombie,
+a.button.medium.zombie {
+  font-size: var(--button-md-font-size);
+}
+
+button.primary,
+a.button.primary {
+  background-color: var(--deck-primary-btn-bg, #0369a1);
+  border: 1px solid var(--deck-primary-btn-bg, #0369a1);
+  color: var(--deck-primary-btn-text, #ffffff);
+  padding: var(--button-solid-padding);
+}
+
+button.passive,
+a.button.passive,
+button.danger,
+a.button.danger,
+button.zombie,
+a.button.zombie {
+  padding: var(--button-hollow-padding);
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled),
+a.button.primary:hover:not(:disabled) {
+  background-color: var(--button-primary-hover-bg);
+}
+
+button.passive,
+a.button.passive,
+button.danger,
+a.button.danger {
+  background-color: var(--button-default-background-color);
+  border: 1px solid var(--color-divider);
+}
+
+button.passive,
+a.button.passive {
+  color: var(--color-text-caption);
+}
+
+button.passive i,
+a.button.passive i {
+  color: var(--color-text-primary);
+}
+
+button.passive:hover:not(:disabled),
+a.button.passive:hover:not(:disabled) {
+  background-color: var(--button-passive-hover-bg);
+}
+
+button.danger,
+a.button.danger {
+  color: var(--color-danger);
+}
+
+button.danger:hover:not(:disabled),
+a.button.danger:hover:not(:disabled) {
+  background-color: var(--color-danger);
+  color: var(--color-text-on-dark);
+}
+
+button.zombie,
+a.button.zombie {
+  background-color: transparent;
+  border: 2px dashed var(--color-accessory-light);
+}
+
+button.zombie,
+a.button.zombie,
+button.zombie i,
+a.button.zombie i {
+  color: var(--color-text-primary);
+}
+
+button.zombie:hover:not(:disabled),
+a.button.zombie:hover:not(:disabled),
+button.zombie:focus:not(:disabled),
+a.button.zombie:focus:not(:disabled),
+button.zombie:active:not(:disabled),
+a.button.zombie:active:not(:disabled) {
+  color: var(--color-accent);
+}
+
+a.button,
+a.button:hover,
+a.button:focus,
+a.button:active,
+a,
+button.link {
+  text-decoration: none;
+}
+
+button.link,
+a.default {
+  background-color: transparent;
+  padding: 6px 12px;
+  font-weight: 500;
+  color: var(--color-text-link, #0369a1);
+  border: 0;
+}
+
+button.link:hover,
+button.link:active,
+button.link:focus,
+a.default:hover,
+a.default:active,
+a.default:focus {
+  text-decoration: underline;
+  color: var(--color-text-link-g1, #075985);
+}
+
+button.nostyle {
+  background-color: transparent;
+  border: none;
+}
+
+a.nostyle,
+a.nostyle:hover,
+a.nostyle:active,
+a.nostyle:focus {
+  text-decoration: none;
+  color: inherit;
+}
+
+/* Area to put all buttons */
+.button-group button:not(:last-child),
+.button-group a.button:not(:last-child) {
+  margin-right: 2px;
+}
