@@ -41,7 +41,13 @@ export function useDismiss(ref: React.RefObject<HTMLElement>, open: boolean, clo
         close();
       }
     };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        close();
+        // back to the button that opened it, so keyboard users are not dropped at the top of the page
+        ref.current?.querySelector<HTMLElement>('button.explorer-select')?.focus();
+      }
+    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => {

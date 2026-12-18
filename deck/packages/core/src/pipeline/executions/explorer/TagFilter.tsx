@@ -21,6 +21,15 @@ export function TagFilter({ available, selected, applicationDefault, usingDefaul
   const [open, setOpen] = React.useState(false);
   const [anchor, panelStyle] = usePanelPosition(open, 'side');
   useDismiss(anchor, open, () => setOpen(false));
+  React.useEffect(() => {
+    if (open) {
+      anchor.current
+        ?.querySelector<HTMLElement>(
+          '.explorer-picker-panel input:not(:disabled), .explorer-picker-panel button:not(:disabled)',
+        )
+        ?.focus();
+    }
+  }, [open]);
   if (!available.names.length && !applicationDefault.length) {
     return null;
   }
@@ -31,7 +40,13 @@ export function TagFilter({ available, selected, applicationDefault, usingDefaul
     : 'All tags';
   return (
     <div ref={anchor} className="explorer-picker explorer-tags" data-tag-filter={selected.join(',')}>
-      <button className="explorer-select" aria-expanded={open} onClick={() => setOpen(!open)} title={summary}>
+      <button
+        className="explorer-select"
+        aria-expanded={open}
+        aria-haspopup="true"
+        onClick={() => setOpen(!open)}
+        title={summary}
+      >
         {summary} ▾
       </button>
       {open && (

@@ -22,7 +22,7 @@ export function PipelinePicker({ pipelines, selected, onChange }: IPipelinePicke
     onChange(selected.includes(name) ? selected.filter((n) => n !== name) : [...selected, name]);
   return (
     <div ref={anchor} className="explorer-picker">
-      <button className="explorer-select" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className="explorer-select" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)}>
         {selected.length ? `${selected.length} pipeline${selected.length > 1 ? 's' : ''}` : 'All pipelines'} ▾
       </button>
       {open && (

@@ -263,11 +263,11 @@ export function statusGlyph(status: string): string {
     case 'FAILED_CONTINUE':
       return '⚠';
     case 'RUNNING':
-      return '●';
+      return '▶';
     case 'PAUSED':
       return '❙❙';
     case 'SUSPENDED':
-      return '⏳';
+      return '…';
     case 'CANCELED':
       return '⊘';
     case 'SKIPPED':

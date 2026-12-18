@@ -114,6 +114,34 @@ describe('core: Execution summaries', () => {
       cy.screenshot('explorer-list-and-details', { capture: 'viewport' });
     });
 
+    it('navigates the pipeline tree from the keyboard and exposes status without colour', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('[data-view="pipeline"]', { timeout: 20000 }).click();
+      cy.get('[data-scope="all"]').click();
+      cy.get('[role="tree"] [role="treeitem"][aria-level="1"]', { timeout: 20000 }).should(
+        'have.length.greaterThan',
+        1,
+      );
+      // one tab stop for the whole tree
+      cy.get('[role="tree"] [data-nav][tabindex="0"]').should('have.length', 1);
+      cy.get('[role="tree"] [data-nav][tabindex="0"]').focus().type('{downarrow}');
+      cy.focused().should('have.attr', 'role', 'treeitem');
+      cy.focused().type('{rightarrow}');
+      cy.focused().should('have.attr', 'aria-expanded', 'true');
+      cy.focused().type('{rightarrow}');
+      cy.focused().should('have.attr', 'aria-level', '2').and('have.attr', 'data-execution-id');
+      cy.focused().type('{enter}');
+      cy.get('.explorer-details').should('be.visible');
+      cy.get('.explorer-details').trigger('keydown', { key: 'Escape' });
+      cy.focused().should('have.attr', 'aria-level', '2');
+      cy.focused().type('{leftarrow}');
+      cy.focused().should('have.attr', 'aria-level', '1');
+      // status is spelled out, not only coloured
+      cy.get('.explorer-status-icon[aria-label]').should('have.length.greaterThan', 0);
+      cy.get('.explorer-status-text').should('have.length.greaterThan', 0);
+    });
+
     it('renders in the dark theme with the filter rail', () => {
       cy.visit('#/applications/payments/executions');
       cy.wait('@summary');

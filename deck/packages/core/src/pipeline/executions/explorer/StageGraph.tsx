@@ -1,7 +1,7 @@
 import React from 'react';
 
 import type { IExecution, IExecutionStage } from '../../../domain';
-import { buildStageGraph, formatDuration, GRAPH_NODE, statusGlyph, statusTone } from './explorer.utils';
+import { buildStageGraph, formatDuration, GRAPH_NODE, statusGlyph, statusLabel, statusTone } from './explorer.utils';
 
 export interface IStageGraphProps {
   execution: IExecution;
@@ -16,7 +16,7 @@ export function StageGraph({ execution, now, selectedStageId, onSelectStage }: I
   const { width: w, height: h } = GRAPH_NODE;
   return (
     <div className="explorer-graph">
-      <svg width={graph.width} height={graph.height} role="img" aria-label="Stage dependency graph">
+      <svg width={graph.width} height={graph.height} role="group" aria-label="Stage dependency graph">
         {graph.edges.map(({ from, to }) => {
           const x1 = from.x + w;
           const y1 = from.y + h / 2;
@@ -44,7 +44,17 @@ export function StageGraph({ execution, now, selectedStageId, onSelectStage }: I
               data-stage-id={stage.id}
               data-stage-status={stage.status}
               transform={`translate(${node.x},${node.y})`}
+              role="button"
+              tabIndex={0}
+              aria-label={`${stage.name}, ${statusLabel(stage.status)}`}
+              aria-pressed={stage.id === selectedStageId}
               onClick={() => onSelectStage(stage)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectStage(stage);
+                }
+              }}
             >
               <rect width={w} height={h} rx={6} />
               <circle cx={20} cy={h / 2} r={11} className="explorer-node-icon" />
@@ -56,6 +66,7 @@ export function StageGraph({ execution, now, selectedStageId, onSelectStage }: I
               </text>
               <text x={38} y={h / 2 + 12} className="explorer-node-sub">
                 {[
+                  statusLabel(stage.status),
                   stage.type,
                   duration !== null ? formatDuration(duration) : null,
                   node.syntheticCount ? `+${node.syntheticCount}` : null,

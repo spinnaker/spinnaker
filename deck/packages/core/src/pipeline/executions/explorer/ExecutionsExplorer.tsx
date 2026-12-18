@@ -236,6 +236,7 @@ export function ExecutionsExplorer({
             <div className="explorer-rail-title">Status</div>
             <div className="explorer-chips">
               <button
+                aria-pressed={!selectedKey}
                 className={`explorer-chip-btn${!selectedKey ? ' active' : ''}`}
                 onClick={() => toggleChip([], false)}
               >
@@ -245,6 +246,7 @@ export function ExecutionsExplorer({
                 <button
                   key={chip.key}
                   data-chip={chip.key}
+                  aria-pressed={selectedKey === chip.key}
                   className={`explorer-chip-btn tone-${chip.tone}${selectedKey === chip.key ? ' active' : ''}`}
                   onClick={() => toggleChip(chip.statuses, selectedKey !== chip.key)}
                 >
@@ -264,6 +266,7 @@ export function ExecutionsExplorer({
                 <button
                   key={key}
                   data-scope={key}
+                  aria-pressed={scope === key}
                   title={title}
                   className={scope === key ? 'active' : ''}
                   onClick={() => setScope(key)}
@@ -283,6 +286,7 @@ export function ExecutionsExplorer({
                 <button
                   key={key}
                   data-view={key}
+                  aria-pressed={view === key}
                   className={view === key ? 'active' : ''}
                   onClick={() => update({ view: key })}
                 >
@@ -362,7 +366,17 @@ export function ExecutionsExplorer({
               Load more
             </button>
           </div>
-          <div className="explorer-right">
+          <div
+            className="explorer-right"
+            onKeyDown={(e) => {
+              // Escape closes the details and hands focus back to the row they belong to
+              if (e.key === 'Escape' && selected && !(e.target as HTMLElement).closest('input, textarea, select')) {
+                const row = document.querySelector<HTMLElement>(`.explorer-left [data-execution-id="${selected.id}"]`);
+                onSelect(null);
+                row?.focus();
+              }
+            }}
+          >
             {selected ? (
               <ExecutionDetails
                 application={app}

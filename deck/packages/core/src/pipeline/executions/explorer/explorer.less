@@ -233,6 +233,18 @@
   background: var(--tone);
   color: #fff;
   flex: none;
+  &.tone-failure {
+    border-radius: 4px;
+  }
+}
+.explorer-status-text {
+  font-weight: 600;
+  color: var(--tone);
+  &::after {
+    content: ' \00B7';
+    color: var(--deck-text-muted);
+    font-weight: 400;
+  }
 }
 .explorer-row-main {
   flex: 1;
@@ -365,6 +377,14 @@
   bottom: 0;
   background: var(--tone);
   border-radius: 3px;
+  &.tone-failure {
+    background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.45) 0 3px, transparent 3px 6px);
+  }
+}
+.explorer [data-nav]:focus-visible,
+.explorer-node:focus-visible {
+  outline: 2px solid var(--deck-focus, #1a73e8);
+  outline-offset: -2px;
 }
 .explorer-timeline-duration {
   text-align: right;
@@ -680,10 +700,26 @@
   gap: 2px;
 }
 .explorer-strip-dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--tone, var(--color-status-inactive));
+  // Shape carries the status as well as colour: circle ok, diamond failed, ring running, dash other.
+  &.tone-failure {
+    border-radius: 1px;
+    transform: rotate(45deg) scale(0.85);
+  }
+  &.tone-running {
+    background: transparent;
+    box-shadow: inset 0 0 0 2px var(--tone);
+  }
+  &.tone-neutral,
+  &.tone-waiting,
+  &.tone-warning {
+    height: 3px;
+    border-radius: 1px;
+    align-self: center;
+  }
 }
 .explorer-pipeline-runs {
   padding-left: 18px;
