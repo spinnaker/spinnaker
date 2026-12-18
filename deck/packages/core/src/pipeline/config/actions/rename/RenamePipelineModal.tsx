@@ -1,14 +1,12 @@
 import { Form } from 'formik';
 import { get, map, without } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { Application } from '../../../../application';
 import type { IPipeline } from '../../../../domain';
-import { ModalClose } from '../../../../modal';
 import type { IModalComponentProps, IValidator } from '../../../../presentation';
 import { FormikFormField, SpinFormik, TextInput, Validators } from '../../../../presentation';
-
+import { Modal } from '../../../../presentation/modal';
 import { PipelineConfigService } from '../../services/PipelineConfigService';
 
 export interface IRenamePipelineModalProps extends IModalComponentProps {
@@ -58,8 +56,7 @@ export function RenamePipelineModal(props: IRenamePipelineModalProps) {
         onSubmit={renamePipeline}
         render={(formik) => (
           <Form className="form-horizontal">
-            <ModalClose dismiss={dismissModal} />
-            <Modal.Header>
+            <Modal.Header onClose={dismissModal}>
               <Modal.Title>Rename Pipeline</Modal.Title>
             </Modal.Header>
             <Modal.Body>

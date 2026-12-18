@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Modal } from 'react-bootstrap';
 
 import { AccountManagementService } from './AccountManagementService';
+import { Modal } from '../../presentation/modal';
 
 export interface IDeleteAccountButtonProps {
   accountName: string;

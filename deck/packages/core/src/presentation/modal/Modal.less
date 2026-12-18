@@ -1,193 +1,265 @@
-@blurEffect: saturate(1.3) blur(5px);
-
-@backdropColor: rgba(0, 0, 0, 0.7);
-
-@backdropInOpacity: 1;
-@backdropOutOpacity: 0;
-@backdropAnimationDuration: 300ms;
-
-@dialogInTransform: scale3d(1, 1, 1);
-@dialogOutTransform: scale3d(0.8, 0.8, 0.8);
-@dialogInOpacity: 1;
-@dialogOutOpacity: 0;
-@dialogAnimationDuration: 300ms;
-
-@enterTimingFunction: cubic-bezier(0.4, 0, 0, 1);
-@exitTimingFunction: cubic-bezier(0.76, 0.18, 0.4, 0.92);
-
-@lightSteel15PercentOpacity: rgba(160, 180, 220, 0.15);
+@backdropAnimationDuration: 200ms;
+@dialogAnimationDuration: 200ms;
+@enterTimingFunction: cubic-bezier(0.2, 0, 0, 1);
+@exitTimingFunction: cubic-bezier(0.4, 0, 1, 1);
 
 @keyframes backdropEnter {
   from {
-    opacity: @backdropOutOpacity;
+    opacity: 0;
   }
 
   to {
-    opacity: @backdropInOpacity;
+    opacity: 1;
   }
 }
 
 @keyframes backdropLeave {
   from {
-    opacity: @backdropInOpacity;
+    opacity: 1;
   }
 
   to {
-    opacity: @backdropOutOpacity;
+    opacity: 0;
   }
 }
 
 @keyframes dialogEnter {
   from {
-    transform: @dialogOutTransform;
-    opacity: @dialogOutOpacity;
+    transform: translateY(6px) scale(0.97);
+    opacity: 0;
   }
 
   to {
-    transform: @dialogInTransform;
-    opacity: @dialogInOpacity;
+    transform: translateY(0) scale(1);
+    opacity: 1;
   }
 }
 
 @keyframes dialogLeave {
   from {
-    transform: @dialogInTransform;
-    opacity: @dialogInOpacity;
+    transform: translateY(0) scale(1);
+    opacity: 1;
   }
 
   to {
-    transform: @dialogOutTransform;
-    opacity: @dialogOutOpacity;
+    transform: translateY(4px) scale(0.98);
+    opacity: 0;
   }
 }
 
-/********************************************************
-  Shared set of properties for both the tinted backdrop
-  and the full screen container that holds a dialog
-********************************************************/
 .fullscreenOverlay() {
   display: flex;
   position: fixed;
-  width: 100%;
-  height: 100%;
   top: 0;
   left: 0;
+  width: 100vw;
+  height: 100vh;
   z-index: var(--layer-critical);
-  overflow: hidden;
   overscroll-behavior: none;
 }
 
-/**********************************
-  Tinted backdrop (behind dialog)
-***********************************/
-// Need to namespace with sp- to avoid collision with other modal styles
 .sp-modal-backdrop {
   .fullscreenOverlay();
-  background-color: @backdropColor;
+  background-color: var(--deck-backdrop, rgba(15, 23, 42, 0.52));
+  backdrop-filter: blur(2px);
   will-change: opacity;
 }
 
 .sp-modal-backdrop.enter {
-  animation-name: backdropEnter;
-  animation-duration: @backdropAnimationDuration;
-  animation-timing-function: @enterTimingFunction;
+  animation: backdropEnter @backdropAnimationDuration @enterTimingFunction forwards;
 }
 
 .sp-modal-backdrop.exit {
-  animation-name: backdropLeave;
-  animation-duration: @backdropAnimationDuration;
-  animation-timing-function: @exitTimingFunction;
+  animation: backdropLeave @backdropAnimationDuration @exitTimingFunction forwards;
 }
 
-.sp-modal-backdrop.enter-active,
-.sp-modal-backdrop.enter-done {
-  opacity: @backdropInOpacity;
-}
-
-.sp-modal-backdrop.exit-active,
-.sp-modal-backdrop.exit-done {
-  opacity: @backdropOutOpacity;
-}
-
-.sp-modal-backdrop-blur-effect {
-  transition: filter @backdropAnimationDuration @enterTimingFunction;
-  filter: @blurEffect;
-}
-
-/************************************************
-  Modal dialog and associated layout container
-************************************************/
-.Modal {
+.Modal,
+.Modal.modal {
   .fullscreenOverlay();
+  display: flex;
   justify-content: center;
   align-items: center;
+  padding: 24px;
 
   .sp-dialog-sizer {
-    display: grid;
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr;
-    max-height: ~'calc(100vh - 64px)';
-    min-height: 320px;
-    width: ~'calc(100vw - 128px)';
-    margin: 0 64px;
-  }
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-height: ~'calc(100vh - 48px)';
+    margin: 0 auto;
 
-  @media screen and (max-width: 1024px) {
-    .sp-dialog-sizer {
-      max-height: ~'calc(100vh - 32px)';
-      width: ~'calc(100vw - 48px)';
-      margin: 0 24px;
+    &.sp-modal-fullscreen {
+      height: ~'calc(100vh - 64px)';
+      max-height: ~'calc(100vh - 64px)';
     }
   }
 
-  /* for large screens, place an eventual cap on the height of a modal */
-  @media screen and (min-height: 1164px) {
+  @media screen and (max-width: 768px) {
+    padding: 12px;
+
     .sp-dialog-sizer {
-      max-height: 1100px;
+      max-height: ~'calc(100vh - 24px)';
     }
   }
 
   .sp-dialog-content {
     display: flex;
     position: relative;
-    grid-column: ~'1 / -1';
-    grid-row: ~'1 / -1';
     flex-direction: column;
+    width: 100%;
+    max-height: 100%;
     overflow: hidden;
-    border-radius: 8px;
-    box-shadow: 0 19px 38px rgba(0, 0, 0, 0.3), 0 15px 12px rgba(0, 0, 0, 0.22);
+    background-color: var(--deck-surface, #ffffff);
+    color: var(--deck-text, #0f172a);
+    border: 1px solid var(--deck-border, #d8e2ee);
+    border-radius: 10px;
+    box-shadow: var(--deck-modal-shadow, 0 24px 60px rgba(15, 23, 42, 0.22), 0 4px 16px rgba(15, 23, 42, 0.08));
     will-change: transform, opacity;
+
+    &.sp-dialog-fullscreen {
+      height: 100%;
+    }
+
+    &:has(.overlay-modal) {
+      min-height: ~'min(450px, calc(100vh - 48px))';
+
+      @media screen and (max-width: 768px) {
+        min-height: ~'min(450px, calc(100vh - 24px))';
+      }
+    }
+
+    // Prevent Bootstrap .container / .container-fluid auto margins from shrinking
+    // flex items to fit-content inside the modal's vertical flex layout.
+    .container-fluid,
+    .container {
+      width: 100%;
+      margin-left: 0;
+      margin-right: 0;
+    }
+
+    // Ensure bridged legacy Bootstrap modal children and Formik forms fill flex height cleanly
+    > form,
+    > div:not(.ModalHeader):not(.ModalBody):not(.ModalFooter):not(.modal-header):not(.modal-body):not(.modal-footer):not(.modal-close) {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      min-height: 0;
+      max-height: 100%;
+      flex: 1 1 auto;
+
+      &.container-fluid,
+      &.container {
+        padding-left: 0;
+        padding-right: 0;
+      }
+
+      > form {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        min-height: 0;
+        max-height: 100%;
+        flex: 1 1 auto;
+
+        &.container-fluid,
+        &.container {
+          padding-left: 0;
+          padding-right: 0;
+        }
+      }
+    }
+
+    .modal-header {
+      flex: 0 0 auto;
+      background-color: var(--deck-surface-subtle, #f8fafc);
+      border-bottom: 1px solid var(--deck-border-muted, #e2e8f0);
+      padding: 14px 20px;
+      border-radius: 9px 9px 0 0;
+
+      &:before,
+      &:after {
+        display: none;
+      }
+
+      &.ModalHeader {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      h3,
+      h4,
+      .modal-title {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 700;
+        line-height: 1.35;
+        color: var(--deck-heading, #132c47);
+      }
+    }
+
+    .modal-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 18px 20px;
+      background-color: var(--deck-surface, #ffffff);
+    }
+
+    .modal-footer {
+      flex: 0 0 auto;
+      background-color: var(--deck-surface, #ffffff);
+      border-top: 1px solid var(--deck-border-muted, #e2e8f0);
+      padding: 12px 20px;
+      border-radius: 0 0 9px 9px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+
+      &.ModalFooter {
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      &:before,
+      &:after {
+        display: none;
+      }
+
+      .btn + .btn {
+        margin-left: 0;
+      }
+    }
+
+    .modal-close {
+      position: absolute;
+      right: 12px;
+      top: 10px;
+      z-index: 6;
+    }
   }
 
   &.enter {
     .sp-dialog-content {
-      animation-name: dialogEnter;
-      animation-duration: @dialogAnimationDuration;
-      animation-timing-function: @enterTimingFunction;
+      animation: dialogEnter @dialogAnimationDuration @enterTimingFunction forwards;
     }
   }
 
   &.exit {
     .sp-dialog-content {
-      animation-name: dialogLeave;
-      animation-duration: @dialogAnimationDuration;
-      animation-timing-function: @exitTimingFunction;
+      animation: dialogLeave @dialogAnimationDuration @exitTimingFunction forwards;
     }
   }
+}
 
-  &.enter-active,
-  &.enter-done {
-    .sp-dialog-content {
-      transform: @dialogInTransform;
-      opacity: @dialogInOpacity;
-    }
-  }
-
-  &.exit-active,
-  &.exit-done {
-    .sp-dialog-content {
-      transform: @dialogOutTransform;
-      opacity: @dialogOutOpacity;
-    }
+@media (prefers-reduced-motion: reduce) {
+  .sp-modal-backdrop.enter,
+  .sp-modal-backdrop.exit,
+  .Modal.enter .sp-dialog-content,
+  .Modal.exit .sp-dialog-content {
+    animation-duration: 1ms;
   }
 }

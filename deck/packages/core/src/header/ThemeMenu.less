@@ -4,12 +4,25 @@
   .dropdown-toggle,
   .dropdown-toggle:active {
     border: 0;
-    font-size: 14px;
-    font-weight: 200;
+    border-radius: var(--deck-radius-sm, 4px);
+    font-size: 12.5px;
+    font-weight: 500;
     margin: 0;
+    padding: 5px 8px;
     background: transparent;
-    border-radius: 0;
-    color: var(--color-white);
+    color: rgba(241, 245, 249, 0.92);
+
+    &:hover,
+    &:focus {
+      color: var(--color-white);
+      background-color: rgba(255, 255, 255, 0.08);
+      outline: none;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--deck-focus-on-dark, #7dd3fc);
+      outline-offset: 1px;
+    }
   }
 
   .dropdown.open {
@@ -22,7 +35,6 @@
   }
 
   .dropdown-menu {
-    border: 0;
-    min-width: 110px;
+    min-width: 120px;
   }
 }

@@ -22,11 +22,12 @@
   },
   "dependencies": {
     "@apollo/client": "^3.6.9",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fortawesome/fontawesome-free": "5.5.0",
     "@spinnaker/kayenta": "workspace:^2.6.0",
     "@spinnaker/mocks": "workspace:1.0.7",
     "@spinnaker/presentation": "workspace:^0.3.1",
-    "@spinnaker/styleguide": "2.0.0",
     "@uirouter/core": "6.0.8",
     "@uirouter/react": "1.0.7",
     "@uirouter/rx": "1.0.0",
@@ -72,7 +73,6 @@
     "redux-actions": "^2.6.5",
     "reselect": "^3.0.1",
     "rxjs": "7.8.2",
-    "source-sans": "3.46.0",
     "spel2js": "0.2.6"
   },
   "devDependencies": {
