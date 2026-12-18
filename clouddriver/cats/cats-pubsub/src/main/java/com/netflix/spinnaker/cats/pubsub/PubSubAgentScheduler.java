@@ -14,6 +14,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.Tags;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -106,6 +108,16 @@ public class PubSubAgentScheduler extends CatsModuleAware implements Runnable, A
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+  }
+
+  /** One bulk registration instead of a round trip per agent; see StateMachine. */
+  @Override
+  public void scheduleAll(
+      Collection<? extends Agent> agents,
+      Function<Agent, AgentExecution> agentExecutionFor,
+      ExecutionInstrumentation executionInstrumentation) {
+    stateMachine.createOrUpdateAgents(
+        agents.stream().map(Agent::getAgentType).toList(), StateMachine.State.NOT_STARTED);
   }
 
   // LIke the schedule - this should update state machine to remove an agent IF it's not already
