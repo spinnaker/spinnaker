@@ -1,12 +1,11 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { IStageConfigProps } from '../common';
 import { StageConfigField } from '../common';
 import { HelpField } from '../../../../help';
-import { ModalClose } from '../../../../modal';
 import type { IModalComponentProps } from '../../../../presentation';
 import { ReactModal } from '../../../../presentation';
+import { Modal } from '../../../../presentation/modal';
 import { JsonUtils } from '../../../../utils';
 
 export interface IWebhookStageViewState {
@@ -118,8 +117,7 @@ class AddCustomHeaderModal extends React.Component<IModalComponentProps<ICustomH
     const dismissModal = this.props.dismissModal || (() => {});
     return (
       <form role="form" className="container-fluid" noValidate onSubmit={this.submit}>
-        <ModalClose dismiss={dismissModal} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal}>
           <Modal.Title>Add Custom Header</Modal.Title>
         </Modal.Header>
         <Modal.Body>

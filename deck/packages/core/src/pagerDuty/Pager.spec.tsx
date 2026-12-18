@@ -41,7 +41,7 @@ describe('Pager', () => {
   };
 
   const closeAutomaticPageModal = async (user: ReturnType<typeof setupUser>) => {
-    await user.click(await screen.findByRole('button', { name: 'Close' }));
+    await user.click(await screen.findByRole('button', { name: 'Dismiss modal' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Page 1 service' })).not.toBeInTheDocument());
   };
 

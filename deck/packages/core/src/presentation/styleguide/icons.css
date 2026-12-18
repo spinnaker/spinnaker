@@ -1,0 +1,12 @@
+i.button {
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+i.button:hover {
+  color: var(--color-primary);
+}
+
+i.disabled {
+  color: var(--color-accessory);
+}

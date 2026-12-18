@@ -1,7 +1,49 @@
 .metrics-action-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+
   .link {
-    padding: 0 12px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-text-link, #0369a1);
+    transition: background-color 120ms ease, color 120ms ease;
+
+    &:hover:not(:disabled) {
+      background-color: var(--deck-surface-tint, #eff6ff);
+      color: var(--deck-accent-hover, #075985);
+      text-decoration: none;
+    }
+
+    &.link-danger:hover:not(:disabled) {
+      background-color: var(--deck-danger-surface, #fef2f2);
+      color: var(--deck-danger-text, #991b1b);
+    }
   }
+}
+
+.kayenta-group-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kayenta-group-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background-color: var(--deck-surface-tint, #eff6ff);
+  color: var(--deck-accent-text, #0369a1);
+  border: 1px solid var(--deck-border-icon, #bae6fd);
+}
+
+.kayenta-add-metric-btn {
+  margin-top: 12px;
 }
 
 .metric-filter-options {
@@ -9,7 +51,8 @@
     font-weight: 600;
     margin: 6px;
     padding: 6px 12px;
-    border: 1px solid var(--color-divider);
+    border: 1px solid var(--deck-border, #d8e2ee);
+    border-radius: var(--deck-radius-sm, 4px);
   }
 }
 

@@ -1,14 +1,14 @@
 import type { Formik } from 'formik';
 import { Form } from 'formik';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { IEditAwsCodeBuildSourceModalProps } from './EditAwsCodeBuildSourceModal';
 import type { IAwsCodeBuildSecondarySourcesVersion } from './IAwsCodeBuildSource';
 import { HelpField } from '../../../../help';
-import { ModalClose, SubmitButton } from '../../../../modal';
+import { SubmitButton } from '../../../../modal';
 import type { IFormInputProps } from '../../../../presentation';
 import { FormikFormField, ReactModal, SpinFormik, TextInput } from '../../../../presentation';
+import { Modal } from '../../../../presentation/modal';
 
 export class EditAwsCodeBuildSecondarySourceVersionModal extends React.Component<IEditAwsCodeBuildSourceModalProps> {
   private formikRef = React.createRef<Formik<any>>();
@@ -31,8 +31,7 @@ export class EditAwsCodeBuildSecondarySourceVersionModal extends React.Component
         onSubmit={this.submit}
         render={(formik) => (
           <Form className={`form-horizontal`}>
-            <ModalClose dismiss={dismissModal} />
-            <Modal.Header>
+            <Modal.Header onClose={dismissModal}>
               <Modal.Title>Edit Source</Modal.Title>
             </Modal.Header>
             <Modal.Body>

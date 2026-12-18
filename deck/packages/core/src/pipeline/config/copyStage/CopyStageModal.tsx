@@ -1,7 +1,6 @@
 import { Form } from 'formik';
 import { flatten, isEmpty } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 import type { Option } from 'react-select';
 
 import type { ICopyStageCardProps } from './CopyStageCard';
@@ -10,9 +9,9 @@ import { REST } from '../../../api/ApiService';
 import type { Application } from '../../../application';
 import { ApplicationReader } from '../../../application/service/ApplicationReader';
 import type { IPipeline, IStage, IStrategy } from '../../../domain';
-import { ModalClose } from '../../../modal';
 import type { IModalComponentProps } from '../../../presentation';
 import { FormikFormField, ReactSelectInput, SpinFormik, useData, useLatestPromise } from '../../../presentation';
+import { Modal } from '../../../presentation/modal';
 
 import './copyStageModal.less';
 
@@ -86,8 +85,7 @@ export function CopyStageModal(props: ICopyStageModalProps) {
         onSubmit={copyStage}
         render={(formik) => (
           <>
-            <ModalClose dismiss={dismissModal} />
-            <Modal.Header>
+            <Modal.Header onClose={dismissModal}>
               <Modal.Title>Copy Stage</Modal.Title>
             </Modal.Header>
             <Modal.Body>

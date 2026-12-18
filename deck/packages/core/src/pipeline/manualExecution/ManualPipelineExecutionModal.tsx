@@ -2,7 +2,6 @@ import type { Formik } from 'formik';
 import { Form } from 'formik';
 import { assign, clone, compact, extend, get, head, isArray, isEmpty, isEqual, pickBy, uniq } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 import { from as observableFrom, Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 
@@ -32,11 +31,12 @@ import type {
   ITrigger,
 } from '../../domain';
 import { ManualExecutionFieldLayout } from './layout/ManualExecutionFieldLayout';
-import { ModalClose, SubmitButton } from '../../modal';
+import { SubmitButton } from '../../modal';
 import { UrlParser } from '../../navigation/urlParser';
 import { AppNotificationsService } from '../../notification/AppNotificationsService';
 import type { IModalComponentProps } from '../../presentation';
 import { FormValidator, LayoutProvider, Markdown, ReactModal, SpinFormik } from '../../presentation';
+import { Modal } from '../../presentation/modal';
 import { Registry } from '../../registry';
 import { ArtifactList } from '../status/ArtifactList';
 
@@ -368,8 +368,7 @@ export class ManualExecutionModal extends React.Component<IManualExecutionModalP
         validate={this.validate}
         render={(formik) => (
           <Form className={`form-horizontal`}>
-            <ModalClose dismiss={dismissModal} />
-            <Modal.Header>
+            <Modal.Header onClose={dismissModal}>
               <Modal.Title>{modalHeader}</Modal.Title>
             </Modal.Header>
             <Modal.Body>

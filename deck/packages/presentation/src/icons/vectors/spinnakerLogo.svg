@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 156 166" fill="none">
+  <defs>
+    <linearGradient id="spinnaker-logo-outer" x1="82.18%" y1="-0.47%" x2="34.61%" y2="114.44%">
+      <stop stop-color="#7dd3fc" offset="0%" />
+      <stop stop-color="#26d5f6" offset="50.83%" />
+      <stop stop-color="#149cb5" offset="100%" />
+    </linearGradient>
+    <linearGradient id="spinnaker-logo-inner" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop stop-color="#0e4d6c" offset="0%" />
+      <stop stop-color="#149cb5" offset="52.5%" />
+      <stop stop-color="#0c7489" offset="100%" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M0,162.42 C73.69,169.71 132.86,126.21 147.62,107.57 C162.38,88.93 140,0 140,0 C115.74,59.48 71.63,149.63 0,162.45 L0,162.42 Z"
+    fill="url(#spinnaker-logo-outer)"
+  />
+  <path
+    d="M34,137.42 C77,139.02 109.73,111.69 117.62,100.36 C125.51,89.03 113.43,38 113.43,38 C101.48,73.35 68.23,124.86 34,137.42 Z"
+    fill="url(#spinnaker-logo-inner)"
+  />
+</svg>

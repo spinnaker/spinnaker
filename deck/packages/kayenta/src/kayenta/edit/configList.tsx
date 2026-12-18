@@ -21,25 +21,53 @@ interface IConfigListStateProps {
  * Shows a list of available configurations the user can select for editing.
  */
 function ConfigList({ configs, selectedConfigId, application }: IConfigListStateProps) {
+  const [filterText, setFilterText] = React.useState('');
+  const normalizedFilter = filterText.trim().toLowerCase();
+  const visibleConfigs = normalizedFilter
+    ? configs.filter(
+        (config) =>
+          config.name.toLowerCase().includes(normalizedFilter) ||
+          (config.applications || []).some((app) => app.toLowerCase().includes(normalizedFilter)),
+      )
+    : configs;
+
   return (
     <section className="config-list">
-      <ul className="tabs-vertical list-unstyled " style={{ wordBreak: 'break-all' }}>
-        {configs.map((config) => (
+      <div className="config-list-header">
+        <div className="config-list-title-row">
+          <span className="config-list-title">Configurations</span>
+          <span className="config-list-count">{visibleConfigs.length}</span>
+        </div>
+        <input
+          type="search"
+          className="form-control input-sm config-list-search"
+          placeholder="Filter configurations..."
+          value={filterText}
+          onChange={(event) => setFilterText(event.target.value)}
+          aria-label="Filter canary configurations"
+        />
+      </div>
+      <ul className="config-list-items list-unstyled">
+        {visibleConfigs.map((config) => (
           <li key={config.id} className={config.id === selectedConfigId ? 'selected' : ''}>
             <UISref to=".configDetail" params={{ id: config.id, new: false, copy: false }}>
               <a>
-                <div className="heading-4 color-text-primary">{config.name}</div>
-                <div className="body-small color-text-caption caption" style={{ marginTop: '5px', marginBottom: '0' }}>
-                  Edited: <FormattedDate dateIso={config.updatedTimestampIso} />
-                  <br />
+                <div className="config-list-item-name">{config.name}</div>
+                <div className="config-list-item-meta">
+                  <span>
+                    Edited <FormattedDate dateIso={config.updatedTimestampIso} />
+                  </span>
                   <OwnedBy owningApplications={config.applications} currentApplication={application} />
                 </div>
               </a>
             </UISref>
           </li>
         ))}
+        {visibleConfigs.length === 0 && <li className="config-list-empty">No matching configurations</li>}
       </ul>
-      <CreateConfigButton />
+      <div className="config-list-footer">
+        <CreateConfigButton />
+      </div>
     </section>
   );
 }

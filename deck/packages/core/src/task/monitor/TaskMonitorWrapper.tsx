@@ -1,11 +1,11 @@
 import React, { useEffect } from 'react';
-import { Modal } from 'react-bootstrap';
 import { CSSTransition } from 'react-transition-group';
 
 import type { TaskMonitor } from './TaskMonitor';
 import { TaskMonitorError } from './TaskMonitorError';
 import { TaskMonitorStatus } from './TaskMonitorStatus';
 import { useForceUpdate } from '../../presentation/hooks';
+import { Modal } from '../../presentation/modal';
 
 export interface ITaskMonitorProps {
   monitor: TaskMonitor;
@@ -31,7 +31,7 @@ export const TaskMonitorWrapper = ({ monitor }: ITaskMonitorProps) => {
   return (
     <CSSTransition appear={true} classNames="overlay-modal" timeout={0} in={true}>
       <div className="overlay overlay-modal vertical">
-        <Modal.Header>
+        <Modal.Header closeButton={false}>
           <Modal.Title>{monitor.title}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
