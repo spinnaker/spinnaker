@@ -1,10 +1,9 @@
 import { get } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import { PipelineTemplateWriter } from '../PipelineTemplateWriter';
 import type { IPipelineTemplateV2 } from '../../../../domain/IPipelineTemplateV2';
-import { ModalClose } from '../../../../modal';
+import { Modal } from '../../../../presentation/modal';
 
 import './DeletePipelineTemplateV2Modal.less';
 
@@ -51,8 +50,7 @@ export class DeletePipelineTemplateV2Modal extends React.Component<
     const { deleteError } = this.state;
     return (
       <Modal show={true} dialogClassName="modal-lg" onHide={() => {}}>
-        <ModalClose dismiss={this.props.onClose} />
-        <Modal.Header>
+        <Modal.Header onClose={this.props.onClose}>
           <Modal.Title>Really delete template {this.props.template.metadata.name}?</Modal.Title>
         </Modal.Header>
         <Modal.Body>Deleting a pipeline template will not work if there are any pipelines depending on it.</Modal.Body>

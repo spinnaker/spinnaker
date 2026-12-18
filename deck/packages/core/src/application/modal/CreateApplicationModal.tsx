@@ -1,6 +1,6 @@
 import { cloneDeep } from 'lodash';
 import React from 'react';
-import { Button, Modal } from 'react-bootstrap';
+import { Button } from 'react-bootstrap';
 
 import { ApplicationProviderFields } from './ApplicationProviderFields';
 import type { IPermissions } from './PermissionsConfigurer';
@@ -12,6 +12,7 @@ import { HelpField } from '../../help/HelpField';
 import { PagerDutySelectField } from '../../pagerDuty/PagerDutySelectField';
 import type { IModalComponentProps } from '../../presentation';
 import { ReactModal, ReactSelectInput } from '../../presentation';
+import { Modal } from '../../presentation/modal';
 import type { IApplicationSummary } from '../service/ApplicationReader';
 import { ApplicationReader } from '../service/ApplicationReader';
 import type { IApplicationAttributes } from '../service/ApplicationWriter';
@@ -364,7 +365,7 @@ export class CreateApplicationModal extends React.Component<
 
     return (
       <div className="modal-page">
-        <Modal.Header>
+        <Modal.Header closeButton={!this.state.submitting}>
           <Modal.Title>New Application</Modal.Title>
         </Modal.Header>
         {this.state.initializing && <div className="text-center modal-body">Loading...</div>}

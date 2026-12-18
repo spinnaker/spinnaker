@@ -1,9 +1,8 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
-import { ModalClose } from '../../../../modal';
 import type { IModalComponentProps } from '../../../../presentation';
 import { ReactModal } from '../../../../presentation';
+import { Modal } from '../../../../presentation/modal';
 
 export interface ICiBuildParameter {
   key: string;
@@ -34,8 +33,7 @@ export class AddCiBuildParameterModal extends React.Component<IAddCiBuildParamet
     const { dismissModal } = this.props;
     return (
       <form role="form" className="container-fluid" noValidate onSubmit={this.submit}>
-        <ModalClose dismiss={dismissModal || (() => {})} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal || (() => {})}>
           <Modal.Title>Add Parameter</Modal.Title>
         </Modal.Header>
         <Modal.Body>

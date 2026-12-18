@@ -1,8 +1,13 @@
+import { UIRouterContext } from '@uirouter/react';
 import React from 'react';
 import ReactDOM from 'react-dom';
 
 import type { IModalProps } from './Modal';
 import { Modal } from './Modal';
+import { ReactModal } from '../ReactModal';
+import { DeckRuntimeContext } from '../../bootstrap/DeckRuntimeContext';
+import type { DeckRuntimeServices } from '../../bootstrap/DeckRuntimeServices';
+import { getDirectRouter } from '../../navigation/directRouter';
 
 /** The Modal content Component will be passed these two props */
 export interface IModalComponentProps<C = any, D = any> {
@@ -28,50 +33,50 @@ export type IModalResult<C, D> = ModalCloseResult<C> | ModalDismissResult<D>;
 /**
  * An imperative API for showing a react component as a modal.
  *
- * example:
- * const MyComponent = ({ closeModal, dismissModal }) => {
- *   <h1>Modal Contents!</h1>
- *   <button onClick={() => closeModal('A')}>Choice A</button>
- *   <button onClick={() => closeModal('B')}>Choice B</button>
- *   <button onClick={() => dismissModal('cancelled')}>Cancel</button>
- * }
- *
- * ...
- *
- * showModal(MyComponent).then(result => {
- *   this.setState({ result });
- * });
- *
  * @param ModalComponent the component to be rendered inside a modal
  * @param componentProps to pass to the ModalComponent
  * @param modalProps props to pass to the modal itself
- * @returns {Promise<IModalResult<C, D>}
+ * @param runtimeServices optional Deck runtime services (defaults to the active runtime)
+ * @returns {Promise<IModalResult<C, D>>}
  */
 export const showModal = <P, C = any, D = any>(
   ModalComponent: React.ComponentType<P & IModalComponentProps<C, D>>,
   componentProps?: P,
   modalProps?: Omit<IModalProps, 'isOpen' | 'onRequestClose' | 'onAfterClose' | 'children'>,
+  runtimeServices?: DeckRuntimeServices,
 ): Promise<IModalResult<C, D>> =>
   new Promise<IModalResult<C, D>>((resolve) => {
+    const modalRuntimeServices = runtimeServices ?? ReactModal.getDefaultRuntimeServices();
     let mountNode = document.createElement('div');
     let show = false;
+    let settled = false;
 
-    function onAfterClose() {
+    function unmount() {
       if (!mountNode) {
         return;
       }
 
-      ReactDOM.unmountComponentAtNode(mountNode);
+      const node = mountNode;
       mountNode = null;
+      ReactModal.unregisterActiveModal(activeModal);
+      try {
+        ReactDOM.unmountComponentAtNode(node);
+      } finally {
+        node.remove();
+      }
+    }
+
+    function onAfterClose() {
+      unmount();
     }
 
     const handleResultWith = (resultHandler: (result: C | D) => IModalResult<C, D>) => (result: C | D) => {
-      if (!mountNode) {
+      if (!mountNode || settled) {
         return;
       }
 
+      settled = true;
       resolve(resultHandler(result));
-      // Switch `show` to false to trigger exit transition and call onExitComplete
       show = false;
       render();
     };
@@ -79,25 +84,49 @@ export const showModal = <P, C = any, D = any>(
     const handleClose = handleResultWith((result: C) => ({ status: 'CLOSED', closeResult: result }));
     const handleDismiss = handleResultWith((result: D) => ({ status: 'DISMISSED', dismissResult: result }));
     const handleRequestClose = () => handleDismiss(null);
+    const activeModal = {
+      dismiss: (reason?: unknown) => handleDismiss(reason as D),
+      forceUnmount: unmount,
+    };
 
     function render() {
-      ReactDOM.render(
-        <Modal isOpen={show} onRequestClose={handleRequestClose} onAfterClose={onAfterClose} {...modalProps}>
+      if (!mountNode) {
+        return;
+      }
+      const router = getDirectRouter();
+      const hasExplicitWidth = Boolean(
+        modalProps?.size || modalProps?.bsSize || modalProps?.maxWidth || modalProps?.dialogClassName,
+      );
+      const defaultMaxWidth = hasExplicitWidth ? undefined : 'min(1400px, calc(100vw - 128px))';
+      const modal = (
+        <Modal
+          isOpen={show}
+          maxWidth={defaultMaxWidth}
+          onRequestClose={handleRequestClose}
+          onAfterClose={onAfterClose}
+          {...modalProps}
+        >
           <ModalComponent {...componentProps} dismissModal={handleDismiss} closeModal={handleClose} />
-        </Modal>,
+        </Modal>
+      );
+      const runtimeModal = modalRuntimeServices ? (
+        <DeckRuntimeContext.Provider value={{ services: modalRuntimeServices }}>{modal}</DeckRuntimeContext.Provider>
+      ) : (
+        modal
+      );
+      ReactDOM.render(
+        router ? <UIRouterContext.Provider value={router}>{runtimeModal}</UIRouterContext.Provider> : runtimeModal,
         mountNode,
       );
     }
 
-    // If the first render has show=true, the enter transition for the modal
-    // will short-circuit because all the transition classes are added
-    // immediately in a single paint.
-    // Instead let's render once with show=false, let the browser paint,
-    // then render a second time with show=true.
+    ReactModal.registerActiveModal(activeModal);
+
+    // Render once with show=false so enter transition animates cleanly on next tick
     render();
 
     setTimeout(() => {
-      if (!mountNode) {
+      if (!mountNode || settled) {
         return;
       }
 

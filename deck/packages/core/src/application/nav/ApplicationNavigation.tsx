@@ -14,7 +14,7 @@ import { SETTINGS } from '../../config/settings';
 import { verticalNavExpandedAtom } from './navAtoms';
 import { navigationCategoryRegistry } from './navigationCategory.registry';
 import { PagerDutyWriter } from '../../pagerDuty';
-import { Tooltip, useIsMobile, usePrevious } from '../../presentation';
+import { Tooltip, usePrevious } from '../../presentation';
 import type { ApplicationDataSource } from '../service/applicationDataSource';
 
 import './verticalNav.less';
@@ -26,7 +26,6 @@ export interface IApplicationNavigationProps {
 export const ApplicationNavigation = ({ app }: IApplicationNavigationProps) => {
   const prevDataSourceAttr = usePrevious(app.attributes.dataSources);
   useCurrentStateAndParams();
-  const isMobile = useIsMobile();
 
   const isExpanded = useRecoilValue(verticalNavExpandedAtom);
 
@@ -56,10 +55,6 @@ export const ApplicationNavigation = ({ app }: IApplicationNavigationProps) => {
   const pageApplicationOwner = () => {
     PagerDutyWriter.pageApplicationOwnerModal(app);
   };
-
-  if (!isExpanded && isMobile) {
-    return null;
-  }
 
   return (
     <div className={classnames(['vertical-navigation', 'layer-high', { 'vertical-nav-collapsed': !isExpanded }])}>

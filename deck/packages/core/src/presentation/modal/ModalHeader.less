@@ -1,53 +1,59 @@
-@closeButtonHoverColor: rgba(160, 180, 220, 0.15);
-
-@closeButtonHoverTransition: all 150ms ease-out;
-
 .ModalHeader {
-  flex: none;
-  background-color: var(--color-blumine);
-  color: var(--color-white);
-  justify-content: center;
+  flex: 0 0 auto;
+  background-color: var(--deck-surface-subtle, #f8fafc);
+  color: var(--deck-heading, #132c47);
+  border-bottom: 1px solid var(--deck-border-muted, #e2e8f0);
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
 
   .sp-modal-title {
-    margin: 10px 16px;
-    font-size: 22px;
-    font-weight: 500;
-    flex: 1 1 100%;
-    word-break: break-all;
-  }
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--deck-heading, #132c47);
+    flex: 1 1 auto;
+    min-width: 0;
+    word-break: break-word;
 
-  @media screen and (max-width: 1024px) {
-    .sp-modal-title {
-      margin: 4px 12px;
-      font-size: 18px;
+    h1,
+    h2,
+    h3,
+    h4 {
+      margin: 0;
+      font-size: inherit;
+      font-weight: inherit;
+      line-height: inherit;
+      color: inherit;
     }
   }
 
   .sp-modal-close {
     border: none;
     background-color: transparent;
-    flex: 0 0 56px;
-    height: 56px;
-    display: flex;
+    color: var(--deck-text-subtle, #526277);
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    padding: 0;
+    flex: 0 0 auto;
+    display: inline-flex;
     justify-content: center;
     align-items: center;
     cursor: pointer;
-    align-self: flex-start;
-    transition: @closeButtonHoverTransition;
-  }
+    transition: background-color 120ms ease, color 120ms ease;
 
-  .sp-modal-close:hover,
-  .sp-modal-close:focus {
-    background-color: @closeButtonHoverColor;
-    outline: none;
-  }
+    &:hover {
+      background-color: var(--deck-border-muted, #e2e8f0);
+      color: var(--deck-heading, #132c47);
+    }
 
-  @media screen and (max-width: 1024px) {
-    .sp-modal-close {
-      flex: 0 0 48px;
-      height: 48px;
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 1px;
     }
   }
 }

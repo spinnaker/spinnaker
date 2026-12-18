@@ -1,10 +1,9 @@
 import type { FieldProps } from 'formik';
 import { Field, Form, Formik } from 'formik';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
-import { ModalClose, SubmitButton } from '../modal';
-import { Markdown, ReactModal } from '../presentation';
+import { SubmitButton } from '../modal';
+import { Markdown, ModalBody, ModalFooter, ModalHeader, ReactModal } from '../presentation';
 
 export interface ICancelModalProps {
   body?: string;
@@ -76,11 +75,8 @@ export class CancelModal extends React.Component<ICancelModalProps, ICancelModal
 
           return (
             <Form className="form-horizontal">
-              <ModalClose dismiss={this.close} />
-              <Modal.Header>
-                <Modal.Title>{header}</Modal.Title>
-              </Modal.Header>
-              <Modal.Body>
+              <ModalHeader onClose={() => this.close()}>{header}</ModalHeader>
+              <ModalBody>
                 {wrappedBody}
                 {error}
                 <div
@@ -105,8 +101,8 @@ export class CancelModal extends React.Component<ICancelModalProps, ICancelModal
                     />
                   </div>
                 </div>
-              </Modal.Body>
-              <Modal.Footer>
+              </ModalBody>
+              <ModalFooter>
                 <button className="btn btn-default" disabled={isSubmitting} onClick={this.close} type="button">
                   {cancelButtonText}
                 </button>
@@ -116,7 +112,7 @@ export class CancelModal extends React.Component<ICancelModalProps, ICancelModal
                   isFormSubmit={true}
                   label={buttonText}
                 />
-              </Modal.Footer>
+              </ModalFooter>
             </Form>
           );
         }}
