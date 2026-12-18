@@ -13,10 +13,10 @@
 // limitations under the License.
 
 import React, { useEffect, useState } from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { IApiToken, IApiTokenServiceAccount, ICreateApiTokenRequest } from './ApiTokenService';
 import { ApiTokenService } from './ApiTokenService';
+import { Modal } from '../presentation/modal';
 
 export type TokenContext = 'user' | 'serviceAccount';
 

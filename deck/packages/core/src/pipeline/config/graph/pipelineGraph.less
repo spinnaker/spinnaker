@@ -7,7 +7,7 @@
       &.highlighted {
         circle,
         rect {
-          fill: var(--color-success);
+          fill: var(--color-accent);
         }
       }
     }
@@ -24,9 +24,9 @@
     path.link {
       fill: none;
       transition: stroke 0.2s, stroke-width 0.2s;
-      stroke: var(--color-alto);
-      stroke-width: 1px;
-      stroke-opacity: 0.3;
+      stroke: var(--deck-border-strong, #b0bfd1);
+      stroke-width: 1.5px;
+      stroke-opacity: 0.7;
       &.active,
       &.highlighted {
         stroke-opacity: 1;
@@ -36,22 +36,22 @@
       }
       &.active {
         &.target {
-          stroke: var(--color-success-light);
+          stroke: var(--deck-graph-target-stroke, var(--color-accent-g1));
         }
         &.source {
           stroke: var(--color-accent);
         }
-        stroke-width: 4px;
+        stroke-width: 3px;
       }
       &.highlighted {
         &.target {
-          stroke: var(--color-success-light);
+          stroke: var(--deck-graph-target-stroke, var(--color-accent-g1));
         }
         &.source {
-          stroke: var(--color-accent-g1);
+          stroke: var(--color-accent);
         }
         &.has-status {
-          stroke-width: 4px;
+          stroke-width: 3px;
         }
         stroke-width: 2.5px;
       }

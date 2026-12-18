@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { IAccountDefinition } from './AccountManagementService';
 import { AccountManagementService } from './AccountManagementService';
 import { ACCOUNT_SAMPLES, buildSampleDefinition } from './accountSamples';
 import { CloudProviderRegistry } from '../../cloudProvider/CloudProviderRegistry';
 import { ReactSelectInput } from '../../presentation/forms/inputs/ReactSelectInput';
+import { Modal } from '../../presentation/modal';
 
 const VALID_NAME_RE = /^[a-zA-Z0-9._-]+$/;
 

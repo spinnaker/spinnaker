@@ -7,14 +7,13 @@ export interface ISectionProps {
   children?: any;
 }
 
-// TODO: implemented the mocks using a modified open pod, but the styleguide should add something more directly appropriate
 export default function TitledSection({ title, children }: ISectionProps) {
   return (
-    <section className="pod open titled-section">
-      <div className="header horizontal middle">
-        <div className="flex-1 heading-2 uppercase">{title}</div>
+    <section className="titled-section">
+      <div className="titled-section-header">
+        <h2 className="titled-section-title">{title}</h2>
       </div>
-      <div className="contents vertical">{children}</div>
+      <div className="titled-section-contents contents vertical">{children}</div>
     </section>
   );
 }
