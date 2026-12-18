@@ -49,6 +49,8 @@ import { CopyToClipboard } from '../../utils';
 import { PipelineConfigValidator } from './validation/PipelineConfigValidator';
 import { Spinner } from '../../widgets';
 
+import './pipelineConfig.less';
+
 export interface IPipelineConfigPageProps {
   app: Application;
   className?: string;
@@ -1334,194 +1336,181 @@ export function PipelineConfigPageComponent({
       className={['pipeline-config-page', 'container-fluid', 'full-width', className].filter(Boolean).join(' ')}
       style={{ paddingTop: 0 }}
     >
-      <div className="row">
-        <div className="col-md-10 col-md-offset-1" />
-      </div>
-      <div className="row">
-        <div className="col-md-10 col-md-offset-1">
-          <div className="pipeline-configurer" data-revision={revision}>
-            <div className="pipeline-config-heading">
-              <div className="config-heading-row">
-                <h3>
-                  <a className="btn btn-configure" onClick={() => stateService.go('^.executions')}>
-                    <span className="glyphicon glyphicon glyphicon-circle-arrow-left" />
-                  </a>{' '}
-                  <a className="nav-popover">{pipeline.name}</a>
-                  {pipeline.disabled && <span> (disabled)</span>}
-                </h3>
-                <div className="config-heading-actions">
-                  <div className="permalink">
-                    <a target="_blank" href={permalink}>
-                      Permalink
-                    </a>
-                    <CopyToClipboard text={permalink} toolTip="Copy permalink to clipboard" />
-                  </div>
-                  <div className="create-action">
-                    <CreatePipeline application={app} />
-                  </div>
-                  <div className="pipeline-actions text-right">
-                    <PipelineConfigActions
-                      pipeline={pipeline}
-                      renamePipeline={renamePipeline}
-                      deletePipeline={deletePipeline}
-                      enablePipeline={enablePipeline}
-                      disablePipeline={disablePipeline}
-                      lockPipeline={lockPipeline}
-                      unlockPipeline={unlockPipeline}
-                      editPipelineJson={editPipelineJson}
-                      showHistory={showHistory}
-                      exportPipelineTemplate={exportPipelineTemplate}
-                    />
-                  </div>
-                </div>
+      <div className="pipeline-configurer" data-revision={revision}>
+        <div className="pipeline-config-heading">
+          <div className="config-heading-row">
+            <h3>
+              <a className="btn btn-configure" onClick={() => stateService.go('^.executions')}>
+                <span className="glyphicon glyphicon glyphicon-circle-arrow-left" />
+              </a>{' '}
+              <a className="nav-popover">{pipeline.name}</a>
+              {pipeline.disabled && <span> (disabled)</span>}
+            </h3>
+            <div className="config-heading-actions">
+              <div className="permalink">
+                <a target="_blank" href={permalink}>
+                  Permalink
+                </a>
+                <CopyToClipboard text={permalink} toolTip="Copy permalink to clipboard" />
               </div>
-              {pipeline.locked && (
-                <div className="band band-info">
-                  <span className="glyphicon glyphicon small glyphicon-lock" />{' '}
-                  {pipeline.locked.description || 'This pipeline is locked and does not allow modification'}
-                </div>
-              )}
-              {model.isTemplatedPipeline && !pipeline.locked && (
-                <div className="band band-info">
-                  <span className="glyphicon glyphicon small glyphicon-lock" /> Manual edits are not allowed on
-                  templated pipelines
-                </div>
-              )}
-              {model.hasDynamicSource && model.pipelineExecutions?.length > 0 && (
-                <div className="band band-info">
-                  <span className="glyphicon glyphicon small glyphicon-wrench" /> This template has a dynamic source.
-                  The configuration is currently rendered using{' '}
-                  {model.currentExecution?.name || model.currentExecution?.id}.
-                </div>
-              )}
-              {model.pipelineExecutions && model.pipelineExecutions.length === 0 && (
-                <div className="band band-warning">
-                  <span className="glyphicon glyphicon small glyphicon-alert" /> This template has a dynamic source. The
-                  configuration cannot be rendered before the pipeline has executed at least once.
-                </div>
-              )}
-              {model.templateError && model.pipelineExecutions?.length > 0 && model.isTemplatedPipeline && (
-                <div className="band band-warning">
-                  <span className="glyphicon glyphicon small glyphicon-alert" /> Could not render the pipeline
-                  configuration because of an error: {get(model.templateError, 'data.message')}{' '}
-                  {get(model.templateError, 'data.error')}
-                </div>
-              )}
-              <div className="config-heading-body">
-                <div className="pipeline-graph-container pipeline-config-graph">
-                  <PipelineGraph
-                    viewState={viewState as any}
-                    pipeline={renderablePipeline}
-                    shouldValidate={true}
-                    onNodeClick={graphNodeClicked}
-                  />
-                </div>
-                <div className="row">
-                  <div className="col-md-8">
-                    <button className="btn btn-block btn-sm add-new" onClick={() => addStage()}>
-                      <span className="glyphicon glyphicon-plus-sign" /> Add stage
-                    </button>
-                  </div>
-                  <div className="col-md-4">
-                    <button className="btn btn-block btn-sm add-new" onClick={copyExistingStage}>
-                      <span className="glyphicon glyphicon-duplicate" /> Copy an existing stage
-                    </button>
-                  </div>
-                </div>
+              <div className="create-action">
+                <CreatePipeline application={app} />
+              </div>
+              <div className="pipeline-actions text-right">
+                <PipelineConfigActions
+                  pipeline={pipeline}
+                  renamePipeline={renamePipeline}
+                  deletePipeline={deletePipeline}
+                  enablePipeline={enablePipeline}
+                  disablePipeline={disablePipeline}
+                  lockPipeline={lockPipeline}
+                  unlockPipeline={unlockPipeline}
+                  editPipelineJson={editPipelineJson}
+                  showHistory={showHistory}
+                  exportPipelineTemplate={exportPipelineTemplate}
+                />
               </div>
             </div>
-            <div className="pipeline-contents">
-              <div className="pipeline-config-view">
-                <div className="row horizontal">
-                  <div className="col-md-12">
-                    {viewState.section === 'triggers' && (
-                      <Triggers
-                        application={app}
-                        pipeline={renderablePipeline}
-                        fieldUpdated={stageFieldUpdated}
-                        updatePipelineConfig={updatePipelineConfig}
-                      />
-                    )}
-                    {viewState.section === 'stage' && selectedStage && (
-                      <PipelineStageConfig
-                        key={getStageEditorKey(selectedStage)}
-                        accounts={accounts}
-                        accountLoadError={accountLoadError}
-                        application={app}
-                        pipeline={renderablePipeline}
-                        stage={selectedStage}
-                        stageFieldUpdated={stageFieldUpdated}
-                        replaceStage={replaceStage}
-                        updateStageField={(changes) => updateStageField(selectedStage, changes)}
-                        removeStage={removeStage}
-                      />
-                    )}
-                  </div>
-                </div>
+          </div>
+          {pipeline.locked && (
+            <div className="band band-info">
+              <span className="glyphicon glyphicon small glyphicon-lock" />{' '}
+              {pipeline.locked.description || 'This pipeline is locked and does not allow modification'}
+            </div>
+          )}
+          {model.isTemplatedPipeline && !pipeline.locked && (
+            <div className="band band-info">
+              <span className="glyphicon glyphicon small glyphicon-lock" /> Manual edits are not allowed on templated
+              pipelines
+            </div>
+          )}
+          {model.hasDynamicSource && model.pipelineExecutions?.length > 0 && (
+            <div className="band band-info">
+              <span className="glyphicon glyphicon small glyphicon-wrench" /> This template has a dynamic source. The
+              configuration is currently rendered using {model.currentExecution?.name || model.currentExecution?.id}.
+            </div>
+          )}
+          {model.pipelineExecutions && model.pipelineExecutions.length === 0 && (
+            <div className="band band-warning">
+              <span className="glyphicon glyphicon small glyphicon-alert" /> This template has a dynamic source. The
+              configuration cannot be rendered before the pipeline has executed at least once.
+            </div>
+          )}
+          {model.templateError && model.pipelineExecutions?.length > 0 && model.isTemplatedPipeline && (
+            <div className="band band-warning">
+              <span className="glyphicon glyphicon small glyphicon-alert" /> Could not render the pipeline configuration
+              because of an error: {get(model.templateError, 'data.message')} {get(model.templateError, 'data.error')}
+            </div>
+          )}
+          <div className="config-heading-body">
+            <div className="pipeline-graph-container pipeline-config-graph">
+              <PipelineGraph
+                viewState={viewState as any}
+                pipeline={renderablePipeline}
+                shouldValidate={true}
+                onNodeClick={graphNodeClicked}
+              />
+            </div>
+            <div className="pipeline-stage-actions">
+              <button className="btn btn-sm add-new pipeline-add-stage-btn" onClick={() => addStage()}>
+                <span className="glyphicon glyphicon-plus-sign" /> Add stage
+              </button>
+              <button className="btn btn-sm add-new pipeline-copy-stage-btn" onClick={copyExistingStage}>
+                <span className="glyphicon glyphicon-duplicate" /> Copy an existing stage
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="pipeline-contents">
+          <div className="pipeline-config-view">
+            <div className="row horizontal">
+              <div className="col-md-12">
+                {viewState.section === 'triggers' && (
+                  <Triggers
+                    application={app}
+                    pipeline={renderablePipeline}
+                    fieldUpdated={stageFieldUpdated}
+                    updatePipelineConfig={updatePipelineConfig}
+                  />
+                )}
+                {viewState.section === 'stage' && selectedStage && (
+                  <PipelineStageConfig
+                    key={getStageEditorKey(selectedStage)}
+                    accounts={accounts}
+                    accountLoadError={accountLoadError}
+                    application={app}
+                    pipeline={renderablePipeline}
+                    stage={selectedStage}
+                    stageFieldUpdated={stageFieldUpdated}
+                    replaceStage={replaceStage}
+                    updateStageField={(changes) => updateStageField(selectedStage, changes)}
+                    removeStage={removeStage}
+                  />
+                )}
               </div>
-              <div className="row main-footer fixed-footer horizontal">
-                <div className="fixed-footer-button">
-                  {!pipeline.locked && viewState.isDirty && !viewState.saving && (
-                    <button
-                      data-test-id="Pipeline.revertChanges"
-                      className="btn btn-default"
-                      onClick={revertPipelineChanges}
-                    >
-                      <span className="glyphicon glyphicon-flash" /> Revert
-                    </button>
-                  )}
-                </div>
-                <div className="text-right">
-                  {viewState.saveError && (
-                    <span className="alert alert-danger">
-                      {viewState.saveErrorMessage}{' '}
-                      <a
-                        className="alert-dismiss"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          setViewState((current) => ({ ...current, saveError: false, saveErrorMessage: null }));
-                        }}
-                      >
-                        [dismiss]
-                      </a>
+            </div>
+          </div>
+          <div className="row main-footer fixed-footer horizontal">
+            <div className="fixed-footer-button">
+              {!pipeline.locked && viewState.isDirty && !viewState.saving && (
+                <button
+                  data-test-id="Pipeline.revertChanges"
+                  className="btn btn-default"
+                  onClick={revertPipelineChanges}
+                >
+                  <span className="glyphicon glyphicon-flash" /> Revert
+                </button>
+              )}
+            </div>
+            <div className="text-right">
+              {viewState.saveError && (
+                <span className="alert alert-danger">
+                  {viewState.saveErrorMessage}{' '}
+                  <a
+                    className="alert-dismiss"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      setViewState((current) => ({ ...current, saveError: false, saveErrorMessage: null }));
+                    }}
+                  >
+                    [dismiss]
+                  </a>
+                </span>
+              )}
+              {canConfigureTemplate && (
+                <button
+                  className="btn btn-default"
+                  data-test-id="configure-template"
+                  disabled={viewState.loading}
+                  onClick={() => configureTemplate()}
+                >
+                  <span className="fa fa-wrench" /> Configure Template
+                </button>
+              )}{' '}
+              {!pipeline.locked && viewState.isDirty && (
+                <button className="btn btn-primary" disabled={!isValid} onClick={() => savePipeline()}>
+                  {!viewState.saving && (
+                    <span>
+                      <span className="far fa-check-circle" /> Save Changes
                     </span>
                   )}
-                  {canConfigureTemplate && (
-                    <button
-                      className="btn btn-default"
-                      data-test-id="configure-template"
-                      disabled={viewState.loading}
-                      onClick={() => configureTemplate()}
-                    >
-                      <span className="fa fa-wrench" /> Configure Template
-                    </button>
-                  )}{' '}
-                  {!pipeline.locked && viewState.isDirty && (
-                    <button className="btn btn-primary" disabled={!isValid} onClick={() => savePipeline()}>
-                      {!viewState.saving && (
-                        <span>
-                          <span className="far fa-check-circle" /> Save Changes
-                        </span>
-                      )}
-                      {viewState.saving && (
-                        <span className="pulsing">
-                          <span className="fa fa-cog fa-spin" /> Saving...
-                        </span>
-                      )}
-                    </button>
-                  )}
-                  {!pipeline.locked && !viewState.isDirty && (
-                    <span className="btn btn-link disabled">
-                      <span className="far fa-check-circle" /> In sync with server
+                  {viewState.saving && (
+                    <span className="pulsing">
+                      <span className="fa fa-cog fa-spin" /> Saving...
                     </span>
                   )}
-                  {pipeline.locked && (
-                    <span className="btn btn-link disabled">
-                      <span className="glyphicon glyphicon-lock" /> Pipeline is locked
-                    </span>
-                  )}
-                </div>
-              </div>
+                </button>
+              )}
+              {!pipeline.locked && !viewState.isDirty && (
+                <span className="btn btn-link disabled">
+                  <span className="far fa-check-circle" /> In sync with server
+                </span>
+              )}
+              {pipeline.locked && (
+                <span className="btn btn-link disabled">
+                  <span className="glyphicon glyphicon-lock" /> Pipeline is locked
+                </span>
+              )}
             </div>
           </div>
         </div>

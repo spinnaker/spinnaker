@@ -2,12 +2,17 @@
 
 .infrastructure-project {
   display: block;
-  border: 1px solid var(--color-mineshaft);
-  background-color: var(--color-surface);
+  border: 1px solid var(--deck-border, #d8e2ee);
+  border-radius: var(--deck-radius-md, 6px);
+  background-color: var(--deck-surface, #ffffff);
+  box-shadow: var(--deck-shadow-sm, 0 1px 3px rgba(15, 23, 42, 0.05));
+  overflow: hidden;
   margin-bottom: 15px;
+
   a {
-    color: var(--color-mineshaft);
+    color: var(--deck-text-secondary, #1e293b);
     display: block;
+
     &:active,
     &:hover {
       font-weight: 600;
@@ -15,44 +20,67 @@
   }
 
   .project-summary {
-    padding: 10px;
-    background-color: var(--color-primary);
-    color: var(--color-alabaster);
+    padding: 10px 12px;
+    background-color: var(--deck-project-header-bg, #132c47);
+    color: var(--deck-border-muted, #e2e8f0);
+
     .remove-result-link {
       opacity: 0;
     }
+
     &:hover {
       .remove-result-link {
         opacity: 1;
         transition: opacity 0.25s ease-in;
         color: var(--color-concrete);
+
         &:hover,
         &:active {
           color: var(--color-accent);
         }
       }
     }
+
     .project-name {
-      text-transform: uppercase;
-      font-weight: 600;
-      font-size: 120%;
+      text-transform: none;
+      font-weight: 700;
+      font-size: 13.5px;
+
       a {
-        color: var(--color-accessory-light);
+        color: var(--color-white);
         display: inline-block;
         width: calc(~'100% - 20px');
       }
     }
+
+    .application-count {
+      margin-top: 2px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--deck-project-header-subtle, #7dd3fc);
+    }
   }
+
   .application-list {
-    padding: 10px 15px;
+    padding: 6px 0;
     margin-bottom: 0;
-    border-top: 1px solid var(--color-mineshaft);
-    background-color: var(--color-cirrus);
+    border-top: 1px solid var(--deck-border-muted, #e2e8f0);
+    background-color: var(--deck-surface, #ffffff);
+
     li {
-      a {
-        color: var(--color-mineshaft);
-      }
       list-style-type: none;
+
+      a {
+        padding: 5px 12px;
+        font-size: 12.5px;
+        color: var(--deck-text-secondary, #1e293b);
+
+        &:hover {
+          background-color: var(--deck-surface-hover, #f0f9ff);
+          color: var(--deck-accent-text, #0369a1);
+          font-weight: 500;
+        }
+      }
     }
   }
 }

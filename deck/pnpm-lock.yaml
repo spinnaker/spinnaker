@@ -384,9 +384,6 @@ importers:
       '@spinnaker/oracle':
         specifier: workspace:^0.0.91
         version: link:../oracle
-      '@spinnaker/styleguide':
-        specifier: ^2.0.0
-        version: 2.0.0
       core-js:
         specifier: 2.6.12
         version: 2.6.12
@@ -692,6 +689,12 @@ importers:
       '@apollo/client':
         specifier: ^3.6.9
         version: 3.14.1(@types/react@17.0.93)(graphql@15.10.2)(react-dom@17.0.2(react@17.0.2))(react@17.0.2)(subscriptions-transport-ws@0.9.19(bufferutil@4.0.9)(graphql@15.10.2)(utf-8-validate@5.0.10))
+      '@fontsource/ibm-plex-mono':
+        specifier: ^5.3.2
+        version: 5.3.2
+      '@fontsource/ibm-plex-sans':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fortawesome/fontawesome-free':
         specifier: 5.5.0
         version: 5.5.0
@@ -704,9 +707,6 @@ importers:
       '@spinnaker/presentation':
         specifier: workspace:^0.3.1
         version: link:../presentation
-      '@spinnaker/styleguide':
-        specifier: 2.0.0
-        version: 2.0.0
       '@uirouter/core':
         specifier: 6.0.8
         version: 6.0.8
@@ -842,9 +842,6 @@ importers:
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
-      source-sans:
-        specifier: 3.46.0
-        version: 3.46.0
       spel2js:
         specifier: 0.2.6
         version: 0.2.6
@@ -1606,9 +1603,6 @@ importers:
       '@ampproject/remapping':
         specifier: 2.3.0
         version: 2.3.0
-      '@spinnaker/styleguide':
-        specifier: ^2.0.0
-        version: 2.0.0
       '@svgr/rollup':
         specifier: ^6.3.1
         version: 6.5.1(supports-color@8.1.1)
@@ -1728,9 +1722,6 @@ importers:
       '@ampproject/remapping':
         specifier: 2.3.0
         version: 2.3.0
-      '@spinnaker/styleguide':
-        specifier: ^2.0.0
-        version: 2.0.0
       '@svgr/rollup':
         specifier: ^6.3.1
         version: 6.5.1(supports-color@8.1.1)
@@ -2865,6 +2856,12 @@ packages:
       '@noble/hashes':
         optional: true
 
+  '@fontsource/ibm-plex-mono@5.3.2':
+    resolution: {integrity: sha512-FTiS2Eikv25AeMo5qslJhEAV4VWzREQE37VzgXCd3ekccNCGaegEhJdj+rPTvAIxNbshImF1GzOcLFQR9d6T/w==}
+
+  '@fontsource/ibm-plex-sans@5.3.1':
+    resolution: {integrity: sha512-hoPG0UApEs3Ih291ylTaf0nRsX8XJOC6xixDJrjyycEUtsNaEG7u4d2YSljBtxfeMtyBJYITGZXq2ssa1J4nQA==}
+
   '@fortawesome/fontawesome-free@5.5.0':
     resolution: {integrity: sha512-p4lu0jfj5QN013ddArh99r3OXZ/fp9rbovs62LfaO70OMBsAXxtNd0lAq/97fitrscR0fqfd+/a5KNcp6Sh/0A==}
     engines: {node: '>=6'}
@@ -3760,9 +3757,6 @@ packages:
 
   '@sinonjs/fake-timers@10.3.0':
     resolution: {integrity: sha512-V4BG07kuYSUkTCSBHG8G8TNhM+F19jXFWnQtzj+we8DrkpSBCee9Z3Ms8yiGer/dlmhe35/Xdgyo3/0rQKg7YA==}
-
-  '@spinnaker/styleguide@2.0.0':
-    resolution: {integrity: sha512-27S/ZCxe7cGfCVJiggqgESRdGwXcQtMLyThfxuSsrbL6iW3qCXbSZQu64K3y6FUyn47drrYRwMExUsX5GHF3VQ==}
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -8721,9 +8715,6 @@ packages:
     resolution: {integrity: sha512-i5uvt8C3ikiWeNZSVZNWcfZPItFQOsYTUAOkcUPGd8DqDy1uOUikjt5dG+uRlwyvR108Fb9DOd4GvXfT0N2/uQ==}
     engines: {node: '>= 12'}
 
-  source-sans@3.46.0:
-    resolution: {integrity: sha512-bVC2YX4VNiv5vMcy77dL0XKsNp794ThfynNsr+FqSAwk8TGG0pZsg7eUQi6yHwaRBMVmZ3Aaf4FY46dxIIGgsg==}
-
   spdx-correct@3.2.0:
     resolution: {integrity: sha512-kN9dJbvnySHULIluDHy32WHRUu3Og7B9sbY7tsFLctQkIqnMh3hErYgdMjTYuqmcXX+lK5T1lnUt3G7zNswmZA==}
 
@@ -11146,6 +11137,10 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
+  '@fontsource/ibm-plex-mono@5.3.2': {}
+
+  '@fontsource/ibm-plex-sans@5.3.1': {}
+
   '@fortawesome/fontawesome-free@5.5.0': {}
 
   '@gar/promise-retry@1.0.3': {}
@@ -12316,8 +12311,6 @@ snapshots:
   '@sinonjs/fake-timers@10.3.0':
     dependencies:
       '@sinonjs/commons': 3.0.1
-
-  '@spinnaker/styleguide@2.0.0': {}
 
   '@standard-schema/spec@1.1.0': {}
 
@@ -18499,8 +18492,6 @@ snapshots:
   source-map@0.6.1: {}
 
   source-map@0.7.6: {}
-
-  source-sans@3.46.0: {}
 
   spdx-correct@3.2.0:
     dependencies:

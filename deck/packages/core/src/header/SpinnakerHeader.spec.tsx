@@ -32,6 +32,7 @@ describe('SpinnakerHeader', () => {
     );
 
     expect(container.querySelector('ul.page-nav')).toHaveClass('navbar-nav');
+    expect(container.querySelector('.navbar-brand-logo')).toBeTruthy();
     unmount();
     router.dispose();
   });

@@ -17,7 +17,7 @@ interface ICreateConfigButtonStateProps {
 function CreateConfigButton({ disabled }: ICreateConfigButtonStateProps) {
   return (
     <UISref to=".configDetail" params={{ id: UUIDGenerator.generateUuid(), new: true }}>
-      <button className="zombie text-left form-control" disabled={disabled}>
+      <button type="button" className="btn btn-sm btn-primary" disabled={disabled}>
         <i className="fa fa-plus-circle" />
         <span>Add configuration</span>
       </button>
