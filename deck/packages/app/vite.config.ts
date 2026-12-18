@@ -198,7 +198,12 @@ export default defineConfig(({ command, mode }) => {
       emptyOutDir: true,
       sourcemap: true,
       target: 'es2019',
-      assetsInlineLimit: 24000,
+      assetsInlineLimit: (filePath, content) => {
+        if (/\.(woff2?|ttf|eot)$/i.test(filePath)) {
+          return false;
+        }
+        return content.length < 24000;
+      },
       minify: 'terser',
       terserOptions: {
         mangle: false,

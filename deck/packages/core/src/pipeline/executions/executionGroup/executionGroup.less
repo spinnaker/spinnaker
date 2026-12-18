@@ -1,7 +1,7 @@
 @import (reference) '../../../presentation/less/imports/commonImports.less';
 
 .execution-group-container {
-  padding: 10px 30px 0;
+  padding: 10px 0 0;
 }
 
 .execution-group-header {
@@ -21,14 +21,17 @@
 .execution-group-heading {
   display: flex;
   padding: 0;
-  color: var(--color-text-primary);
-  height: 37px;
+  color: var(--deck-heading, #132c47);
+  min-height: 36px;
+  background-color: var(--color-alabaster);
   .pipeline-toggle {
     background-color: var(--color-alabaster);
     display: inline-block;
+    top: 0;
     padding: 10px 10px 10px 0;
+    width: 24px;
     height: 36px;
-    flex: 0 0 auto;
+    flex: 0 0 24px;
   }
   .inline-spinner .load {
     margin: 2px 2px 0 0;
@@ -38,7 +41,7 @@
   }
   h4 {
     font-weight: 600;
-    font-size: 16px;
+    font-size: 13.5px;
     display: inline-block;
     flex: 1 1 auto;
     padding: 0 10px;
@@ -60,13 +63,10 @@
         font-size: 80%;
       }
     }
-    @media (max-width: 1400px) {
-      font-size: 14px;
-    }
   }
   .badge {
-    background-color: var(--color-primary);
-    color: var(--color-alabaster);
+    background-color: var(--deck-badge-bg, #132c47);
+    color: var(--deck-badge-text, #ffffff);
     border-radius: 3px;
   }
   &.inactive {
@@ -110,7 +110,9 @@
 }
 
 .execution-group-actions {
-  background-color: var(--color-accent-g2);
+  background-color: transparent;
+  border: none;
+  padding-right: 10px;
   flex: 0 0 auto;
   h4 {
     margin-left: 20px;
@@ -126,6 +128,16 @@
 .execution-group {
   display: block;
   margin-bottom: 5px;
+
+  > .sticky-header {
+    height: auto;
+    min-height: 36px;
+    background-color: var(--color-alabaster);
+  }
+
+  > .sticky-header + .execution-groups > .execution-group-container {
+    padding-left: 24px;
+  }
 }
 
 .account-tag-wrapper {
