@@ -314,6 +314,7 @@ Already **removed** (do not use at all in new code):
 - **Old Kubernetes API types** — `extensions/v1beta1` and `networking.k8s.io/v1beta1` are gone.
 - **Custom SAML config** — moved to native Spring Security SAML; don't add to the old
   Spinnaker-specific SAML properties.
+- **Kustomize 3** — removed from rosco and orca; `KUSTOMIZE`/`KUSTOMIZE3` bake requests are rejected.
 - **Titus cloud provider** — removed from clouddriver, orca, deck and keel (including orca's
   `TitusPreconfiguredJobProperties` plugin type). Don't add `titus` provider branches or examples.
 
@@ -324,7 +325,7 @@ Deprecated and **on a removal timeline** — prefer the replacement, don't exten
 | Spectator metrics | Micrometer (native Spring metrics) | 2027.0.0 |
 | Redis storage for Orca **executions** | SQL | 2027.0.0 |
 | Non-SQL Front50 storage (S3/GCS/blob) for pipelines/templates | SQL | 2027.0.0 |
-| Kustomize 3 | Kustomize 4 or 5 | 2027.0.0 |
+| Kustomize 4 | Kustomize 5 | 2027.1.x |
 
 Notes:
 - **Metrics:** new instrumentation should use the Micrometer `MeterRegistry`, not `Registry`
@@ -339,7 +340,7 @@ Notes:
 
 **Review check:** Flag any new `com.amazonaws`, AngularJS, Halyard, Titus, or removed-K8s-API
 usage outright. Flag new Spectator `Registry` instrumentation (suggest Micrometer), new non-SQL
-storage code paths, and new Kustomize-3-only assumptions.
+storage code paths, and new Kustomize-4-only assumptions.
 
 ---
 
