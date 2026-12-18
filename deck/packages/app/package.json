@@ -49,7 +49,7 @@
     "shx": "0.3.3",
     "terser": "5.51.3",
     "typescript": "5.0.4",
-    "vite": "7.3.7",
+    "vite": "7.3.8",
     "vite-plugin-static-copy": "4.1.1"
   }
 }
