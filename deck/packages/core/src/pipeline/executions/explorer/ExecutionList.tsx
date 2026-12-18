@@ -5,6 +5,7 @@ import { groupByBucket } from './explorer.groups';
 import {
   executionDuration,
   formatAgo,
+  formatClock,
   formatDuration,
   statusGlyph,
   statusLabel,
@@ -57,7 +58,13 @@ export function ExecutionRow({ execution, selected, now, compact, onSelect }: IE
         </div>
       </div>
       <div className="explorer-row-meta">
-        <div>{formatAgo(execution.buildTime || execution.startTime, now)}</div>
+        {compact ? (
+          <div title={formatAgo(execution.buildTime || execution.startTime, now)}>
+            {formatClock(execution.buildTime || execution.startTime)}
+          </div>
+        ) : (
+          <div>{formatAgo(execution.buildTime || execution.startTime, now)}</div>
+        )}
         <div className="explorer-subtle">{formatDuration(executionDuration(execution, now))}</div>
       </div>
     </div>

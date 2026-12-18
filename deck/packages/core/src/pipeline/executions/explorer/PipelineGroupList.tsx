@@ -2,9 +2,8 @@ import React from 'react';
 
 import { ExecutionRow } from './ExecutionList';
 import type { IExecution } from '../../../domain';
-import { groupByBucket } from './explorer.groups';
 import type { IPipelineGroup } from './explorer.groups';
-import { formatAgo, statusGlyph, statusLabel, statusTone } from './explorer.utils';
+import { formatAgo, groupByDay, statusGlyph, statusLabel, statusTone } from './explorer.utils';
 
 /** runs shown per group before "show all", so one chatty pipeline does not push the others away */
 const RUNS_SHOWN = 5;
@@ -29,7 +28,6 @@ export function PipelineGroupList({
   onSelect,
 }: IPipelineGroupListProps) {
   const [showAll, setShowAll] = React.useState<{ [id: string]: boolean }>({});
-  const minute = Math.floor(now / 60000) * 60000;
   if (!groups.length) {
     return <div className="explorer-empty">No pipelines match.</div>;
   }
@@ -47,15 +45,6 @@ export function PipelineGroupList({
           >
             <div className="explorer-pipeline-header" onClick={() => onToggleExpanded(group, !open)}>
               <span className="explorer-caret">{open ? '▾' : '▸'}</span>
-              <input
-                type="checkbox"
-                className="explorer-track"
-                checked={group.tracked}
-                title={group.tracked ? 'Tracked: stop tracking this pipeline' : 'Track this pipeline'}
-                aria-label={`Track ${group.name}`}
-                onClick={(e) => e.stopPropagation()}
-                onChange={() => onToggleTracked(group)}
-              />
               <span
                 className={`explorer-status-icon tone-${group.latest ? statusTone(group.latest.status) : 'neutral'}`}
                 title={group.latest ? statusLabel(group.latest.status) : 'No runs loaded'}
@@ -81,10 +70,23 @@ export function PipelineGroupList({
                   {group.latest ? formatAgo(group.lastRun, now) : 'no runs loaded'}
                 </span>
               </span>
+              <input
+                type="checkbox"
+                className="explorer-track"
+                checked={group.tracked}
+                title={
+                  group.tracked
+                    ? 'Tracked (click to stop tracking)'
+                    : 'Track this pipeline: show it under Show → Tracked'
+                }
+                aria-label={`Track ${group.name}`}
+                onClick={(e) => e.stopPropagation()}
+                onChange={() => onToggleTracked(group)}
+              />
             </div>
             {open && (
               <div className="explorer-pipeline-runs">
-                {groupByBucket(shown, minute).map((bucket) => (
+                {groupByDay(shown).map((bucket) => (
                   <div key={bucket.key}>
                     <div className="explorer-day-header">
                       <span>{bucket.label}</span>

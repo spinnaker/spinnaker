@@ -176,8 +176,8 @@
   border-radius: 6px;
 }
 .explorer-left {
-  width: 46%;
-  min-width: 380px;
+  width: 38%;
+  min-width: 340px;
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--deck-border);
@@ -240,9 +240,7 @@
 }
 .explorer-row-title {
   font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .explorer-row-sub {
   display: flex;
@@ -583,6 +581,16 @@
   gap: 12px;
   padding: 6px 2px;
 }
+.explorer-tag-group {
+  summary {
+    cursor: pointer;
+    padding: 2px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--deck-text-muted);
+  }
+}
 .explorer-picker-list {
   max-height: 280px;
   overflow-y: auto;
@@ -603,9 +611,11 @@
 }
 .explorer-pipeline-header {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2px 8px;
+  position: relative;
+  padding: 8px 36px 8px 12px;
   cursor: pointer;
   background: var(--deck-surface-subtle);
   &:hover {
@@ -614,27 +624,59 @@
 }
 .explorer-caret {
   width: 10px;
+  margin-top: 2px;
   color: var(--deck-text-muted);
 }
 .explorer-track {
+  // a star toggle: still a checkbox underneath, so keyboard and screen readers work as before
+  appearance: none;
+  -webkit-appearance: none;
+  position: absolute;
+  top: 8px;
+  right: 12px;
   margin: 0;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  &::before {
+    content: '\2606';
+    display: block;
+    font-size: 16px;
+    line-height: 16px;
+    color: var(--deck-text-muted);
+  }
+  &:hover::before {
+    color: var(--deck-accent-text);
+  }
+  &:checked::before {
+    content: '\2605';
+    color: var(--deck-accent-text);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--deck-accent-text);
+  }
 }
 .explorer-pipeline-name {
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: break-word;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 9em;
 }
 .explorer-pipeline-meta {
   display: flex;
-  gap: 8px;
-  white-space: nowrap;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 8px;
+  margin-left: auto;
   font-size: 12px;
 }
 .explorer-strip {
   display: inline-flex;
+  flex: none;
+  margin-top: 6px;
   gap: 2px;
 }
 .explorer-strip-dot {

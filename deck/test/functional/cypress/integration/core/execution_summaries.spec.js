@@ -317,12 +317,19 @@ describe('core: Execution summaries', () => {
       cy.visit('#/applications/payments/executions');
       cy.wait('@summary');
       cy.get('[data-tag-filter]', { timeout: 20000 }).find('button').click();
-      cy.contains('.explorer-picker-actions button', 'No tag filter').click();
+      cy.contains('.explorer-picker-actions button', 'Clear').click();
       cy.get('[data-tag-filter=""]').should('contain.text', 'All tags');
       cy.get('.explorer-pipeline-name').should('contain.text', 'Build and Test');
       cy.get('[data-tag-filter=""] .explorer-picker-panel label').contains('logistics').click();
       cy.get('[data-tag-filter="team:logistics"]').should('exist');
       expectLoadedConfigs(30);
+      cy.get('[data-tag-filter] .explorer-picker-panel').then(($panel) => {
+        cy.window().then((win) => {
+          expect($panel[0].getBoundingClientRect().bottom, 'panel stays inside the window').to.be.at.most(
+            win.innerHeight,
+          );
+        });
+      });
       cy.screenshot('explorer-tag-filter-picker', { capture: 'viewport' });
       openApp('?again');
       cy.window().then((win) => (win.location.hash = '#/applications/payments/executions'));

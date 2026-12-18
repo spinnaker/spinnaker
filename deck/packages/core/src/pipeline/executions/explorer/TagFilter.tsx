@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { tagKey } from './explorer.state';
-import { usePanelPosition } from './panelPosition';
+import { useDismiss, usePanelPosition } from './panelPosition';
 
 export interface ITagFilterProps {
   available: { names: string[]; values: { [name: string]: string[] } };
@@ -19,7 +19,8 @@ const label = (key: string) => key.split(':').map(decodeURIComponent).join(':');
 /** Narrows the page to the pipelines carrying the selected tags; the application can preselect some. */
 export function TagFilter({ available, selected, applicationDefault, usingDefault, onChange }: ITagFilterProps) {
   const [open, setOpen] = React.useState(false);
-  const [anchor, panelStyle] = usePanelPosition(open);
+  const [anchor, panelStyle] = usePanelPosition(open, 'side');
+  useDismiss(anchor, open, () => setOpen(false));
   if (!available.names.length && !applicationDefault.length) {
     return null;
   }
@@ -37,23 +38,24 @@ export function TagFilter({ available, selected, applicationDefault, usingDefaul
         <div className="explorer-picker-panel" style={panelStyle}>
           <div className="explorer-picker-actions">
             <button className="link" disabled={!selected.length} onClick={() => onChange([])}>
-              No tag filter
+              Clear
             </button>
-            <button
-              className="link"
-              disabled={!applicationDefault.length || usingDefault}
-              onClick={() => onChange(undefined)}
-            >
-              Application default
-            </button>
-            <button className="link" onClick={() => setOpen(false)}>
-              Done
-            </button>
+            {applicationDefault.length > 0 && (
+              <button className="link" disabled={usingDefault} onClick={() => onChange(undefined)}>
+                Application default
+              </button>
+            )}
           </div>
           <div className="explorer-picker-list">
             {available.names.map((name) => (
-              <div key={name}>
-                <div className="explorer-subtle explorer-hint">{name}</div>
+              <details
+                key={name}
+                className="explorer-tag-group"
+                open={
+                  available.names.length <= 2 || available.values[name].some((v) => selected.includes(tagKey(name, v)))
+                }
+              >
+                <summary>{name}</summary>
                 {available.values[name].map((value) => (
                   <label key={value} className="explorer-picker-item">
                     <input
@@ -64,7 +66,7 @@ export function TagFilter({ available, selected, applicationDefault, usingDefaul
                     {value}
                   </label>
                 ))}
-              </div>
+              </details>
             ))}
           </div>
         </div>

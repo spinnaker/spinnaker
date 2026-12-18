@@ -1,7 +1,7 @@
 import React from 'react';
 
 import type { IPipelineRef } from './explorer.groups';
-import { usePanelPosition } from './panelPosition';
+import { useDismiss, usePanelPosition } from './panelPosition';
 
 const MAX_LISTED = 100;
 
@@ -14,7 +14,8 @@ export interface IPipelinePickerProps {
 /** A searchable multi-select for pipelines; a select box does not scale to hundreds of them. */
 export function PipelinePicker({ pipelines, selected, onChange }: IPipelinePickerProps) {
   const [open, setOpen] = React.useState(false);
-  const [anchor, panelStyle] = usePanelPosition(open);
+  const [anchor, panelStyle] = usePanelPosition(open, 'side');
+  useDismiss(anchor, open, () => setOpen(false));
   const [query, setQuery] = React.useState('');
   const matches = pipelines.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
   const toggle = (name: string) =>
@@ -39,9 +40,6 @@ export function PipelinePicker({ pipelines, selected, onChange }: IPipelinePicke
             </button>
             <button className="link" disabled={!matches.length} onClick={() => onChange(matches.map((p) => p.name))}>
               Select {matches.length} shown
-            </button>
-            <button className="link" onClick={() => setOpen(false)}>
-              Done
             </button>
           </div>
           <div className="explorer-picker-list">

@@ -116,6 +116,11 @@ export function formatAgo(time: number, now = Date.now()): string {
   return `${Math.round(hours / 24)}d ago`;
 }
 
+/** Time of day, in the viewer's locale, for rows that sit under a date header. */
+export function formatClock(time: number, locale?: string): string {
+  return time ? new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(new Date(time)) : '';
+}
+
 export interface IDayGroup {
   label: string;
   key: string;
