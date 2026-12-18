@@ -20,6 +20,7 @@ import com.netflix.spinnaker.config.SqlTaskLeaseProperties
 import com.netflix.spinnaker.kork.sql.test.SqlTestUtil
 import dev.minutest.junit.JUnit5Minutests
 import dev.minutest.rootContext
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verify
@@ -134,7 +135,7 @@ class SqlTaskLeaseManagerTest : JUnit5Minutests {
         shutdownWaitSeconds = 0
       }
     val reaper = mockk<com.netflix.spinnaker.clouddriver.sql.TaskReaper>(relaxed = true)
-    val manager = SqlTaskLeaseManager(database.context, mockk(relaxed = true), properties, reaper)
+    val manager = SqlTaskLeaseManager(database.context, SimpleMeterRegistry(), properties, reaper)
 
     fun leaseExpiresAt(): Long =
       database.context

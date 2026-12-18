@@ -16,7 +16,9 @@
 package com.netflix.spinnaker.clouddriver.sql
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.netflix.spectator.api.Registry
+import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Timer
 import com.netflix.spinnaker.clouddriver.data.task.TaskState
 import com.netflix.spinnaker.config.ConnectionPools
 import com.netflix.spinnaker.config.SqlTaskLeaseProperties
@@ -55,17 +57,19 @@ interface TaskReaper {
 class SqlTaskReaperAgent(
   private val jooq: DSLContext,
   private val objectMapper: ObjectMapper,
-  private val registry: Registry,
+  private val registry: MeterRegistry,
   private val clock: Clock,
   private val properties: SqlTaskLeaseProperties,
   private val retries: SqlRetries = SqlRetries()
 ) : TaskReaper {
   private val log = LoggerFactory.getLogger(javaClass)
 
-  private val reapedInstanceId = registry.createId("sql.taskReaper.instancesReaped")
-  private val reapedTaskId = registry.createId("sql.taskReaper.tasksReaped")
-  private val deadRowsDeletedId = registry.createId("sql.taskReaper.deadRowsDeleted")
-  private val timingId = registry.createId("sql.taskReaper.timing")
+  private val reapedInstance =
+    Counter.builder("sql.taskReaper.instancesReaped").register(registry)
+  private val reapedTask = Counter.builder("sql.taskReaper.tasksReaped").register(registry)
+  private val deadRowsDeleted =
+    Counter.builder("sql.taskReaper.deadRowsDeleted").register(registry)
+  private val timing = Timer.builder("sql.taskReaper.timing").register(registry)
 
   private var scheduler: ScheduledExecutorService? = null
 
@@ -150,7 +154,7 @@ class SqlTaskReaperAgent(
             )
             .execute() == 1
         if (won) {
-          registry.counter(reapedInstanceId).increment()
+          reapedInstance.increment()
         }
       }
     }
@@ -174,7 +178,7 @@ class SqlTaskReaperAgent(
             )
             .execute()
         if (deleted > 0) {
-          registry.counter(deadRowsDeletedId).increment(deleted.toLong())
+          deadRowsDeleted.increment(deleted.toDouble())
         }
       }
     }
@@ -196,7 +200,7 @@ class SqlTaskReaperAgent(
             .filterNotNull()
         }
 
-      registry.timer(timingId).record {
+      timing.record {
         for (chunk in taskIds.chunked(properties.reaperBatchSize)) {
           for (taskId in chunk) {
             if (resolveOrphanedTask(taskId, owner, epoch)) {
@@ -206,7 +210,7 @@ class SqlTaskReaperAgent(
         }
       }
       if (resolved > 0) {
-        registry.counter(reapedTaskId).increment(resolved.toLong())
+        reapedTask.increment(resolved.toDouble())
       }
     }
     return resolved

@@ -15,7 +15,8 @@
  */
 package com.netflix.spinnaker.clouddriver.sql
 
-import com.netflix.spectator.api.Registry
+import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.MeterRegistry
 import com.netflix.spinnaker.clouddriver.core.ClouddriverHostname
 import com.netflix.spinnaker.config.ConnectionPools
 import com.netflix.spinnaker.config.SqlTaskLeaseProperties
@@ -51,7 +52,7 @@ internal const val INSTANCE_DEAD = "DEAD"
  */
 class SqlTaskLeaseManager(
   private val jooq: DSLContext,
-  private val registry: Registry,
+  private val registry: MeterRegistry,
   private val properties: SqlTaskLeaseProperties,
   private val reaper: TaskReaper,
   private val retries: SqlRetries = SqlRetries()
@@ -76,9 +77,12 @@ class SqlTaskLeaseManager(
 
   private var scheduler: ScheduledExecutorService? = null
 
-  private val heartbeatRenewedId = registry.createId("sql.taskLease.heartbeat.renewed")
-  private val heartbeatReregisteredId = registry.createId("sql.taskLease.heartbeat.reregistered")
-  private val heartbeatFailedId = registry.createId("sql.taskLease.heartbeat.failed")
+  private val heartbeatRenewed =
+    Counter.builder("sql.taskLease.heartbeat.renewed").register(registry)
+  private val heartbeatReregistered =
+    Counter.builder("sql.taskLease.heartbeat.reregistered").register(registry)
+  private val heartbeatFailed =
+    Counter.builder("sql.taskLease.heartbeat.failed").register(registry)
 
   /** Registers the instance, or renews its lease. The first call (and any call after the
    * reaper declared this row DEAD, or after our row vanished) bumps the epoch: writes from
@@ -101,7 +105,7 @@ class SqlTaskLeaseManager(
               )
               .execute()
           if (renewed == 1) {
-            registry.counter(heartbeatRenewedId).increment()
+            heartbeatRenewed.increment()
             return@transactional
           }
         }
@@ -132,7 +136,7 @@ class SqlTaskLeaseManager(
             .fetchOne(field("epoch"), Long::class.javaObjectType)
         epoch = fresh
         if (bumped == 1) {
-          registry.counter(heartbeatReregisteredId).increment()
+          heartbeatReregistered.increment()
           if (current != null && current != fresh) {
             log.warn(
               "Instance {} lost its lease (epoch {} superseded by {}); in-flight tasks were handed to the reaper",
@@ -143,7 +147,7 @@ class SqlTaskLeaseManager(
           }
         } else {
           log.warn("Instance {} failed to register a lease", instanceId)
-          registry.counter(heartbeatFailedId).increment()
+          heartbeatFailed.increment()
         }
       }
     }
@@ -229,7 +233,7 @@ class SqlTaskLeaseManager(
             registerOrHeartbeat()
           } catch (e: Exception) {
             log.warn("Instance {} failed to renew its lease: {}", instanceId, e.message)
-            registry.counter(heartbeatFailedId).increment()
+            heartbeatFailed.increment()
           }
         }
       },

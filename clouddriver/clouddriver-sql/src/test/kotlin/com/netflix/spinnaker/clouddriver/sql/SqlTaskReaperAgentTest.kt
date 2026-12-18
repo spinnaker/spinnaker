@@ -17,7 +17,7 @@
 package com.netflix.spinnaker.clouddriver.sql
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.netflix.spectator.api.NoopRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import com.netflix.spinnaker.clouddriver.data.task.TaskState
 import com.netflix.spinnaker.config.SqlTaskLeaseProperties
 import com.netflix.spinnaker.kork.sql.test.SqlTestUtil
@@ -86,7 +86,7 @@ class SqlTaskReaperAgentTest : JUnit5Minutests {
     val database = SqlTestUtil.initTcMysqlDatabase()!!
     val properties = SqlTaskLeaseProperties()
     val reaper =
-      SqlTaskReaperAgent(database.context, ObjectMapper(), NoopRegistry(), Clock.systemDefaultZone(), properties)
+      SqlTaskReaperAgent(database.context, ObjectMapper(), SimpleMeterRegistry(), Clock.systemDefaultZone(), properties)
 
     val DEAD_INSTANCE = "dead-instance"
     val LIVE_INSTANCE = "live-instance"
