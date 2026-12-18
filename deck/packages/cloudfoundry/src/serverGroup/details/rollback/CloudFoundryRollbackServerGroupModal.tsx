@@ -1,13 +1,13 @@
 import type { Formik } from 'formik';
 import { Form } from 'formik';
 import React from 'react';
-import { Modal, ModalFooter } from 'react-bootstrap';
 
 import type { Application, DeckRuntimeServices, IModalComponentProps, IServerGroupJob } from '@spinnaker/core';
 import {
   DeckRuntimeContext,
   FormikFormField,
-  ModalClose,
+  Modal,
+  ModalFooter,
   noop,
   ReactModal,
   ReactSelectInput,
@@ -122,8 +122,7 @@ export class CloudFoundryRollbackServerGroupModal extends React.Component<
           render={(formik) => {
             return (
               <>
-                <ModalClose dismiss={this.close} />
-                <Modal.Header>
+                <Modal.Header onClose={this.close}>
                   <Modal.Title>Rollback {serverGroup.name}</Modal.Title>
                 </Modal.Header>
                 <Modal.Body>

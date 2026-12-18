@@ -1,13 +1,15 @@
 import { Form } from 'formik';
 import { orderBy } from 'lodash';
 import React, { useState } from 'react';
-import { Button, Modal } from 'react-bootstrap';
 import type { Option } from 'react-select';
 
 import type { Application, IModalComponentProps, IModalProps, IServerGroupManager } from '@spinnaker/core';
 import {
   ManifestWriter,
-  ModalClose,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
   NameUtils,
   ReactSelectInput,
   robotToHuman,
@@ -72,20 +74,17 @@ export function UndoRolloutModal({ application, resource, isOpen, dismissModal }
   };
 
   return (
-    <Modal show={isOpen} onHide={dismissModal}>
+    <Modal isOpen={isOpen} onRequestClose={dismissModal}>
       <TaskMonitorWrapper monitor={taskMonitor} />
       <SpinFormik<IKubernetesUndoRolloutValues>
         initialValues={initialValues}
         onSubmit={submit}
         render={(formik) => (
           <>
-            <ModalClose dismiss={dismissModal} />
-            <Modal.Header>
-              <Modal.Title>
-                Undo rollout of {robotToHuman(resource.name)} in {resource.namespace}
-              </Modal.Title>
-            </Modal.Header>
-            <Modal.Body>
+            <ModalHeader>
+              Undo rollout of {robotToHuman(resource.name)} in {resource.namespace}
+            </ModalHeader>
+            <ModalBody>
               <Form className="form-horizontal">
                 <div className="form-group form-inline">
                   <label className="col-md-3 sm-label-right">
@@ -107,10 +106,12 @@ export function UndoRolloutModal({ application, resource, isOpen, dismissModal }
                 </div>
                 <TaskReason reason={formik.values.reason} onChange={(val) => formik.setFieldValue('reason', val)} />
               </Form>
-            </Modal.Body>
-            <Modal.Footer>
+            </ModalBody>
+            <ModalFooter>
               <UserVerification account={resource.account} onValidChange={setVerified} />
-              <Button onClick={dismissModal}>Cancel</Button>
+              <button className="btn btn-default" type="button" onClick={dismissModal}>
+                Cancel
+              </button>
               <SubmitButton
                 onClick={() => submit(formik.values)}
                 isDisabled={!formik.isValid || formik.isSubmitting || !verified}
@@ -118,7 +119,7 @@ export function UndoRolloutModal({ application, resource, isOpen, dismissModal }
                 submitting={formik.isSubmitting}
                 label={`Undo rollout of ${resource.name}`}
               />
-            </Modal.Footer>
+            </ModalFooter>
           </>
         )}
       />

@@ -62,6 +62,7 @@ const STYLE_DEPENDENT_SPECS = [
   'packages/core/src/pipeline/config/stages/webhook/WebhookExecutionDetails.spec.tsx',
   'packages/core/src/presentation/forms/inputs/ChecklistInput.spec.tsx',
   'packages/core/src/presentation/forms/inputs/utils.spec.ts',
+  'packages/core/src/presentation/modal/Modal.spec.tsx',
   'packages/core/src/presentation/navigation/PageNavigator.spec.tsx',
   'packages/core/src/task/verification/UserVerification.spec.tsx',
 ];

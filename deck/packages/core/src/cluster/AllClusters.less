@@ -1,0 +1,80 @@
+.secondary-panel .nav-content .header .filters.cluster-controls,
+.cluster-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 2px 0;
+  min-height: 0;
+
+  .form-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .cluster-controls-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--deck-text-muted, #475569);
+    margin: 0;
+  }
+
+  .checkbox {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+
+    label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin: 0;
+      padding-left: 0;
+      font-size: 12.5px;
+      font-weight: 400;
+      color: var(--deck-text-body, #243447);
+      cursor: pointer;
+
+      input[type='checkbox'] {
+        position: static;
+        margin: 0;
+      }
+    }
+  }
+}
+
+.cluster-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 4px 2px 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--deck-border, #d8e2ee);
+
+  .application-actions {
+    display: flex;
+    justify-content: flex-end;
+    float: none;
+    margin: 0;
+    padding-top: 0;
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+  }
+}

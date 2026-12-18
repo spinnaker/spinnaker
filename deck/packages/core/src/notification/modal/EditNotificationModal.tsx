@@ -1,13 +1,13 @@
 import type { Formik } from 'formik';
 import { Form } from 'formik';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import { NotificationDetails } from './NotificationDetails';
 import type { INotification } from '../../domain';
-import { ModalClose, SubmitButton } from '../../modal';
+import { SubmitButton } from '../../modal';
 import type { IModalComponentProps } from '../../presentation';
 import { FormValidator, ReactModal, SpinFormik } from '../../presentation';
+import { Modal } from '../../presentation/modal';
 
 export interface IEditNotificationModalProps extends IModalComponentProps {
   level: string;
@@ -66,8 +66,7 @@ export class EditNotificationModal extends React.Component<IEditNotificationModa
         validate={this.validate}
         render={(formik) => (
           <Form className={`form-horizontal`}>
-            <ModalClose dismiss={dismissModal} />
-            <Modal.Header>
+            <Modal.Header onClose={dismissModal}>
               <Modal.Title>Edit Notification</Modal.Title>
             </Modal.Header>
             <Modal.Body>

@@ -104,7 +104,7 @@ export function resolveBuildOutput(appRoot: string, env: Environment): string {
   return resolveSharedBuildOutput(appRoot, env);
 }
 
-export function staticCopyTargets(appRoot: string, deckRoot: string, styleguideRoot: string, command: string) {
+export function staticCopyTargets(appRoot: string, deckRoot: string, command: string) {
   return [
     {
       src: path.join(appRoot, 'public/plugin-manifest.json'),
@@ -116,11 +116,6 @@ export function staticCopyTargets(appRoot: string, deckRoot: string, styleguideR
       // The one-segment destination cancels v4's retained parent for a file above Vite's app root.
       dest: 'deck-root',
       rename: 'version.json',
-    },
-    {
-      src: path.join(styleguideRoot, 'public/styleguide.html'),
-      dest: '.',
-      rename: { stripBase: true },
     },
     {
       src: path.join(appRoot, 'icons', command === 'build' ? 'prod-favicon.ico' : 'dev-favicon.ico'),

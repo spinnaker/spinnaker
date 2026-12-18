@@ -104,14 +104,43 @@ class PageNavigatorComponent extends React.Component<IPageNavigatorProps & IRout
 
     const { style } = this.navigator;
     if (navigatorRect.top < scrollableContainerTop) {
+      const width = this.getNavigationWidth();
+      style.width = `${width}px`;
       style.position = 'fixed';
-      style.width = `${this.navigator.getBoundingClientRect().width}px`;
       style.top = `${scrollableContainerTop}px`;
     } else {
       style.position = 'relative';
       style.top = '0px';
       style.width = '100%';
     }
+  }
+
+  private getNavigationWidth(): number {
+    if (!this.navigator) {
+      return 0;
+    }
+    const parent = this.navigator.parentElement;
+    if (parent) {
+      const parentWidth = parent.getBoundingClientRect().width;
+      if (parentWidth > 0) {
+        const parentStyle = window.getComputedStyle(parent);
+        const borderLeft =
+          parentStyle.borderLeftStyle && parentStyle.borderLeftStyle !== 'none'
+            ? parseFloat(parentStyle.borderLeftWidth || '0')
+            : 0;
+        const borderRight =
+          parentStyle.borderRightStyle && parentStyle.borderRightStyle !== 'none'
+            ? parseFloat(parentStyle.borderRightWidth || '0')
+            : 0;
+        const horizontalChrome =
+          parseFloat(parentStyle.paddingLeft || '0') +
+          parseFloat(parentStyle.paddingRight || '0') +
+          borderLeft +
+          borderRight;
+        return Math.max(0, parentWidth - horizontalChrome);
+      }
+    }
+    return this.navigator.getBoundingClientRect().width;
   }
 
   private syncLocation(key: string): void {

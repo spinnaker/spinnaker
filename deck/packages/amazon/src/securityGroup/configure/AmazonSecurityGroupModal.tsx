@@ -1,10 +1,10 @@
 import React from 'react';
-import { Button, Modal } from 'react-bootstrap';
+import { Button } from 'react-bootstrap';
 
 import type { Application, IModalComponentProps, IRouterInjectedProps, ISecurityGroup } from '@spinnaker/core';
 import {
   FirewallLabels,
-  ModalClose,
+  Modal,
   noop,
   ReactModal,
   SecurityGroupWriter,
@@ -385,8 +385,7 @@ export class AmazonSecurityGroupModalComponent extends React.Component<
     return (
       <>
         <TaskMonitorWrapper monitor={taskMonitor} />
-        <ModalClose dismiss={this.props.dismissModal} />
-        <Modal.Header>
+        <Modal.Header onClose={this.props.dismissModal}>
           <Modal.Title>
             {mode === 'edit' ? 'Edit' : mode === 'clone' ? 'Clone' : 'Create'} {FirewallLabels.get('Firewall')}
           </Modal.Title>
