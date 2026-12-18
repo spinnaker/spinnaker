@@ -7,11 +7,17 @@
   position: relative;
   display: flex;
   width: 100%;
-  margin-top: 6px;
+  margin-top: 0;
+
+  .filters-toggle {
+    .filters-hidden {
+      margin-top: 1px;
+    }
+  }
 
   .insight {
     margin-left: 0;
-    margin-top: 6px;
+    margin-top: 0;
     display: flex;
     flex-direction: row;
     width: 100%;
@@ -35,7 +41,7 @@
       .execution-groups-header {
         position: relative;
         z-index: 20;
-        padding: 4px 2px 10px;
+        padding: 2px 2px 10px;
         margin: 0 0 12px 0;
         background-color: transparent;
         border-bottom: 1px solid var(--deck-border, #d8e2ee);
@@ -131,19 +137,20 @@
 
 // default
 .execution-status {
-  color: var(--color-concrete);
+  color: var(--deck-text-muted, #475569);
+  font-weight: 600;
 }
 
 // overrides
 .execution-status-executing,
 .execution-status-running {
-  color: var(--color-accent);
+  color: var(--deck-accent-text, #0369a1);
 }
 .execution-status-terminal {
   color: var(--color-danger);
 }
 .execution-status-succeeded {
-  color: var(--color-success);
+  color: var(--deck-status-success-text, #2e7d32);
 }
 
 .execution-marker {

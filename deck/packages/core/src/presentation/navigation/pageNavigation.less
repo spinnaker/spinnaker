@@ -63,10 +63,7 @@
 
       .no-wrapper {
         margin: 0;
-        padding-top: 10px;
-        .add-new {
-          border-radius: 0;
-        }
+        padding-top: 12px;
       }
       .section-body {
         margin: 0;
@@ -88,6 +85,14 @@
         border-bottom: 1px solid var(--deck-border-muted, #e2e8f0);
         border-radius: var(--deck-radius-md, 6px) var(--deck-radius-md, 6px) 0 0;
         margin: 0;
+
+        &:has(+ .no-wrapper) {
+          background-color: var(--color-alabaster);
+          border: none;
+          border-bottom: 1px solid var(--deck-border, #d8e2ee);
+          border-radius: 0;
+          padding: 4px 2px 10px;
+        }
       }
       .highlighted {
         animation: 0.5s ease-in-out 0 highlighted;

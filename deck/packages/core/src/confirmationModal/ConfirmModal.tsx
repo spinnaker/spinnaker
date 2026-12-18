@@ -1,11 +1,9 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import { PlatformHealthOverride } from '../application/modal/PlatformHealthOverride';
 import type { IConfirmationModalPassthroughProps } from './confirmationModal.service';
-import { ModalClose } from '../modal';
 import type { IModalComponentProps } from '../presentation';
-import { Markdown, useEscapeKeyPressed } from '../presentation';
+import { Markdown, ModalBody, ModalFooter, ModalHeader, useEscapeKeyPressed } from '../presentation';
 import type { TaskMonitor } from '../task';
 import { TaskMonitorWrapper, TaskReason, UserVerification } from '../task';
 import { MultiTaskMonitor } from '../task/monitor/MultiTaskMonitor';
@@ -119,12 +117,9 @@ export const ConfirmModal = (props: IConfirmModalProps) => {
         title={props.multiTaskTitle}
         closeModal={() => dismissModal({ source: 'taskmonitor' })}
       />
-      <ModalClose dismiss={() => dismissModal({ source: 'header' })} />
-      <Modal.Header>
-        <Modal.Title>{props.header}</Modal.Title>
-      </Modal.Header>
+      <ModalHeader onClose={() => dismissModal({ source: 'header' })}>{props.header}</ModalHeader>
       {showBody && (
-        <Modal.Body>
+        <ModalBody>
           {props.bodyContent}
           {props.platformHealthOnlyShowOverride && (
             <PlatformHealthOverride
@@ -142,9 +137,9 @@ export const ConfirmModal = (props: IConfirmModalProps) => {
           )}
           {isRetry && props.retryBody && <Markdown message={props.retryBody} />}
           {showReasonInput && <TaskReason reason={reason} placeholder={props.reasonPlaceholder} onChange={setReason} />}
-        </Modal.Body>
+        </ModalBody>
       )}
-      <Modal.Footer>
+      <ModalFooter>
         {!isSubmitting && requiresVerification && (
           <UserVerification
             onValidChange={setIsValid}
@@ -160,7 +155,7 @@ export const ConfirmModal = (props: IConfirmModalProps) => {
           {isSubmitting && <Spinner mode="circular" />}
           {props.buttonText}
         </button>
-      </Modal.Footer>
+      </ModalFooter>
     </div>
   );
 };

@@ -2,7 +2,6 @@ import type { Formik, FormikErrors, FormikProps } from 'formik';
 import { Form } from 'formik';
 import { pickBy } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type {
   Application,
@@ -18,7 +17,7 @@ import {
   FormikFormField,
   HelpField,
   MinMaxDesiredChanges,
-  ModalClose,
+  Modal,
   noop,
   NumberInput,
   PlatformHealthOverride,
@@ -419,8 +418,7 @@ export class AmazonResizeServerGroupModal extends React.Component<
 
             return (
               <>
-                <ModalClose dismiss={this.close} />
-                <Modal.Header>
+                <Modal.Header onClose={this.close}>
                   <Modal.Title>Resize {serverGroup.name}</Modal.Title>
                 </Modal.Header>
                 <Modal.Body>

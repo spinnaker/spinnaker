@@ -1,8 +1,8 @@
 import React from 'react';
-import { Button, Modal } from 'react-bootstrap';
+import { Button } from 'react-bootstrap';
 
 import type { DeckRuntimeServices, ILoadBalancerIncompatibility, ILoadBalancerModalProps } from '@spinnaker/core';
-import { CloudProviderRegistry, DeckRuntimeContext, Markdown, ModalClose, noop, ReactModal } from '@spinnaker/core';
+import { CloudProviderRegistry, DeckRuntimeContext, Markdown, Modal, noop, ReactModal } from '@spinnaker/core';
 
 import type { IAmazonLoadBalancerConfig } from './LoadBalancerTypes';
 import { LoadBalancerTypes } from './LoadBalancerTypes';
@@ -117,8 +117,7 @@ export class AmazonLoadBalancerChoiceModal extends React.Component<
 
     return (
       <>
-        <ModalClose dismiss={this.close} />
-        <Modal.Header>
+        <Modal.Header onClose={this.close}>
           <Modal.Title>Select Type of Load Balancer</Modal.Title>
         </Modal.Header>
         <Modal.Body>

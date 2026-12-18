@@ -1,11 +1,10 @@
 import classNames from 'classnames';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { IPipelineTemplateV2 } from '../../../../domain';
-import { ModalClose } from '../../../../modal';
 import type { IModalComponentProps } from '../../../../presentation';
 import { JsonEditor } from '../../../../presentation';
+import { Modal } from '../../../../presentation/modal';
 import { CopyToClipboard, JsonUtils, noop } from '../../../../utils';
 import { Spinner } from '../../../../widgets/spinners/Spinner';
 
@@ -86,8 +85,7 @@ export class ShowPipelineTemplateJsonModal extends React.Component<
     if (saving) {
       return (
         <>
-          <ModalClose dismiss={dismissModal} />
-          <Modal.Header>
+          <Modal.Header onClose={dismissModal}>
             <Modal.Title>{modalHeading}</Modal.Title>
           </Modal.Header>
 
@@ -101,8 +99,7 @@ export class ShowPipelineTemplateJsonModal extends React.Component<
     }
     return (
       <>
-        <ModalClose dismiss={dismissModal} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal}>
           <Modal.Title>{modalHeading}</Modal.Title>
         </Modal.Header>
         <Modal.Body className="flex-fill">

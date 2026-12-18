@@ -1,9 +1,8 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import { CloudProviderRegistry } from '../CloudProviderRegistry';
-import { ModalClose } from '../../modal/buttons/ModalClose';
 import { ReactModal } from '../../presentation/ReactModal';
+import { Modal } from '../../presentation/modal';
 import type { IModalComponentProps } from '../../presentation/modal/showModal';
 
 export interface IProviderSelectionModalProps extends IModalComponentProps {
@@ -46,8 +45,7 @@ export class ProviderSelectionModal extends React.Component<
 
     return (
       <>
-        <ModalClose dismiss={this.cancel} />
-        <Modal.Header>
+        <Modal.Header onClose={this.cancel}>
           <Modal.Title>Select Your Provider</Modal.Title>
         </Modal.Header>
         <Modal.Body>

@@ -79,6 +79,8 @@
   --deck-danger-border: #fecaca;
   --deck-tooltip-bg: #132c47;
   --deck-tooltip-text: #ffffff;
+  --deck-backdrop: rgba(15, 23, 42, 0.52);
+  --deck-modal-shadow: 0 24px 60px rgba(15, 23, 42, 0.22), 0 4px 16px rgba(15, 23, 42, 0.08);
   --deck-graph-target-stroke: var(--color-accent-g1);
 
   --deck-radius-sm: 4px;

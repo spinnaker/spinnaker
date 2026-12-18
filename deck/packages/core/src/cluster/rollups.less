@@ -88,11 +88,10 @@ table.instances {
   }
 
   a.instance {
-    margin: 0;
+    margin: 0 2px 2px 0;
     display: inline-block;
     width: @instance-width;
-    border-right: 1px solid var(--color-surface);
-    border-bottom: 1px solid var(--color-surface);
+    border-radius: 2px;
     height: @instance-height;
     background-color: var(--color-success-light);
 
@@ -153,19 +152,23 @@ table.instances {
   margin: 0;
   width: 100%;
   display: flex;
+  border-radius: var(--deck-radius-md, 6px);
+  overflow: hidden;
+  outline: 1px solid var(--deck-border, #d8e2ee);
+  outline-offset: -1px;
+  box-shadow: var(--deck-shadow-xs, 0 1px 2px rgba(15, 23, 42, 0.04));
 
   .remove-button {
     display: flex;
     flex: 0 0 auto;
-    padding: 0 5px;
-    margin-left: 2px;
+    padding: 0 8px;
     text-align: center;
+    border-left: 1px solid var(--deck-border-muted, #e2e8f0);
+    background-color: var(--deck-surface-subtle, #f8fafc);
 
     button {
       margin-right: 0;
     }
-
-    background-color: var(--color-accent-g2);
   }
 
   .tooltip {
@@ -201,15 +204,15 @@ table.instances {
   display: flex;
   height: 36px;
   line-height: 36px;
-  font-size: 16px;
-  color: var(--color-text-primary);
+  font-size: 14px;
+  color: var(--deck-heading, #132c47);
 
   .pod-center {
     min-width: 0;
-    background-color: var(--color-accent-g2);
-    padding: 0 10px;
-    border-right: 1px solid var(--color-alabaster);
-    border-left: 1px solid var(--color-alabaster);
+    background-color: var(--deck-surface-tint, #eff6ff);
+    padding: 0 12px;
+    border-right: 1px solid var(--deck-border-muted, #e2e8f0);
+    border-left: 1px solid var(--deck-border-muted, #e2e8f0);
     font-weight: 600;
 
     > div {
@@ -225,9 +228,10 @@ table.instances {
 
   .health-counts {
     flex: 0 0 auto;
-    background-color: var(--color-cirrus);
-    padding: 0 10px;
-    border-left: 1px solid var(--color-alabaster);
+    background-color: var(--deck-surface-subtle, #f8fafc);
+    padding: 0 12px;
+    font-size: 13px;
+    border-left: 1px solid var(--deck-border-muted, #e2e8f0);
   }
 
   &:active,
@@ -391,25 +395,28 @@ table.instances {
   }
 
   .clickable-row {
-    background-color: var(--color-surface);
-    border: 1px solid var(--color-alto);
-    margin: 5px 15px 3px;
+    background-color: var(--deck-surface, #ffffff);
+    border: 1px solid var(--deck-border, #d8e2ee);
+    border-radius: var(--deck-radius-md, 6px);
+    box-shadow: var(--deck-shadow-xs, 0 1px 2px rgba(15, 23, 42, 0.04));
+    margin: 6px 0;
     position: relative;
     z-index: 1;
+    transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
 
     &.active {
-      border-color: var(--color-accent-g1);
-      background-color: var(--color-accent-g3);
+      border-color: var(--color-accent);
+      background-color: var(--deck-surface-tint, #eff6ff);
     }
 
     &:hover {
-      border-color: var(--color-accent-g1);
-      box-shadow: 0 0 4px 2px var(--color-accent-g1);
+      border-color: var(--color-accent);
+      box-shadow: 0 0 0 2px var(--deck-focus-ring, rgba(2, 132, 199, 0.18));
       z-index: 2;
     }
 
     &.managed {
-      margin: 5px;
+      margin: 6px 0;
       border-style: dashed;
     }
   }
@@ -424,11 +431,18 @@ table.instances {
       margin: 0;
       padding: 10px 10px 5px;
       background-color: var(--color-alabaster);
+
+      &.subgroup-title {
+        letter-spacing: 0.04em;
+        font-size: 11px;
+        color: var(--deck-text-muted, #475569);
+        padding: 10px 4px 5px;
+      }
     }
 
     .rollup-pod-server-group {
       .server-group-title {
-        background-color: var(--color-surface);
+        background-color: transparent;
       }
 
       &.running {
@@ -441,27 +455,27 @@ table.instances {
       }
 
       &.failed {
-        background-color: var(--color-cirrus);
+        background-color: var(--deck-surface-subtle, #f8fafc);
 
         .server-group-title {
-          background-color: var(--color-cirrus);
+          background-color: var(--deck-surface-subtle, #f8fafc);
         }
       }
 
       &.succeeded {
-        background-color: var(--color-accent-g3);
+        background-color: var(--deck-surface-tint, #eff6ff);
 
         .server-group-title {
-          background-color: var(--color-accent-g3);
+          background-color: var(--deck-surface-tint, #eff6ff);
         }
       }
 
       &.active {
-        border-color: var(--color-accent-g1);
-        background-color: var(--color-accent-g3);
+        border-color: var(--color-accent);
+        background-color: var(--deck-surface-tint, #eff6ff);
 
         .server-group-title {
-          background-color: var(--color-accent-g3);
+          background-color: var(--deck-surface-tint, #eff6ff);
         }
       }
     }
@@ -520,7 +534,7 @@ table.instances {
     .health-counts,
     .load-balancers-tag .badge,
     .instances {
-      opacity: 0.4;
+      opacity: 0.65;
     }
 
     &:hover {
@@ -528,7 +542,7 @@ table.instances {
       .health-counts,
       .load-balancers-tag .badge,
       .instances {
-        opacity: 0.7;
+        opacity: 0.85;
       }
     }
   }
