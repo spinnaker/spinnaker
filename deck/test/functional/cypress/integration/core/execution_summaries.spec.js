@@ -133,6 +133,11 @@ describe('core: Execution summaries', () => {
       cy.focused().should('have.attr', 'aria-level', '2').and('have.attr', 'data-execution-id');
       cy.focused().type('{enter}');
       cy.get('.explorer-details').should('be.visible');
+      cy.screenshot('explorer-keyboard-focus', { capture: 'viewport' });
+      // greyscale stands in for the worst case of colour-vision deficiency: status must still read
+      cy.window().then((win) => (win.document.documentElement.style.filter = 'grayscale(1)'));
+      cy.screenshot('explorer-greyscale-status', { capture: 'viewport' });
+      cy.window().then((win) => (win.document.documentElement.style.filter = ''));
       cy.get('.explorer-details').trigger('keydown', { key: 'Escape' });
       cy.focused().should('have.attr', 'aria-level', '2');
       cy.focused().type('{leftarrow}');
@@ -165,6 +170,9 @@ describe('core: Execution summaries', () => {
       cy.get('[data-chip="TERMINAL"]').should('have.class', 'active');
       cy.get('.explorer-row').should('have.length', 12);
       cy.screenshot('explorer-failed-execution', { capture: 'viewport' });
+      cy.window().then((win) => (win.document.documentElement.style.filter = 'grayscale(1)'));
+      cy.screenshot('explorer-greyscale-failed', { capture: 'viewport' });
+      cy.window().then((win) => (win.document.documentElement.style.filter = ''));
     });
 
     it('filters loaded executions from the keyboard and shows the JSON tab on demand', () => {
