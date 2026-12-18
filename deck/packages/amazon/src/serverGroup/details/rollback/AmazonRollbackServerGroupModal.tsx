@@ -1,10 +1,9 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { Application, DeckRuntimeServices, IModalComponentProps, IServerGroupJob } from '@spinnaker/core';
 import {
   DeckRuntimeContext,
-  ModalClose,
+  Modal,
   noop,
   PlatformHealthOverride,
   ReactModal,
@@ -338,8 +337,7 @@ export class AmazonRollbackServerGroupModal extends React.Component<
           validate={(values) => validateAmazonRollbackValues(values, this.rollbackType, eligibleTargetNames)}
           render={(formik) => (
             <>
-              <ModalClose dismiss={this.close} />
-              <Modal.Header>
+              <Modal.Header onClose={this.close}>
                 <Modal.Title>Rollback {serverGroup.name}</Modal.Title>
               </Modal.Header>
               <Modal.Body>

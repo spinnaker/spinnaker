@@ -1,11 +1,10 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { Application, IJob, IModalComponentProps } from '@spinnaker/core';
 import {
   confirmNotManaged,
   HelpField,
-  ModalClose,
+  Modal,
   ReactModal,
   TaskExecutor,
   TaskMonitor,
@@ -104,8 +103,7 @@ export class ModifyScalingProcessesModal extends React.Component<
     return (
       <>
         <TaskMonitorWrapper monitor={this.state.taskMonitor} />
-        <ModalClose dismiss={dismissModal} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal}>
           <Modal.Title>Modify Scaling Processes for {serverGroup.name}</Modal.Title>
         </Modal.Header>
         <Modal.Body className="container-fluid form-horizontal">

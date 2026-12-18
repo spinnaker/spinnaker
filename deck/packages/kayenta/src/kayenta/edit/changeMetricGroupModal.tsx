@@ -1,15 +1,13 @@
 import * as React from 'react';
-import { Modal } from 'react-bootstrap';
 import { connect } from 'react-redux';
 import type { Action } from 'redux';
 
-import { noop } from '@spinnaker/core';
+import { Modal } from '@spinnaker/core';
 
 import * as Creators from '../actions/creators';
 import { CanarySettings } from '../canary.settings';
 import type { ICanaryMetricConfig } from '../domain/ICanaryConfig';
 import { DISABLE_EDIT_CONFIG, DisableableSelect } from '../layout/disableable';
-import Styleguide from '../layout/styleguide';
 import type { ICanaryState } from '../reducers';
 
 interface IChangeMetricGroupModalOwnProps {
@@ -35,42 +33,34 @@ function ChangeMetricGroupModal({
   select,
 }: IChangeMetricGroupModalStateProps & IChangeMetricGroupModalDispatchProps) {
   return (
-    <Modal show={true} onHide={noop}>
-      <Styleguide>
-        <Modal.Header>
-          <Modal.Title>Change Metric Group</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          <DisableableSelect
-            value={toGroup || ''}
-            onChange={select}
-            className="form-control input-sm"
-            disabled={CanarySettings.disableConfigEdit}
-            disabledStateKeys={[DISABLE_EDIT_CONFIG]}
-          >
-            <option value={''}>-- select group --</option>
-            {groups.map((g) => (
-              <option key={g} value={g}>
-                {g}
-              </option>
-            ))}
-          </DisableableSelect>
-        </Modal.Body>
-        <Modal.Footer>
-          <ul className="list-inline pull-right">
-            <li>
-              <button className="passive" onClick={clear}>
-                Cancel
-              </button>
-            </li>
-            <li>
-              <button className="primary" disabled={!toGroup} onClick={confirm}>
-                OK
-              </button>
-            </li>
-          </ul>
-        </Modal.Footer>
-      </Styleguide>
+    <Modal isOpen={true} size="sm" onRequestClose={clear}>
+      <Modal.Header>
+        <Modal.Title>Change Metric Group</Modal.Title>
+      </Modal.Header>
+      <Modal.Body>
+        <DisableableSelect
+          value={toGroup || ''}
+          onChange={select}
+          className="form-control input-sm"
+          disabled={CanarySettings.disableConfigEdit}
+          disabledStateKeys={[DISABLE_EDIT_CONFIG]}
+        >
+          <option value={''}>-- select group --</option>
+          {groups.map((g) => (
+            <option key={g} value={g}>
+              {g}
+            </option>
+          ))}
+        </DisableableSelect>
+      </Modal.Body>
+      <Modal.Footer>
+        <button type="button" className="btn btn-default" onClick={clear}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-primary" disabled={!toGroup} onClick={confirm}>
+          OK
+        </button>
+      </Modal.Footer>
     </Modal>
   );
 }

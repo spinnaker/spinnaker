@@ -3,13 +3,13 @@
 .glyphicon,
 .fa {
   &.healthy {
-    color: var(--color-success);
+    color: var(--deck-status-success-text, #2e7d32);
   }
   &.unhealthy {
     color: var(--color-danger);
   }
   &.unknown {
-    color: var(--color-dovegray);
+    color: var(--deck-text-muted, #475569);
   }
 }
 
@@ -19,7 +19,7 @@
       top: 0;
     }
     .healthy {
-      color: var(--color-success);
+      color: var(--deck-status-success-text, #2e7d32);
     }
     .unhealthy {
       color: var(--color-alert);

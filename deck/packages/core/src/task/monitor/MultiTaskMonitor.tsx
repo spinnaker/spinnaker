@@ -1,9 +1,9 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { TaskMonitor } from './TaskMonitor';
 import { TaskMonitorError } from './TaskMonitorError';
 import { TaskMonitorStatus } from './TaskMonitorStatus';
+import { Modal } from '../../presentation/modal';
 
 import './multiTaskMonitor.component.less';
 
@@ -27,7 +27,7 @@ export const MultiTaskMonitor = ({ monitors = [], title, closeModal }: IMultiTas
 
   return (
     <div className="overlay overlay-modal multi-task-monitor">
-      <Modal.Header>
+      <Modal.Header closeButton={false}>
         <Modal.Title>{title}</Modal.Title>
       </Modal.Header>
       <Modal.Body>

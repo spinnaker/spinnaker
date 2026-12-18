@@ -13,9 +13,9 @@
 // limitations under the License.
 
 import React, { useState } from 'react';
-import { Modal } from 'react-bootstrap';
 
 import { ApiTokenService } from './ApiTokenService';
+import { Modal } from '../presentation/modal';
 
 export interface IRevokeApiTokenButtonProps {
   tokenId: string;

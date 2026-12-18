@@ -1,7 +1,6 @@
 import type { Formik, FormikProps } from 'formik';
 import { Form } from 'formik';
 import React from 'react';
-import { Modal, ModalFooter } from 'react-bootstrap';
 
 import type {
   Application,
@@ -13,7 +12,8 @@ import type {
 import {
   DeckRuntimeContext,
   FormikFormField,
-  ModalClose,
+  Modal,
+  ModalFooter,
   noop,
   NumberInput,
   ReactModal,
@@ -210,8 +210,7 @@ export class CloudFoundryResizeServerGroupModal extends React.Component<
           render={(formik) => {
             return (
               <>
-                <ModalClose dismiss={this.close} />
-                <Modal.Header>
+                <Modal.Header onClose={this.close}>
                   <Modal.Title>Resize {serverGroup.name}</Modal.Title>
                 </Modal.Header>
                 <Modal.Body>

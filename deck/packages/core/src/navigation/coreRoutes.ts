@@ -16,5 +16,4 @@ import '../search/infrastructure/infrastructure.states';
 import '../securityGroup/securityGroup.states';
 import '../serverGroup/serverGroup.states';
 import '../serverGroupManager/serverGroupManager.states';
-import '../styleguide/styleguide.states';
 import '../task/task.states';

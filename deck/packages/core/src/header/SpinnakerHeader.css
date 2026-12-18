@@ -1,39 +1,66 @@
 .spinnaker-header {
+  display: flex;
+  align-items: center;
   border-radius: 0;
   margin-bottom: 0;
   z-index: 25;
-  min-height: 40px;
+  min-height: 44px;
+  height: 44px;
   width: 100%;
+  max-width: none;
+  padding: 0 20px;
+}
+
+@media (min-width: 481px) {
+  .spinnaker-container .container.spinnaker-header {
+    padding: 0 20px;
+  }
+}
+
+.spinnaker-header::before,
+.spinnaker-header::after,
+.spinnaker-header .page-nav::before,
+.spinnaker-header .page-nav::after {
+  display: none;
 }
 
 .navbar-right {
   margin-left: auto;
 }
 
-.spinnaker-header .navbar-header .navbar-menu-icon {
+.spinnaker-header .navbar-header {
   display: flex;
-  justify-content: center;
-  min-width: 24px;
-  cursor: pointer;
-  width: 60px;
-  height: 40px !important;
-  cursor: pointer;
+  align-items: center;
+  float: none;
+  margin: 0;
+  height: 100%;
+}
+
+.spinnaker-header .navbar-header .navbar-menu-icon {
+  display: none;
 }
 
 .spinnaker-header .app-view-menu {
-  background-color: var(--color-accent-g2);
+  background-color: rgba(255, 255, 255, 0.08);
+  --color-primary: var(--color-white);
 }
 
 /* Menu toggles (user, theme, help) sit directly on the navbar; keep Bootstrap's .btn-default
-   hover/focus/open backgrounds from painting a box behind them. */
+   backgrounds from painting a solid box behind them while preserving subtle hover/focus pills. */
 .spinnaker-header .dropdown .dropdown-toggle.btn-default,
+.spinnaker-header .dropdown .dropdown-toggle.btn-default:active,
+.spinnaker-header .dropdown.open .dropdown-toggle.btn-default {
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: rgba(241, 245, 249, 0.92);
+}
+
 .spinnaker-header .dropdown .dropdown-toggle.btn-default:hover,
 .spinnaker-header .dropdown .dropdown-toggle.btn-default:focus,
-.spinnaker-header .dropdown .dropdown-toggle.btn-default:active,
-.spinnaker-header .dropdown.open .dropdown-toggle.btn-default,
 .spinnaker-header .dropdown.open .dropdown-toggle.btn-default:hover,
 .spinnaker-header .dropdown.open .dropdown-toggle.btn-default:focus {
-  background-color: transparent;
+  background-color: rgba(255, 255, 255, 0.08);
   border-color: transparent;
   box-shadow: none;
   color: var(--color-white);
@@ -43,8 +70,22 @@
   color: var(--color-text-on-dark);
 }
 
+.spinnaker-header .navbar-brand-logo {
+  display: inline-block;
+  width: 20px !important;
+  height: 20px !important;
+  flex: 0 0 20px;
+}
+
 .spinnaker-header .nav-layout {
   display: flex;
+}
+
+.spinnaker-header .nav-container.nav-items {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  height: 100%;
 }
 
 .spinnaker-header .nav-items {
@@ -52,17 +93,59 @@
   align-items: center;
 }
 
-.spinnaker-header .page-nav a.active,
-.spinnaker-header .page-nav a:active,
-.spinnaker-header .page-nav a:hover,
-.spinnaker-header .page-nav a:focus {
-  background-color: var(--color-primary-g1);
+.spinnaker-header .page-nav {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  margin: 0;
+  float: none;
+}
+
+.spinnaker-header .page-nav > li {
+  float: none;
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+.spinnaker-header .page-nav > li > a:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.spinnaker-header .page-nav > li > a:focus,
+.spinnaker-header .page-nav > li > a:active {
+  outline: none;
+  box-shadow: none;
+  background-color: transparent;
+}
+
+.spinnaker-header .page-nav > li > a:focus-visible {
+  outline: 2px solid var(--deck-focus-on-dark, #7dd3fc);
+  outline-offset: 1px;
+}
+
+.spinnaker-header .page-nav > li > a.active,
+.spinnaker-header .page-nav > li > a.active:hover,
+.spinnaker-header .page-nav > li > a.active:focus,
+.spinnaker-header .page-nav > li > a.active:active {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: var(--color-white);
+  font-weight: 600;
 }
 
 @media (max-width: 480px) {
-  .spinnaker-header .nav-items {
+  .spinnaker-header {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 0 10px;
+  }
+  .spinnaker-header .nav-items,
+  .spinnaker-header .nav-container.nav-items {
     flex-direction: column;
     align-items: flex-start;
+  }
+  .spinnaker-header .page-nav > li {
+    height: auto;
   }
   .spinnaker-header .nav-container {
     overflow: hidden;

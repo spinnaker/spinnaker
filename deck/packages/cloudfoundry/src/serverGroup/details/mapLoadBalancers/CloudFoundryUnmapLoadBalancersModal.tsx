@@ -1,7 +1,6 @@
 import type { Formik } from 'formik';
 import { Form } from 'formik';
 import React from 'react';
-import { Modal, ModalFooter } from 'react-bootstrap';
 
 import type {
   Application,
@@ -12,7 +11,8 @@ import type {
 } from '@spinnaker/core';
 import {
   DeckRuntimeContext,
-  ModalClose,
+  Modal,
+  ModalFooter,
   noop,
   ReactModal,
   SpinFormik,
@@ -118,8 +118,7 @@ export class CloudFoundryUnmapLoadBalancersModal extends React.Component<
           render={(formik) => {
             return (
               <>
-                <ModalClose dismiss={this.close} />
-                <Modal.Header>
+                <Modal.Header onClose={this.close}>
                   <Modal.Title>Unmap route from {serverGroup.name}</Modal.Title>
                 </Modal.Header>
                 <Modal.Body>

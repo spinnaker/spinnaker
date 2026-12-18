@@ -1,29 +1,134 @@
 @import (reference) '../../presentation/less/imports/commonImports.less';
 
 .global-search {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  height: 100%;
+  margin: 0 10px 0 auto;
+
+  @media (max-width: 480px) {
+    .spinnaker-header .page-nav > li& {
+      display: block;
+      align-self: stretch;
+      height: auto;
+      margin: 4px 0;
+    }
+  }
+
   form {
-    margin: 5px;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    align-items: center;
 
-    @media (min-width: 768px) {
-      padding: 0 15px;
+    .form-group {
+      margin: 0;
+      display: flex;
+      align-items: center;
     }
 
-    input[type='search'] {
-      width: 200px;
+    .input-group {
+      display: flex;
+      align-items: center;
+      position: relative;
+
+      input[type='search'] {
+        width: 240px;
+        height: 28px;
+        line-height: 28px;
+        border-radius: var(--deck-radius-sm, 4px);
+        background-color: var(--deck-search-bg, #0b1c2e);
+        border: 1px solid var(--deck-search-border, #2a4c72);
+        color: var(--color-white);
+        font-size: 12.5px;
+        padding: 0 28px 0 10px;
+        margin: 0;
+        transition: width 0.18s ease, background-color 0.15s ease, color 0.15s ease;
+
+        &::placeholder {
+          color: var(--deck-search-placeholder, #7ea3c7);
+        }
+
+        &:focus {
+          width: 300px;
+          background-color: var(--deck-search-focus-bg, #ffffff);
+          color: var(--deck-search-focus-text, #0f172a);
+          border-color: var(--color-accent);
+
+          &::placeholder {
+            color: var(--deck-text-subtle, #526277);
+          }
+        }
+      }
     }
   }
+
   .glyphicon-search {
-    color: var(--color-text-link);
+    color: var(--deck-search-placeholder, #7ea3c7);
+    font-size: 12px;
+    pointer-events: initial;
+
+    &.form-control-feedback {
+      position: absolute;
+      top: 50%;
+      right: 8px;
+      left: auto;
+      transform: translateY(-50%);
+      width: 16px;
+      height: 16px;
+      line-height: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
   }
+
   .spinner-section {
     min-height: 30px;
   }
+
+  @media (min-width: 481px) {
+    .navbar-inverse .navbar-nav &.open .dropdown-menu {
+      margin: 2px 0;
+      border-radius: 8px;
+    }
+  }
+
+  @media (min-width: 481px) and (max-width: 767px) {
+    .navbar-inverse .navbar-nav &.open .dropdown-menu {
+      position: absolute;
+      width: 400px;
+      background-color: var(--deck-surface, #ffffff);
+      border: 1px solid var(--deck-border, #d8e2ee);
+      box-shadow: var(--deck-shadow-lg, 0 10px 28px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06));
+
+      > li > a {
+        color: var(--color-black);
+        padding: 6px 15px;
+
+        &:hover,
+        &:focus {
+          color: var(--deck-accent-text, #0369a1);
+          background-color: var(--deck-surface-tint, #eff6ff);
+        }
+
+        &.query-match,
+        &.query-match:hover,
+        &.query-match:focus {
+          color: var(--color-white);
+          background-color: var(--color-primary-g1);
+        }
+      }
+    }
+  }
+
   .dropdown-menu {
     width: 400px;
-    top: 34px;
+    top: 38px;
+    left: auto;
     right: 0;
-    margin: 2px 19px;
-    border-radius: 0;
+    border-radius: 8px;
     z-index: 10001;
     overflow-y: auto;
 
@@ -63,8 +168,11 @@
         &.sublink {
           padding: 3px 4px;
         }
-        &.query-match {
+        &.query-match,
+        &.query-match:hover,
+        &.query-match:focus {
           background-color: var(--color-primary-g1);
+          color: var(--color-white);
         }
       }
       .sublink-label {
@@ -87,22 +195,24 @@
       max-height: 600px;
     }
   }
-  .glyphicon-search {
-    pointer-events: initial;
-  }
 }
 
 .global-search-header {
   top: 48px;
   margin-top: 10px;
-  border-bottom: 1px solid var(--color-alto);
+  background-color: var(--deck-surface, #ffffff);
+  border-bottom: 1px solid var(--deck-border, #d8e2ee);
+  padding: 10px 16px;
   h2 {
+    font-size: 18px;
     font-weight: 700;
+    color: var(--deck-heading, #132c47);
+    margin: 0;
   }
 }
 
 .keyboard-key {
   color: var(--color-alert);
-  font-family: monospace;
+  font-family: var(--deck-font-mono, monospace);
   font-weight: bold;
 }

@@ -1,15 +1,7 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { Application, IJob, IModalComponentProps } from '@spinnaker/core';
-import {
-  confirmNotManaged,
-  ModalClose,
-  ReactModal,
-  TaskExecutor,
-  TaskMonitor,
-  TaskMonitorWrapper,
-} from '@spinnaker/core';
+import { confirmNotManaged, Modal, ReactModal, TaskExecutor, TaskMonitor, TaskMonitorWrapper } from '@spinnaker/core';
 
 import { AwsModalFooter } from '../../../common/AwsModalFooter';
 import type { IAmazonServerGroupView } from '../../../domain';
@@ -146,8 +138,7 @@ export class EditScheduledActionsModal extends React.Component<
     return (
       <>
         <TaskMonitorWrapper monitor={this.state.taskMonitor} />
-        <ModalClose dismiss={dismissModal} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal}>
           <Modal.Title>Edit Scheduled Actions for {serverGroup.name}</Modal.Title>
         </Modal.Header>
         <Modal.Body className="container-fluid">
