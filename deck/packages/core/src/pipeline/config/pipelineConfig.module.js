@@ -10,5 +10,3 @@ import './validation/stageBeforeType.validator';
 import './validation/stageOrTriggerBeforeType.validator';
 import './validation/targetImpedance.validator';
 import './validation/upstreamVersionProvided.validator';
-
-import './pipelineConfig.less';

@@ -25,7 +25,6 @@
   "license": "ISC",
   "dependencies": {
     "@ampproject/remapping": "2.3.0",
-    "@spinnaker/styleguide": "^2.0.0",
     "@svgr/rollup": "^6.3.1",
     "autoprefixer": "^10.4.8",
     "comment-json": "^4.1.1",

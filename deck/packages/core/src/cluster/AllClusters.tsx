@@ -13,6 +13,8 @@ import { OnDemandClusterPicker } from './onDemand/OnDemandClusterPicker';
 import { ClusterState } from '../state';
 import { Spinner } from '../widgets';
 
+import './AllClusters.less';
+
 export interface IAllClustersProps {
   app: Application;
   initialized: boolean;
@@ -87,7 +89,7 @@ export function ClusterControls({ showInstancesToggle, sortFilter, updateCluster
   };
 
   return (
-    <div className="form-inline clearfix filters">
+    <div className="form-inline filters cluster-controls">
       <div className="form-group">
         <button
           aria-label="Edit multiple server groups"
@@ -100,7 +102,7 @@ export function ClusterControls({ showInstancesToggle, sortFilter, updateCluster
         </button>
       </div>
       <div className="form-group">
-        <label className="checkbox">Show </label>
+        <span className="cluster-controls-label">Show</span>
         {showInstancesToggle && (
           <div className="checkbox">
             <label>
@@ -203,15 +205,13 @@ export function AllClusters({ app, initialized, loadError }: IAllClustersProps) 
   return (
     <div className="main-content">
       {initialized && (
-        <div className="header row header-clusters">
-          <div className="col-lg-9 col-md-10 col-sm-10">
+        <>
+          <div className="header header-clusters cluster-toolbar-row">
             <ClusterControls
               showInstancesToggle={true}
               sortFilter={sortFilter}
               updateClusterGroups={updateClusterGroups}
             />
-          </div>
-          <div className="col-lg-3 col-md-2 col-sm-2">
             <div className="application-actions">
               <CreateServerGroupButton app={app} />
             </div>
@@ -219,7 +219,7 @@ export function AllClusters({ app, initialized, loadError }: IAllClustersProps) 
           {!dataSource.fetchOnDemand && (
             <FilterTags tags={tags} tagCleared={updateClusterGroups} clearFilters={clearFilters} />
           )}
-        </div>
+        </>
       )}
 
       {dataSource.fetchOnDemand && <OnDemandClusterPicker application={app} />}

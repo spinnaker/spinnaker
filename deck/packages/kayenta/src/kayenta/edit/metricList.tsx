@@ -92,7 +92,15 @@ function MetricList({
     },
     {
       label: 'Groups',
-      getContent: (metric) => <span>{metric.groups.join(', ')}</span>,
+      getContent: (metric) => (
+        <span className="kayenta-group-pills">
+          {metric.groups.map((group) => (
+            <span key={group} className="kayenta-group-pill">
+              {group}
+            </span>
+          ))}
+        </span>
+      ),
       hide: () => !showGroups,
     },
     {
@@ -118,7 +126,7 @@ function MetricList({
             Copy
           </button>
           <button
-            className="link"
+            className="link link-danger"
             data-id={metric.id}
             disabled={disableEdit || CanarySettings.disableConfigEdit}
             onClick={removeMetric}
@@ -141,7 +149,7 @@ function MetricList({
       ) : null}
       {changingGroupMetric && <ChangeMetricGroupModal metric={changingGroupMetric} />}
       <DisableableButton
-        className="passive self-left"
+        className="btn btn-sm btn-default kayenta-add-metric-btn self-left"
         data-group={selectedGroup}
         data-default={groupList[0]}
         data-metric-store={metricStore}
@@ -149,7 +157,7 @@ function MetricList({
         disabled={CanarySettings.disableConfigEdit}
         disabledStateKeys={[DISABLE_EDIT_CONFIG]}
       >
-        Add Metric
+        + Add Metric
       </DisableableButton>
     </>
   );

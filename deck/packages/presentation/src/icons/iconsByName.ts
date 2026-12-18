@@ -49,6 +49,7 @@ import { ReactComponent as play } from './vectors/play.svg';
 import { ReactComponent as securityGroup } from './vectors/securityGroup.svg';
 import { ReactComponent as servergroupAws } from './vectors/servergroupAws.svg';
 import { ReactComponent as spel } from './vectors/spel.svg';
+import { ReactComponent as spinnakerLogo } from './vectors/spinnakerLogo.svg';
 import { ReactComponent as toggleOff } from './vectors/toggleOff.svg';
 import { ReactComponent as toggleOn } from './vectors/toggleOn.svg';
 import { ReactComponent as trash } from './vectors/trash.svg';
@@ -239,6 +240,7 @@ export const iconsByName = {
   spMenuTimeline,
   spMenuZuul,
   spel,
+  spinnakerLogo,
   templateFull,
   templateS,
   templateWorkflow,
