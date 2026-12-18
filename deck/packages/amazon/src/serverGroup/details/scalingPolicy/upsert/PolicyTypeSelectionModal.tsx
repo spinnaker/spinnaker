@@ -1,7 +1,6 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
-import { HelpContentsRegistry, HelpField, ValidationMessage } from '@spinnaker/core';
+import { HelpContentsRegistry, HelpField, Modal, ValidationMessage } from '@spinnaker/core';
 
 export interface IPolicyTypeSelectionModalProps {
   showCallback: () => void;

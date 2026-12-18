@@ -1,13 +1,11 @@
 import { get } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { IPipeline, IPipelineLock } from '../../../../domain';
 import { HelpField } from '../../../../help';
-import { ModalClose } from '../../../../modal';
 import type { IModalComponentProps } from '../../../../presentation';
 import { CheckboxInput, FormField, TextInput } from '../../../../presentation';
-
+import { Modal } from '../../../../presentation/modal';
 import { PipelineConfigService } from '../../services/PipelineConfigService';
 
 export interface ILockPipelineModalProps extends IModalComponentProps {
@@ -39,8 +37,7 @@ export function LockPipelineModal(props: ILockPipelineModalProps) {
 
   return (
     <>
-      <ModalClose dismiss={dismissModal} />
-      <Modal.Header>
+      <Modal.Header onClose={dismissModal}>
         <Modal.Title>Really Lock Pipeline?</Modal.Title>
       </Modal.Header>
       <Modal.Body>

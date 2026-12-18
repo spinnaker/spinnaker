@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import React, { useState } from 'react';
-import { Modal } from 'react-bootstrap';
 import type { Option } from 'react-select';
 import Select from 'react-select';
 
@@ -24,6 +23,7 @@ import {
   bannerTextColorOptions,
 } from '../../application/config/customBanner/customBannerColors';
 import { Markdown } from '../../presentation/Markdown';
+import { Modal } from '../../presentation/modal';
 
 const MAX_ID_LENGTH = 64;
 const MAX_MESSAGE_LENGTH = 2000;
@@ -287,7 +287,7 @@ export function CreateEditBannerModal({ existing, onClose, onSaved }: ICreateEdi
             </button>
 
             {scheduleOpen && (
-              <div style={{ paddingLeft: 12, borderLeft: '3px solid #eee', marginTop: 8 }}>
+              <div style={{ paddingLeft: 12, borderLeft: '3px solid var(--deck-border-muted, #e2e8f0)', marginTop: 8 }}>
                 <div className="form-group" style={{ marginBottom: 8 }}>
                   <label htmlFor="banner-start">Activate at</label>
                   <input

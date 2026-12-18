@@ -4,7 +4,7 @@
   button {
     &[disabled] {
       cursor: not-allowed;
-      opacity: 0.4;
+      opacity: 0.45;
     }
   }
 
@@ -16,6 +16,37 @@
     position: inherit;
   }
 
+  .canary-config-page {
+    min-height: 0;
+    background-color: var(--color-alabaster);
+  }
+
+  .canary-config-layout {
+    display: flex;
+    align-items: stretch;
+    gap: 20px;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0 0 68px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .canary-config-sidebar {
+    width: 280px;
+    flex: 0 0 280px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .canary-config-main {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
   .list-detail {
     > .col-md-2,
     .col-md-10 {
@@ -24,55 +55,167 @@
     }
   }
 
-  .config-list {
-    ul {
-      max-height: calc(~'70vh - 44px'); // i.e., minus the footer.
-      overflow: auto;
-      @media screen and (max-height: 1000px) {
-        max-height: 55vh;
-      }
-
-      @media screen and (max-height: 700px) {
-        max-height: 45vh;
-      }
-    }
-  }
-
   .config-detail {
-    padding: 0 1rem 1rem;
-    margin-bottom: 40px;
+    padding: 0 4px 24px 0;
     overflow-y: auto;
+
     .config-detail-header {
-      padding: 5px 15px 7px 0;
-      .heading-1 {
-        margin: 3px 0 0 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding: 4px 2px 14px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--deck-border, #d8e2ee);
+
+      .config-detail-title-group {
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+
+      .config-detail-title {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 700;
+        line-height: 1.25;
+        color: var(--deck-heading, #132c47);
+        word-break: break-word;
+      }
+
+      .config-detail-meta {
+        margin-top: 4px;
+        font-size: 12px;
+        color: var(--deck-text-subtle, #526277);
+      }
+
+      .config-detail-actions {
+        flex: 0 0 auto;
+
+        .list-inline {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin: 0;
+          float: none !important;
+
+          > li {
+            padding: 0;
+          }
+        }
+
+        button.passive {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          height: 32px;
+          padding: 0 12px;
+          font-size: 12.5px;
+          font-weight: 500;
+          letter-spacing: 0;
+          text-transform: none;
+          background-color: var(--deck-btn-default-bg, #ffffff);
+          color: var(--deck-text-secondary, #1e293b);
+          border: 1px solid var(--deck-border-strong, #b0bfd1);
+          border-radius: var(--deck-radius-sm, 4px);
+          transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+
+          &:hover:not(:disabled) {
+            background-color: var(--deck-surface-tint, #eff6ff);
+            border-color: var(--color-accent);
+            color: var(--deck-accent-text, #0369a1);
+          }
+
+          i {
+            margin: 0;
+          }
+        }
       }
     }
 
     .config-detail-edit-warning {
-      padding: 12px;
-      margin-bottom: 12px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      border-radius: var(--deck-radius-md, 6px);
       i.fa {
-        color: var(--color-notice);
-        font-size: 32px;
+        color: var(--color-warning);
+        font-size: 18px;
       }
     }
 
     .contents .native-table-header {
-      padding-top: 10px;
+      padding-top: 8px;
     }
   }
 
   .group-tabs {
+    margin-bottom: 12px;
+
     .fas.fa-pencil-alt {
-      padding-left: 1rem;
-      font-size: smaller;
+      padding-left: 6px;
+      font-size: 11px;
       &.disabled {
         color: var(--color-accessory);
       }
     }
 
     .tabs-basic {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+      border-bottom: 1px solid var(--deck-border-muted, #e2e8f0);
+      padding-bottom: 0;
+
+      > li {
+        margin: 0;
+        padding: 8px 12px;
+        border-bottom: 2px solid transparent;
+        margin-bottom: -1px;
+        font-size: 12.5px;
+        font-weight: 500;
+        text-transform: none;
+        color: var(--deck-text-muted, #475569);
+        transition: color 120ms ease, border-color 120ms ease;
+
+        a {
+          color: inherit;
+          text-decoration: none;
+          text-transform: capitalize;
+        }
+
+        &:hover {
+          color: var(--deck-heading, #132c47);
+        }
+
+        &.selected {
+          border-bottom-color: var(--color-accent);
+          color: var(--deck-accent-text, #0369a1);
+          font-weight: 600;
+        }
+      }
+
+      button.passive {
+        margin-left: auto;
+        margin-bottom: 6px;
+        height: 28px;
+        padding: 0 10px;
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0;
+        text-transform: none;
+        background-color: var(--deck-btn-default-bg, #ffffff);
+        color: var(--deck-text-secondary, #1e293b);
+        border: 1px solid var(--deck-border-strong, #b0bfd1);
+        border-radius: var(--deck-radius-sm, 4px);
+
+        &:hover:not(:disabled) {
+          background-color: var(--deck-surface-tint, #eff6ff);
+          border-color: var(--color-accent);
+          color: var(--deck-accent-text, #0369a1);
+        }
+      }
+
       input {
         text-transform: none;
         font-weight: normal;
@@ -82,23 +225,35 @@
 
   .table-header {
     &.sticky-header {
-      background-color: var(--color-alabaster);
+      background-color: var(--deck-surface-subtle, #f8fafc);
     }
     h6 {
-      font-weight: 600;
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--deck-text-subtle, #526277);
     }
   }
 
   .table-row {
+    transition: background-color 100ms ease;
+
+    &:hover {
+      background-color: var(--deck-surface-hover, #f0f9ff);
+    }
+
     > div,
     > td {
-      padding: 0.8rem 0;
+      padding: 9px 10px;
+      font-size: 13px;
+      color: var(--deck-text-body, #243447);
+      vertical-align: middle;
     }
 
     i {
       &.fa,
       &.far {
-        padding: 0 0.5rem;
+        padding: 0 0.4rem;
         cursor: pointer;
         &.fa-edit,
         &.fa-folder {
@@ -114,7 +269,6 @@
       }
     }
 
-    // This is the wrapper around the change metric group folder icon.
     g {
       margin-top: -0.25rem;
       margin-right: 0.1rem;
@@ -123,15 +277,15 @@
 
   .table-header,
   .table-row {
-    border-bottom: 1px solid var(--color-divider);
+    border-bottom: 1px solid var(--deck-border-subtle, #f1f5f9);
     h6 {
-      margin-bottom: 5px;
+      margin: 0;
     }
     &.background-white {
-      background-color: var(--color-surface);
+      background-color: var(--deck-surface, #ffffff);
     }
     &.selected {
-      background-color: var(--color-accent-g2);
+      background-color: var(--deck-surface-tint, #eff6ff);
     }
   }
 
@@ -140,13 +294,13 @@
   .native-table-header {
     position: sticky;
     top: 0;
-    background-color: var(--color-alabaster);
-    // Borders don't work w/ position: sticky in this case
-    box-shadow: 0 1px 0 var(--color-divider);
-  }
-
-  .metric-list {
-    top: -10px;
+    padding: 8px 10px;
+    background-color: var(--deck-surface-subtle, #f8fafc);
+    box-shadow: 0 1px 0 var(--deck-border-muted, #e2e8f0);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--deck-text-subtle, #526277);
   }
 
   .header-transparent {
@@ -157,7 +311,7 @@
 
   .header-white {
     .native-table-header {
-      background-color: var(--color-surface);
+      background-color: var(--deck-surface-subtle, #f8fafc);
     }
   }
 

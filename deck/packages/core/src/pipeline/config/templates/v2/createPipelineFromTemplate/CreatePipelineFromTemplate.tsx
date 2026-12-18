@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button, Modal } from 'react-bootstrap';
+import { Button } from 'react-bootstrap';
 import type { Option } from 'react-select';
 import { from as observableFrom, Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
@@ -12,6 +12,7 @@ import type { IPipelineTemplateV2 } from '../../../../../domain/IPipelineTemplat
 import { SubmitButton } from '../../../../../modal/buttons/SubmitButton';
 import type { IRouterInjectedProps } from '../../../../../navigation/routerContext';
 import { withRouter } from '../../../../../navigation/routerContext';
+import { Modal } from '../../../../../presentation/modal';
 import { Spinner } from '../../../../../widgets/spinners/Spinner';
 
 import './createPipelineFromTemplate.less';

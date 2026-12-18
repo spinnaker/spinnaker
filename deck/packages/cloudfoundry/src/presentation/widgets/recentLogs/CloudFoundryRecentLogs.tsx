@@ -1,9 +1,9 @@
 import { bindAll } from 'lodash';
 import React from 'react';
-import { Button, Modal } from 'react-bootstrap';
+import { Button } from 'react-bootstrap';
 
 import type { IInstanceConsoleOutput } from '@spinnaker/core';
-import { InstanceReader } from '@spinnaker/core';
+import { InstanceReader, Modal } from '@spinnaker/core';
 
 export enum CloudFoundryRecentLogsType {
   APP = 'app',

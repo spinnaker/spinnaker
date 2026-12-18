@@ -1,12 +1,11 @@
 import { Form } from 'formik';
 import { pickBy } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import {
   FormikFormField,
   HelpField,
-  ModalClose,
+  Modal,
   noop,
   ReactModal,
   ReactSelectInput,
@@ -15,6 +14,7 @@ import {
   SubmitButton,
   TextInput,
 } from '@spinnaker/core';
+
 import type { IRedirectActionConfig } from '../../../domain';
 
 import './ConfigureConfigModal.css';
@@ -71,8 +71,7 @@ export class ConfigureRedirectConfigModal extends React.Component<IConfigureRedi
           onSubmit={this.submit}
           render={({ isValid }) => (
             <Form className="form-horizontal">
-              <ModalClose dismiss={this.close} />
-              <Modal.Header>
+              <Modal.Header onClose={this.close}>
                 <Modal.Title>
                   Configure Redirect <HelpField id="aws.loadBalancer.redirect" />
                 </Modal.Title>

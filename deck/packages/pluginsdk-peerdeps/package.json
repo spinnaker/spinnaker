@@ -30,7 +30,6 @@
     "@spinnaker/eslint-plugin": "3.0.2",
     "@spinnaker/pluginsdk": "*",
     "@spinnaker/presentation": "0.3.1",
-    "@spinnaker/styleguide": "^2.0.0",
     "@svgr/rollup": "^6.3.1",
     "@types/react": "~17.0.93",
     "@uirouter/core": "6.0.8",
@@ -62,9 +61,6 @@
       "dev": true
     },
     "@spinnaker/eslint-plugin": {
-      "dev": true
-    },
-    "@spinnaker/styleguide": {
       "dev": true
     },
     "@svgr/rollup": {
