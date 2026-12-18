@@ -30,6 +30,7 @@ import com.netflix.spinnaker.orca.pipeline.CompoundExecutionOperator
 import com.netflix.spinnaker.orca.pipeline.ExecutionRunner
 import com.netflix.spinnaker.orca.pipeline.StageDefinitionBuilderFactory
 import com.netflix.spinnaker.orca.pipeline.model.*
+import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionNotFoundException
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository
 import com.netflix.spinnaker.orca.pipeline.util.ContextParameterProcessor
 import com.netflix.spinnaker.orca.util.ExpressionUtils
@@ -430,6 +431,29 @@ class TaskControllerSpec extends Specification {
     0 * executionRepository._
 
     results.id == ['newer-2', 'newer-1']
+  }
+
+  void '/pipelines skips execution ids that are not found'() {
+    when:
+    def response = mockMvc.perform(get("/pipelines?executionIds=found-1,missing,found-2")).andReturn().response
+    List results = new ObjectMapper().readValue(response.contentAsString, List)
+
+    then:
+    1 * executionRepository.retrieve(ExecutionType.PIPELINE, "found-1", false) >> pipeline {
+      id = "found-1"
+      application = "test-app"
+    }
+    1 * executionRepository.retrieve(ExecutionType.PIPELINE, "missing", false) >> {
+      throw new ExecutionNotFoundException("No PIPELINE found for missing")
+    }
+    1 * executionRepository.retrieve(ExecutionType.PIPELINE, "found-2", false) >> pipeline {
+      id = "found-2"
+      application = "test-app"
+    }
+    0 * executionRepository._
+
+    response.status == 200
+    results.id == ['found-1', 'found-2']
   }
 
   void 'should update existing stage context'() {

@@ -244,13 +244,14 @@ class TaskController {
     if (executionIds) {
       List<String> ids = executionIds.split(',')
 
-      List<PipelineExecution> executions = Observable.fromIterable(ids.collect {
+      // Skip ids that aren't found, e.g. executions not yet visible on the read pool
+      List<PipelineExecution> executions = ids.findResults {
         try {
           executionRepository.retrieve(PIPELINE, it, false)
         } catch (ExecutionNotFoundException e) {
           null
         }
-      }).subscribeOn(Schedulers.io()).toList().blockingGet().findAll()
+      }
 
       if (!expand) {
         unexpandPipelineExecutions(executions)
