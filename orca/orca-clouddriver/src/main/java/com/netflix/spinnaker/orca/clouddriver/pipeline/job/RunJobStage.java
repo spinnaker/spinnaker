@@ -157,6 +157,7 @@ public class RunJobStage implements StageDefinitionBuilder, CancellableStage {
     context.remove("completionDetails");
     context.remove("propertyFileContents");
     context.remove("deploy.jobs");
+    context.remove("propertyFileCaptureRetries");
   }
 
   private Optional<RunJobStageDecorator> getCloudProviderDecorator(StageExecution stage) {

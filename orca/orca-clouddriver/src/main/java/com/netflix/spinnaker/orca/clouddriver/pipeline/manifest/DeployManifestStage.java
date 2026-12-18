@@ -77,6 +77,12 @@ public class DeployManifestStage extends ExpressionAwareStageDefinitionBuilder {
   }
 
   @Override
+  public void prepareStageForRestart(@Nonnull StageExecution stage) {
+    super.prepareStageForRestart(stage);
+    WaitForManifestStableTask.clearPropertyFileCapture(stage);
+  }
+
+  @Override
   public boolean processExpressions(
       @Nonnull StageExecution stage,
       @Nonnull ContextParameterProcessor contextParameterProcessor,
