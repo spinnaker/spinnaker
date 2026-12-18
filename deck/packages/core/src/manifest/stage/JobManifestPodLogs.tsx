@@ -3,12 +3,13 @@ import classNames from 'classnames';
 import DOMPurify from 'dompurify';
 import { bindAll } from 'lodash';
 import React from 'react';
-import { Button, Modal } from 'react-bootstrap';
+import { Button } from 'react-bootstrap';
 
 import type { IPodNameProvider } from '../PodNameProvider';
 import { SETTINGS } from '../../config/settings';
 import type { IInstanceConsoleOutput, IInstanceMultiOutputLog } from '../../instance/InstanceReader';
 import { InstanceReader } from '../../instance/InstanceReader';
+import { Modal } from '../../presentation/modal';
 
 // IJobManifestPodLogs is the data needed to get logs
 export interface IJobManifestPodLogsProps {

@@ -2,9 +2,16 @@
 
 .application {
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   flex: 1 1 auto;
   overflow-y: hidden;
+
+  .secondary-panel {
+    width: 100%;
+    max-width: none;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
 }
 
 .glyphicon-cloud {

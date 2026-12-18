@@ -1,14 +1,23 @@
 import { UIRouterContext } from '@uirouter/react';
 import React from 'react';
 import type { ModalProps } from 'react-bootstrap';
-import { Modal } from 'react-bootstrap';
 import ReactDOM from 'react-dom';
 
 import { DeckRuntimeContext } from '../bootstrap/DeckRuntimeContext';
 import type { DeckRuntimeServices } from '../bootstrap/DeckRuntimeServices';
-import type { IModalComponentProps } from './modal';
+import type { IModalComponentProps, IModalProps, ModalSize } from './modal';
+import { Modal } from './modal';
 import { getDirectRouter } from '../navigation/directRouter';
 import { diagnosticLogger } from '../utils/diagnosticLogger';
+
+const BS_SIZE_MAP: Record<string, ModalSize> = {
+  sm: 'sm',
+  small: 'sm',
+  md: 'md',
+  medium: 'md',
+  lg: 'lg',
+  large: 'lg',
+};
 
 /** An imperative service for showing a react component as a modal */
 export class ReactModal {
@@ -17,6 +26,18 @@ export class ReactModal {
 
   public static setDefaultRuntimeServices(runtimeServices: DeckRuntimeServices | null): void {
     this.defaultRuntimeServices = runtimeServices;
+  }
+
+  public static getDefaultRuntimeServices(): DeckRuntimeServices | null {
+    return this.defaultRuntimeServices;
+  }
+
+  public static registerActiveModal(entry: { dismiss: (reason?: unknown) => void; forceUnmount: () => void }): void {
+    this.activeModals.add(entry);
+  }
+
+  public static unregisterActiveModal(entry: { dismiss: (reason?: unknown) => void; forceUnmount: () => void }): void {
+    this.activeModals.delete(entry);
   }
 
   public static dismissAll(reason?: unknown): void {
@@ -31,30 +52,16 @@ export class ReactModal {
   }
 
   /**
-   * example:
-   * const MyComponent = ({ closeModal, dismissModal }) => {
-   *   <h1>Modal Contents!</h1>
-   *   <button onClick={() => closeModal('A')}>Choice A</button>
-   *   <button onClick={() => closeModal('B')}>Choice B</button>
-   *   <button onClick={() => dismissModal('cancelled')}>Cancel</button>
-   * }
-   *
-   * ...
-   *
-   * ModalService.show<string>(MyComponent).then(result => {
-   *   this.setState({ result });
-   * });
-   *
    * @param ModalComponent the component to be rendered inside a modal
    * @param componentProps to pass to the ModalComponent
-   * @param modalProps to pass to the Modal
+   * @param modalProps props to pass to the Modal
    * @param runtimeServices to provide to modal components that use Deck runtime services
    * @returns {Promise<T>}
    */
   public static show<P extends IModalComponentProps, T = any>(
     ModalComponent: React.ComponentType<P>,
     componentProps?: P,
-    modalProps?: Partial<ModalProps>,
+    modalProps?: Partial<ModalProps> & Partial<IModalProps>,
     runtimeServices?: DeckRuntimeServices,
   ): Promise<T> {
     const modalRuntimeServices = runtimeServices ?? this.defaultRuntimeServices;
@@ -144,10 +151,34 @@ export class ReactModal {
       const handleDismiss = destroy(reject);
       const activeModal = { dismiss: handleDismiss, forceUnmount };
 
+      const resolvedSize = modalProps?.size ?? (modalProps?.bsSize ? BS_SIZE_MAP[modalProps.bsSize] : undefined);
+      const handleRequestClose = () => {
+        if (modalProps?.onRequestClose) {
+          modalProps.onRequestClose();
+        } else if (modalProps?.onHide) {
+          modalProps.onHide();
+        } else {
+          handleDismiss();
+        }
+      };
+
       function render() {
         const router = getDirectRouter();
         const modal = (
-          <Modal show={show} {...(modalProps as ModalProps)} onExited={onExited}>
+          <Modal
+            isOpen={show}
+            size={resolvedSize}
+            maxWidth={modalProps?.maxWidth}
+            className={modalProps?.className}
+            dialogClassName={modalProps?.dialogClassName}
+            backdrop={modalProps?.backdrop ?? 'static'}
+            keyboard={modalProps?.keyboard ?? false}
+            animation={modalProps?.animation}
+            closeOnBackdropClick={modalProps?.closeOnBackdropClick}
+            closeOnEscape={modalProps?.closeOnEscape}
+            onRequestClose={handleRequestClose}
+            onExited={onExited}
+          >
             <ModalComponent {...componentProps} dismissModal={handleDismiss} closeModal={handleClose} />
           </Modal>
         );

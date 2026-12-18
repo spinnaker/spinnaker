@@ -1,11 +1,9 @@
 import { get } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { IPipeline } from '../../../../domain';
-import { ModalClose } from '../../../../modal';
 import type { IModalComponentProps } from '../../../../presentation';
-
+import { Modal } from '../../../../presentation/modal';
 import { PipelineConfigService } from '../../services/PipelineConfigService';
 
 export interface IEnablePipelineModalProps extends IModalComponentProps {
@@ -29,8 +27,7 @@ export function EnablePipelineModal(props: IEnablePipelineModalProps) {
 
   return (
     <>
-      <ModalClose dismiss={dismissModal} />
-      <Modal.Header>
+      <Modal.Header onClose={dismissModal}>
         <h3>Really Enable Pipeline?</h3>
       </Modal.Header>
       <Modal.Body>

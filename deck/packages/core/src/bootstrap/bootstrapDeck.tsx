@@ -6,8 +6,14 @@ import '@fortawesome/fontawesome-free/css/fontawesome.css';
 import 'react-select/dist/react-select.css';
 import 'react-virtualized/styles.css';
 import 'react-virtualized-select/styles.css';
-import '@spinnaker/styleguide/public/styleguide.min.css';
-import 'source-sans/source-sans-3.css';
+import '@fontsource/ibm-plex-sans/300.css';
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/ibm-plex-sans/700.css';
+import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/ibm-plex-mono/500.css';
+import '@fontsource/ibm-plex-mono/600.css';
 import '../fonts/icons.css';
 
 import { UIRouterContext, UIRouterReact } from '@uirouter/react';

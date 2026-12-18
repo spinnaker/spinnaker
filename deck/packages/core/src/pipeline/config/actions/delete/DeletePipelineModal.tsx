@@ -1,12 +1,11 @@
 import { useRouter } from '@uirouter/react';
 import { get, isEmpty, set } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { Application } from '../../../../application';
 import type { IPipeline } from '../../../../domain';
-import { ModalClose } from '../../../../modal';
 import type { IModalComponentProps } from '../../../../presentation';
+import { Modal } from '../../../../presentation/modal';
 import { PipelineConfigService } from '../../services/PipelineConfigService';
 import { diagnosticLogger } from '../../../../utils/diagnosticLogger';
 
@@ -57,8 +56,7 @@ export function DeletePipelineModal(props: IDeletePipelineModalProps) {
 
   return (
     <>
-      <ModalClose dismiss={dismissModal} />
-      <Modal.Header>
+      <Modal.Header onClose={dismissModal}>
         <Modal.Title>Really Delete {pipeline.strategy === true ? 'Strategy' : 'Pipeline'}?</Modal.Title>
       </Modal.Header>
       <Modal.Body>

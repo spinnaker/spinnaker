@@ -1,11 +1,10 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { Application, IModalComponentProps, IRouterInjectedProps } from '@spinnaker/core';
 import {
   AccountService,
   LoadBalancerWriter,
-  ModalClose,
+  Modal,
   NameUtils,
   nativePromiseService,
   NetworkReader,
@@ -777,8 +776,7 @@ export class AzureLoadBalancerModalComponent extends React.Component<
     return (
       <>
         <TaskMonitorWrapper monitor={taskMonitor} />
-        <ModalClose dismiss={dismissModal} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal}>
           <Modal.Title>
             {isNew ? `Create New ${loadBalancerType}` : `Edit ${loadBalancerType} ${loadBalancer.name}`}
           </Modal.Title>

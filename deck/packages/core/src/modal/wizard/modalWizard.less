@@ -1,21 +1,44 @@
 @import (reference) '../../presentation/less/imports/commonImports.less';
 
-@indicator-size: 14px;
+@indicator-size: 10px;
 @indicator-radius: @indicator-size / 2;
 
 .wizard-modal {
+  .ModalHeader,
   .modal-header {
-    /* Set to keep sticky section headings beneath modal header*/
+    /* Set to keep sticky section headings beneath modal header */
     position: relative;
     z-index: 5;
   }
+
+  .wizard-modal-body {
+    padding: 0;
+
+    > .row {
+      margin: 0;
+      display: flex;
+      min-height: 0;
+    }
+
+    > .row > .col-md-3 {
+      padding: 12px 10px;
+      background-color: var(--deck-surface-subtle, #f8fafc);
+      border-right: 1px solid var(--deck-border-muted, #e2e8f0);
+    }
+
+    > .row > .col-md-9 {
+      padding: 0;
+      flex: 1 1 auto;
+    }
+  }
+
   ul.wizard-navigation {
     margin: 0;
     padding: 0;
     list-style-type: none;
     height: auto;
     position: relative;
-    background-color: var(--color-surface);
+    background-color: transparent;
     z-index: 5;
 
     .clearfix();
@@ -24,29 +47,34 @@
       width: 100%;
       text-align: left;
       padding: 0;
+      margin-bottom: 2px;
+      border-radius: 5px;
       position: relative;
       a {
-        color: var(--color-dovegray);
+        color: var(--deck-text-muted, #475569);
         display: block;
-        line-height: 15px;
+        font-size: 13px;
+        line-height: 18px;
         text-decoration: none;
-        text-transform: uppercase;
-        transition: 0.25s;
+        text-transform: none;
+        transition: color 120ms ease, background-color 120ms ease;
         width: 100%;
-        font-weight: normal;
-        padding: 10px 5px 10px 32px;
+        font-weight: 500;
+        padding: 8px 10px 8px 28px;
+        border-radius: 5px;
       }
       a:before {
         position: absolute;
         left: 10px;
-        top: 10px;
+        top: 12px;
         width: @indicator-size;
         height: @indicator-size;
         border-radius: 100%;
-        background-color: transparent;
+        background-color: var(--deck-border-strong, #b0bfd1);
         content: '';
-        transition: 0.25s;
-        font-size: 110%;
+        transition: background-color 120ms ease;
+        font-size: 12px;
+        line-height: 1;
         font-family: 'Glyphicons Halflings';
       }
 
@@ -58,16 +86,15 @@
       &.default {
         pointer-events: auto;
         a:before {
-          background-color: var(--color-fill-dovegray);
+          background-color: var(--deck-border-strong, #b0bfd1);
         }
       }
       &.current,
       &:hover,
       &:active {
-        transition: 0.25s;
-        background-color: var(--color-cirrus);
+        background-color: var(--deck-surface-tint, #eff6ff);
         a {
-          color: var(--color-mineshaft);
+          color: var(--deck-accent-text, #0369a1);
           font-weight: 600;
         }
         a:before {
@@ -79,12 +106,13 @@
         a:before {
           color: var(--color-danger);
           background-color: transparent;
+          top: 11px;
           content: '\e088';
         }
       }
       &.waiting {
         a:before {
-          background-color: var(--color-seashell);
+          background-color: var(--deck-border-muted, #e2e8f0);
         }
       }
     }
@@ -94,14 +122,19 @@
     overflow-y: auto;
     overflow-x: hidden;
     clear: both;
+    padding: 16px 20px;
     max-height: calc(~'100vh - 215px');
     .wizard-subheading {
       padding: 0;
       h4 {
-        padding: 10px;
+        padding: 8px 12px;
         margin-bottom: 0;
-        color: var(--color-text-primary);
-        background-color: var(--color-accent-g2);
+        font-size: 13.5px;
+        font-weight: 700;
+        color: var(--deck-heading, #132c47);
+        background-color: var(--deck-surface-subtle, #f8fafc);
+        border: 1px solid var(--deck-border-muted, #e2e8f0);
+        border-radius: var(--deck-radius-sm, 4px);
         @media (max-width: 992px) {
           padding-left: 0;
           &:before {
