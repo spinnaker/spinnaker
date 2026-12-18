@@ -61,6 +61,7 @@ public class WaitOnJobCompletion implements CloudProviderAware, OverridableTimeo
   Front50Service front50Service
 
   static final String REFRESH_TYPE = "Job"
+  static final String CONTEXT_KEY_CAPTURE_RETRIES = "propertyFileCaptureRetries"
   /**
    * Extra time to pad the timing supplied by the job provider.
    * E.g. if the job runner says this task is limited to 50minutes we will wait 50m + 5m(padding),
@@ -190,6 +191,13 @@ public class WaitOnJobCompletion implements CloudProviderAware, OverridableTimeo
             // SUCCEEDED + empty is a contract violation (propertyFile set but no job output) -> throw.
             // TERMINAL + empty stays silent so processFailure() below can surface the real cause.
             if (status == ExecutionStatus.SUCCEEDED) {
+              Throwable failure = fetched.failure()
+              int retries = readCaptureRetries(stage, name)
+              if (KubernetesJobLogCapturer.isRetryableClouddriverError(failure) &&
+                  retries < KubernetesJobLogCapturer.MAX_CAPTURE_RETRIES) {
+                updateStageContext(stage, [(CONTEXT_KEY_CAPTURE_RETRIES): [job: name, attempts: retries + 1]])
+                throw failure
+              }
               String errorSuffix = fetched.error() != null ? ". Error: ${fetched.error()}" : ""
               throw new ConfigurationException("Expected properties file: ${stage.context.propertyFile} in " +
                   "job: ${name}, application: ${appName}, location: ${location}, account: ${account} " +
@@ -199,6 +207,7 @@ public class WaitOnJobCompletion implements CloudProviderAware, OverridableTimeo
                 " in application: ${appName}, in account: ${account}, location: ${location}." +
                 " It is either missing, empty or contains invalid syntax")
           } else {
+            clearCaptureRetries(stage)
             outputs << fetched.properties()
             outputs.propertyFileContents = fetched.properties()
           }
@@ -221,6 +230,24 @@ public class WaitOnJobCompletion implements CloudProviderAware, OverridableTimeo
         .context(outputs)
         .outputs(filteredOutputs)
         .build()
+  }
+
+  /**
+   * Retries are recorded against the job name so a counter left over from a previous run of a
+   * restarted stage is ignored once the stage launches a different job.
+   */
+  private static int readCaptureRetries(StageExecution stage, String jobName) {
+    def stored = stage.context[CONTEXT_KEY_CAPTURE_RETRIES]
+    if (stored instanceof Map && stored.job == jobName && stored.attempts instanceof Number) {
+      return ((Number) stored.attempts).intValue()
+    }
+    return 0
+  }
+
+  private void clearCaptureRetries(StageExecution stage) {
+    if (stage.context.remove(CONTEXT_KEY_CAPTURE_RETRIES) != null) {
+      repository.storeStage(stage)
+    }
   }
 
   private Boolean applicationExists(String appName) {

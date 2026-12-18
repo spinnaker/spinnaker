@@ -19,6 +19,7 @@ package com.netflix.spinnaker.orca.clouddriver.tasks.job;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -33,6 +34,7 @@ import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerHttpException;
 import com.netflix.spinnaker.orca.clouddriver.KatoRestService;
 import com.netflix.spinnaker.orca.clouddriver.config.TaskConfigurationProperties;
 import com.netflix.spinnaker.orca.clouddriver.config.tasks.RetryConfig;
+import java.util.HashMap;
 import java.util.Map;
 import okhttp3.MediaType;
 import okhttp3.ResponseBody;
@@ -92,6 +94,42 @@ class KubernetesJobLogCapturerTest {
   }
 
   @Test
+  void primaryResultWithNullValue_dropsNullEntry() {
+    Map<String, Object> raw = new HashMap<>();
+    raw.put("tag", "v1");
+    raw.put("note", null);
+    when(kato.getFileContents(eq(APP), eq(ACCOUNT), eq(NAMESPACE), eq(JOB_ID), eq(CONTAINER)))
+        .thenReturn(Calls.response(raw));
+
+    KubernetesJobLogCapturer.FetchResult result =
+        capturer.capture(APP, ACCOUNT, NAMESPACE, JOB_ID, CONTAINER);
+
+    assertEquals(Map.of("tag", "v1"), result.properties());
+  }
+
+  @Test
+  void podFallbackResultWithNullValue_dropsNullEntry() {
+    when(kato.getFileContents(any(), any(), any(), any(), any()))
+        .thenReturn(Calls.response(Map.of()));
+    String jobJson =
+        "{\"provider\":\"kubernetes\",\"pods\":[{\"name\":\"test-pod-xyz\","
+            + "\"status\":{\"phase\":\"Succeeded\"}}]}";
+    when(kato.collectJob(eq(APP), eq(ACCOUNT), eq(NAMESPACE), eq(JOB_ID)))
+        .thenReturn(Calls.response(jsonResponseBody(jobJson)));
+    Map<String, Object> raw = new HashMap<>();
+    raw.put("tag", "v1");
+    raw.put("note", null);
+    when(kato.getFileContentsFromKubernetesPod(
+            eq(APP), eq(ACCOUNT), eq(NAMESPACE), eq("test-pod-xyz"), eq(CONTAINER)))
+        .thenReturn(Calls.response(raw));
+
+    KubernetesJobLogCapturer.FetchResult result =
+        capturer.capture(APP, ACCOUNT, NAMESPACE, JOB_ID, CONTAINER);
+
+    assertEquals(Map.of("tag", "v1"), result.properties());
+  }
+
+  @Test
   void primaryEmpty_podFallbackSucceeds_returnsProperties() {
     when(kato.getFileContents(any(), any(), any(), any(), any()))
         .thenReturn(Calls.response(Map.of()));
@@ -125,6 +163,7 @@ class KubernetesJobLogCapturerTest {
     assertTrue(result.properties().isEmpty());
     // No real fetch failure — just a Job that emitted nothing. error stays null.
     assertNull(result.error());
+    assertNull(result.failure());
   }
 
   @Test
@@ -140,6 +179,68 @@ class KubernetesJobLogCapturerTest {
     assertTrue(result.properties().isEmpty());
     assertNotNull(result.error(), "Real fetch failure must surface in error");
     assertTrue(result.error().contains("RuntimeException"));
+    assertNotNull(result.failure());
+  }
+
+  @Test
+  void podFallbackThrows_failureCarriesFallbackException() {
+    when(kato.getFileContents(any(), any(), any(), any(), any()))
+        .thenReturn(Calls.response(Map.of()));
+    String jobJson =
+        "{\"provider\":\"kubernetes\",\"pods\":[{\"name\":\"test-pod-xyz\","
+            + "\"status\":{\"phase\":\"Succeeded\"}}]}";
+    when(kato.collectJob(any(), any(), any(), any()))
+        .thenReturn(Calls.response(jsonResponseBody(jobJson)));
+    SpinnakerHttpException unavailable = makeSpinnakerHttpException(503);
+    when(kato.getFileContentsFromKubernetesPod(any(), any(), any(), any(), any()))
+        .thenThrow(unavailable);
+
+    KubernetesJobLogCapturer.FetchResult result =
+        capturer.capture(APP, ACCOUNT, NAMESPACE, JOB_ID, CONTAINER);
+
+    assertTrue(result.properties().isEmpty());
+    assertTrue(result.error().contains("503"), "Got: " + result.error());
+    assertSame(unavailable, result.failure());
+  }
+
+  @Test
+  void primaryAndPodFallbackThrow_errorDescribesPrimary_failureIsFallback() {
+    SpinnakerHttpException badRequest = makeSpinnakerHttpException(400);
+    when(kato.getFileContents(any(), any(), any(), any(), any())).thenThrow(badRequest);
+    String jobJson =
+        "{\"provider\":\"kubernetes\",\"pods\":[{\"name\":\"test-pod-xyz\","
+            + "\"status\":{\"phase\":\"Succeeded\"}}]}";
+    when(kato.collectJob(any(), any(), any(), any()))
+        .thenReturn(Calls.response(jsonResponseBody(jobJson)));
+    SpinnakerHttpException unavailable = makeSpinnakerHttpException(503);
+    when(kato.getFileContentsFromKubernetesPod(any(), any(), any(), any(), any()))
+        .thenThrow(unavailable);
+
+    KubernetesJobLogCapturer.FetchResult result =
+        capturer.capture(APP, ACCOUNT, NAMESPACE, JOB_ID, CONTAINER);
+
+    assertTrue(result.error().contains("400"), "Got: " + result.error());
+    assertSame(unavailable, result.failure());
+  }
+
+  @Test
+  void primaryThrows_podFallbackSucceeds_clearsFailure() {
+    when(kato.getFileContents(any(), any(), any(), any(), any()))
+        .thenThrow(makeSpinnakerHttpException(400));
+    String jobJson =
+        "{\"provider\":\"kubernetes\",\"pods\":[{\"name\":\"test-pod-xyz\","
+            + "\"status\":{\"phase\":\"Succeeded\"}}]}";
+    when(kato.collectJob(any(), any(), any(), any()))
+        .thenReturn(Calls.response(jsonResponseBody(jobJson)));
+    when(kato.getFileContentsFromKubernetesPod(any(), any(), any(), any(), any()))
+        .thenReturn(Calls.response(Map.of("imageTag", "1.2.3")));
+
+    KubernetesJobLogCapturer.FetchResult result =
+        capturer.capture(APP, ACCOUNT, NAMESPACE, JOB_ID, CONTAINER);
+
+    assertEquals(Map.of("imageTag", "1.2.3"), result.properties());
+    assertNull(result.error());
+    assertNull(result.failure());
   }
 
   @Test
@@ -229,6 +330,7 @@ class KubernetesJobLogCapturerTest {
     assertTrue(result.properties().isEmpty());
     assertNotNull(result.error());
     assertTrue(result.error().contains("RuntimeException"));
+    assertNotNull(result.failure());
     verify(kato, never()).collectJob(any(), any(), any(), any());
     verify(kato, never()).getFileContentsFromKubernetesPod(any(), any(), any(), any(), any());
   }

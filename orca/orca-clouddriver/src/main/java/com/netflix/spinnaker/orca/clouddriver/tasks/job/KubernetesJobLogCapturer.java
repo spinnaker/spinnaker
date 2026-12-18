@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.kork.core.RetrySupport;
 import com.netflix.spinnaker.kork.retrofit.Retrofit2SyncCall;
 import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerHttpException;
+import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerNetworkException;
 import com.netflix.spinnaker.orca.clouddriver.KatoRestService;
 import com.netflix.spinnaker.orca.clouddriver.config.TaskConfigurationProperties;
 import com.netflix.spinnaker.orca.clouddriver.config.tasks.RetryConfig;
@@ -30,6 +31,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.annotation.Nullable;
 import okhttp3.ResponseBody;
 import org.slf4j.Logger;
@@ -57,6 +59,10 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class KubernetesJobLogCapturer {
+  /** Max polls a stage re-attempts a property file capture after a retryable clouddriver error. */
+  public static final int MAX_CAPTURE_RETRIES = 6;
+
+  private static final Set<Integer> RETRYABLE_HTTP_STATUSES = Set.of(429, 502, 503, 504);
 
   private final Logger log = LoggerFactory.getLogger(getClass());
 
@@ -115,7 +121,7 @@ public class KubernetesJobLogCapturer {
         taskConfigurationProperties.getWaitOnJobCompletionTask().getFileContentRetry();
 
     Map<String, Object> properties = new HashMap<>();
-    String primaryError = null;
+    Exception primaryFailure = null;
     try {
       retrySupport.retry(
           () -> {
@@ -123,35 +129,47 @@ public class KubernetesJobLogCapturer {
                 Retrofit2SyncCall.execute(
                     katoRestService.getFileContents(
                         appName, account, location, jobId, propertyFile));
-            if (result != null) {
-              properties.putAll(result);
-            }
+            putNonNull(properties, result);
             return null;
           },
           retry.getMaxAttempts(),
           Duration.ofMillis(retry.getBackOffInMs()),
           retry.isExponentialBackoffEnabled());
     } catch (Exception e) {
-      primaryError = describeError(e);
+      primaryFailure = e;
       logFetchError(e, "getFileContents", jobId, account, location, propertyFile);
     }
 
     if (!properties.isEmpty()) {
-      return new FetchResult(properties, null);
+      return new FetchResult(properties, null, null);
     }
 
     if (!tryPodFallback) {
-      return new FetchResult(properties, primaryError);
+      return failed(properties, primaryFailure, null);
     }
 
-    String fallbackError =
+    Exception fallbackFailure =
         tryPodFallback(
             appName, account, location, jobId, propertyFile, retry, properties, knownJobStatus);
     if (!properties.isEmpty()) {
-      return new FetchResult(properties, null);
+      return new FetchResult(properties, null, null);
     }
 
-    return new FetchResult(properties, primaryError != null ? primaryError : fallbackError);
+    return failed(properties, primaryFailure, fallbackFailure);
+  }
+
+  /**
+   * {@code error} keeps the primary failure (the more user-relevant message); {@code failure} keeps
+   * the most recent one, since that is the call whose transient error is worth retrying.
+   */
+  private static FetchResult failed(
+      Map<String, Object> properties,
+      @Nullable Exception primaryFailure,
+      @Nullable Exception fallbackFailure) {
+    Exception describedFailure = primaryFailure != null ? primaryFailure : fallbackFailure;
+    Exception lastFailure = fallbackFailure != null ? fallbackFailure : primaryFailure;
+    return new FetchResult(
+        properties, describedFailure != null ? describeError(describedFailure) : null, lastFailure);
   }
 
   // --- pod-level fallback --------------------------------------------------------------------
@@ -182,7 +200,8 @@ public class KubernetesJobLogCapturer {
    * and the multi-Succeeded-pod case isn't expected in practice for the configurations this
    * fallback was designed to rescue.
    */
-  private String tryPodFallback(
+  @Nullable
+  private Exception tryPodFallback(
       String appName,
       String account,
       String namespace,
@@ -197,7 +216,7 @@ public class KubernetesJobLogCapturer {
         jobStatus = collectJobStatus(appName, account, namespace, jobId, retry);
       } catch (Exception e) {
         logFetchError(e, "collectJob (pod fallback)", jobId, account, namespace, propertyFile);
-        return describeError(e);
+        return e;
       }
     }
     if (jobStatus == null || !"kubernetes".equals(jobStatus.getOrDefault("provider", "unknown"))) {
@@ -215,9 +234,7 @@ public class KubernetesJobLogCapturer {
                 Retrofit2SyncCall.execute(
                     katoRestService.getFileContentsFromKubernetesPod(
                         appName, account, namespace, podName, propertyFile));
-            if (result != null) {
-              propertiesOut.putAll(result);
-            }
+            putNonNull(propertiesOut, result);
             return null;
           },
           retry.getMaxAttempts(),
@@ -226,8 +243,21 @@ public class KubernetesJobLogCapturer {
       return null;
     } catch (Exception e) {
       logFetchError(e, "getFileContentsFromKubernetesPod", jobId, account, namespace, propertyFile);
-      return describeError(e);
+      return e;
     }
+  }
+
+  // Task.filterContextOutputs collects into a Collectors.toMap, which throws on null values.
+  private static void putNonNull(Map<String, Object> target, @Nullable Map<String, Object> source) {
+    if (source == null) {
+      return;
+    }
+    source.forEach(
+        (key, value) -> {
+          if (value != null) {
+            target.put(key, value);
+          }
+        });
   }
 
   private Map<String, Object> collectJobStatus(
@@ -325,9 +355,22 @@ public class KubernetesJobLogCapturer {
     return e.toString();
   }
 
+  // Mirrors what SpinnakerServerExceptionHandler retries for GETs; anything else would just fail
+  // the task with a raw clouddriver error instead of an actionable one.
+  public static boolean isRetryableClouddriverError(@Nullable Throwable e) {
+    if (e instanceof SpinnakerNetworkException) {
+      return true;
+    }
+    return e instanceof SpinnakerHttpException
+        && RETRYABLE_HTTP_STATUSES.contains(((SpinnakerHttpException) e).getResponseCode());
+  }
+
   /**
    * @param error non-null only on a real fetch failure (not on a Job that legitimately emitted no
    *     properties).
+   * @param failure the exception behind a real fetch failure; non-null exactly when {@code error}
+   *     is. Lets callers rethrow transient errors so the task can be retried.
    */
-  public record FetchResult(Map<String, Object> properties, String error) {}
+  public record FetchResult(
+      Map<String, Object> properties, @Nullable String error, @Nullable Throwable failure) {}
 }

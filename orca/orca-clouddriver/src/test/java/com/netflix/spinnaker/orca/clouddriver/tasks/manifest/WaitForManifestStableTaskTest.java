@@ -18,19 +18,27 @@ package com.netflix.spinnaker.orca.clouddriver.tasks.manifest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.netflix.spinnaker.kork.core.RetrySupport;
 import com.netflix.spinnaker.kork.exceptions.ConfigurationException;
+import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerHttpException;
 import com.netflix.spinnaker.orca.api.pipeline.TaskResult;
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus;
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType;
+import com.netflix.spinnaker.orca.clouddriver.KatoRestService;
 import com.netflix.spinnaker.orca.clouddriver.OortService;
+import com.netflix.spinnaker.orca.clouddriver.config.TaskConfigurationProperties;
+import com.netflix.spinnaker.orca.clouddriver.config.tasks.RetryConfig;
 import com.netflix.spinnaker.orca.clouddriver.model.Manifest;
 import com.netflix.spinnaker.orca.clouddriver.tasks.job.KubernetesJobLogCapturer;
 import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl;
@@ -39,11 +47,17 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import okhttp3.MediaType;
+import okhttp3.ResponseBody;
 import org.assertj.core.api.AssertionsForClassTypes;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import retrofit2.Response;
+import retrofit2.Retrofit;
+import retrofit2.converter.jackson.JacksonConverterFactory;
 import retrofit2.mock.Calls;
 
 final class WaitForManifestStableTaskTest {
@@ -57,7 +71,12 @@ final class WaitForManifestStableTaskTest {
 
   /** Capture is gated on {@code propertyFile} in stage context, so the mock helper is never hit. */
   private WaitForManifestStableTask newTask(OortService oortService) {
-    return new WaitForManifestStableTask(oortService, mock(KubernetesJobLogCapturer.class));
+    return newTask(oortService, mock(KubernetesJobLogCapturer.class));
+  }
+
+  private static WaitForManifestStableTask newTask(
+      OortService oortService, KubernetesJobLogCapturer capturer) {
+    return new WaitForManifestStableTask(oortService, capturer, new TaskConfigurationProperties());
   }
 
   @Test
@@ -464,13 +483,13 @@ final class WaitForManifestStableTaskTest {
   private static final String CAPTURE_JOB_KEY = CAPTURE_NAMESPACE + "/" + CAPTURE_JOB_NAME;
 
   private static final KubernetesJobLogCapturer.FetchResult FETCH_EMPTY =
-      new KubernetesJobLogCapturer.FetchResult(Map.of(), null);
+      new KubernetesJobLogCapturer.FetchResult(Map.of(), null, null);
 
   @Test
   void capture_noPropertyFile_doesNotCallCapturer() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(/* propertyFile= */ null, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
     stubStableManifest(oortService, CAPTURE_JOB_ID);
@@ -485,7 +504,7 @@ final class WaitForManifestStableTaskTest {
   void capture_noJobInManifests_doesNotCallCapturer() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, "deployment my-deployment");
     stubStableManifest(oortService, "deployment my-deployment");
@@ -500,7 +519,7 @@ final class WaitForManifestStableTaskTest {
   void capture_singleJob_withProperties_writesFlattenedAndKeyedOutputs() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
     stubStableManifest(oortService, CAPTURE_JOB_ID);
@@ -514,7 +533,7 @@ final class WaitForManifestStableTaskTest {
             eq(CAPTURE_CONTAINER),
             any(),
             anyBoolean()))
-        .thenReturn(new KubernetesJobLogCapturer.FetchResult(properties, null));
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(properties, null, null));
 
     TaskResult result = task.execute(stage);
 
@@ -558,7 +577,7 @@ final class WaitForManifestStableTaskTest {
   void capture_singleJob_emptyOutput_defaultLenient_succeedsWithNoProperties() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
     stubStableManifest(oortService, CAPTURE_JOB_ID);
@@ -571,15 +590,19 @@ final class WaitForManifestStableTaskTest {
     assertEquals(ExecutionStatus.SUCCEEDED, result.getStatus());
     assertNull(result.getContext().get("propertyFileContents"));
     assertNull(result.getOutputs().get("propertyFileContents"));
-    assertNull(result.getContext().get("propertyFileCaptureErrors"));
-    assertNull(result.getOutputs().get("propertyFileCaptureErrors"));
+    // A wrong container name looks exactly like this, so the stage must not be silently green.
+    Map<String, Object> expectedErrors =
+        Map.of(
+            CAPTURE_JOB_KEY, "No properties captured from container '" + CAPTURE_CONTAINER + "'");
+    assertEquals(expectedErrors, result.getContext().get("propertyFileCaptureErrors"));
+    assertEquals(expectedErrors, result.getOutputs().get("propertyFileCaptureErrors"));
   }
 
   @Test
   void capture_singleJob_emptyOutput_strict_throwsConfigurationException() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ true, CAPTURE_JOB_ID);
     stubStableManifest(oortService, CAPTURE_JOB_ID);
@@ -606,7 +629,7 @@ final class WaitForManifestStableTaskTest {
     // engage for the String "true" the same way it does for Boolean.TRUE.
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
 
     Map<String, Object> context = new HashMap<>();
     context.put("account", CAPTURE_ACCOUNT);
@@ -634,7 +657,7 @@ final class WaitForManifestStableTaskTest {
   void capture_singleJob_strict_emptyWithFetchError_includesUnderlyingErrorInMessage() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ true, CAPTURE_JOB_ID);
     stubStableManifest(oortService, CAPTURE_JOB_ID);
@@ -642,7 +665,7 @@ final class WaitForManifestStableTaskTest {
     when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
         .thenReturn(
             new KubernetesJobLogCapturer.FetchResult(
-                Map.of(), "SpinnakerHttpException status=404: not found"));
+                Map.of(), "SpinnakerHttpException status=404: not found", null));
 
     ConfigurationException ex =
         assertThrows(ConfigurationException.class, () -> task.execute(stage));
@@ -655,7 +678,7 @@ final class WaitForManifestStableTaskTest {
   void capture_multiJob_mixedOutput_defaultLenient_capturesOnlyJobsWithProperties() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(
             CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID, CAPTURE_JOB_ID_MIGRATION);
@@ -663,7 +686,8 @@ final class WaitForManifestStableTaskTest {
     stubStableManifest(oortService, CAPTURE_JOB_ID_MIGRATION);
 
     when(capturer.capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean()))
-        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of("imageTag", "1.2.3"), null));
+        .thenReturn(
+            new KubernetesJobLogCapturer.FetchResult(Map.of("imageTag", "1.2.3"), null, null));
     when(capturer.capture(
             any(), any(), any(), eq(CAPTURE_JOB_ID_MIGRATION), any(), any(), anyBoolean()))
         .thenReturn(FETCH_EMPTY);
@@ -676,6 +700,11 @@ final class WaitForManifestStableTaskTest {
         (Map<String, Object>) result.getOutputs().get("propertyFileContents");
     assertEquals(1, perJob.size(), "Only the job with properties should be present");
     assertTrue(perJob.containsKey(CAPTURE_JOB_KEY));
+    assertEquals(
+        Map.of(
+            CAPTURE_NAMESPACE + "/" + CAPTURE_JOB_MIGRATION,
+            "No properties captured from container '" + CAPTURE_CONTAINER + "'"),
+        result.getOutputs().get("propertyFileCaptureErrors"));
     // N > 1 → no flattening into top-level outputs.
     assertNull(result.getOutputs().get("imageTag"));
     assertNull(result.getContext().get("imageTag"));
@@ -684,10 +713,10 @@ final class WaitForManifestStableTaskTest {
   }
 
   @Test
-  void capture_multiJob_emptyOnFirst_strict_throwsWithoutProcessingSubsequentJobs() {
+  void capture_multiJob_emptyOnFirst_strict_throwsNamingTheFirstEmptyJob() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(
             CAPTURE_CONTAINER, /* failOnEmpty= */ true, CAPTURE_JOB_ID, CAPTURE_JOB_ID_MIGRATION);
@@ -696,20 +725,21 @@ final class WaitForManifestStableTaskTest {
 
     when(capturer.capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean()))
         .thenReturn(FETCH_EMPTY);
-    // Job[1] capture intentionally un-stubbed: strict mode should short-circuit before reaching it.
+    when(capturer.capture(
+            any(), any(), any(), eq(CAPTURE_JOB_ID_MIGRATION), any(), any(), anyBoolean()))
+        .thenReturn(FETCH_EMPTY);
 
-    assertThrows(ConfigurationException.class, () -> task.execute(stage));
+    ConfigurationException ex =
+        assertThrows(ConfigurationException.class, () -> task.execute(stage));
 
-    verify(capturer).capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean());
-    verify(capturer, never())
-        .capture(any(), any(), any(), eq(CAPTURE_JOB_ID_MIGRATION), any(), any(), anyBoolean());
+    assertTrue(ex.getMessage().contains("job: " + CAPTURE_JOB_NAME + ","), ex.getMessage());
   }
 
   @Test
   void capture_realFetchFailure_lenient_surfacesPropertyFileCaptureErrors() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
     stubStableManifest(oortService, CAPTURE_JOB_ID);
@@ -717,7 +747,7 @@ final class WaitForManifestStableTaskTest {
     when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
         .thenReturn(
             new KubernetesJobLogCapturer.FetchResult(
-                Map.of(), "RuntimeException: kubectl logs job/xyz: not found"));
+                Map.of(), "RuntimeException: kubectl logs job/xyz: not found", null));
 
     TaskResult result = task.execute(stage);
 
@@ -744,7 +774,7 @@ final class WaitForManifestStableTaskTest {
     // the namespace so we don't lose one under the other.
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
 
     Map<String, Object> context = new HashMap<>();
     context.put("account", CAPTURE_ACCOUNT);
@@ -788,9 +818,9 @@ final class WaitForManifestStableTaskTest {
                     .build()));
 
     when(capturer.capture(any(), any(), eq("ns-a"), any(), any(), any(), anyBoolean()))
-        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of("k", "from-ns-a"), null));
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of("k", "from-ns-a"), null, null));
     when(capturer.capture(any(), any(), eq("ns-b"), any(), any(), any(), anyBoolean()))
-        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of("k", "from-ns-b"), null));
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of("k", "from-ns-b"), null, null));
 
     TaskResult result = task.execute(stage);
 
@@ -809,7 +839,7 @@ final class WaitForManifestStableTaskTest {
     // must not shadow the execution's application (Groovy truthiness treats "" as falsy).
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
 
     Map<String, Object> context = new HashMap<>();
     context.put("account", CAPTURE_ACCOUNT);
@@ -827,7 +857,7 @@ final class WaitForManifestStableTaskTest {
             context);
     stubStableManifest(oortService, CAPTURE_JOB_ID);
     when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
-        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of("k", "v"), null));
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of("k", "v"), null, null));
 
     task.execute(stage);
 
@@ -846,7 +876,7 @@ final class WaitForManifestStableTaskTest {
   void capture_singleJob_reservedKeysFromJobAreSkipped() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
     stubStableManifest(oortService, CAPTURE_JOB_ID);
@@ -858,7 +888,7 @@ final class WaitForManifestStableTaskTest {
     hostileProps.put("propertyFileCaptureErrors", "hijacked");
     hostileProps.put("imageTag", "1.2.3");
     when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
-        .thenReturn(new KubernetesJobLogCapturer.FetchResult(hostileProps, null));
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(hostileProps, null, null));
 
     TaskResult result = task.execute(stage);
 
@@ -878,19 +908,79 @@ final class WaitForManifestStableTaskTest {
         .containsExactly("imageTag");
   }
 
+  @Test
+  void capture_excludeKeysFromOutputs_dropsKeysFromOutputsButKeepsContext() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    TaskConfigurationProperties config = new TaskConfigurationProperties();
+    config
+        .getWaitOnJobCompletionTask()
+        .setExcludeKeysFromOutputs(Set.of("propertyFileContents", "buildSha"));
+    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer, config);
+    StageExecutionImpl stage =
+        captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+
+    Map<String, Object> properties = Map.of("imageTag", "1.2.3", "buildSha", "abc123");
+    when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(properties, null, null));
+
+    TaskResult result = task.execute(stage);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, result.getStatus());
+    assertEquals("1.2.3", result.getOutputs().get("imageTag"));
+    assertNull(result.getOutputs().get("buildSha"));
+    assertNull(result.getOutputs().get("propertyFileContents"));
+    @SuppressWarnings("unchecked")
+    Map<String, Object> ctxPerJob =
+        (Map<String, Object>) result.getContext().get("propertyFileContents");
+    assertEquals(properties, ctxPerJob.get(CAPTURE_JOB_KEY));
+  }
+
+  @Test
+  void capture_singleJob_nullPropertyValue_succeedsAndKeepsOtherOutputs() {
+    OortService oortService = mock(OortService.class);
+    KatoRestService kato = mock(KatoRestService.class);
+    TaskConfigurationProperties configProperties = new TaskConfigurationProperties();
+    RetryConfig retry = new RetryConfig();
+    retry.setMaxAttempts(1);
+    retry.setBackOffInMs(1);
+    configProperties.getWaitOnJobCompletionTask().setFileContentRetry(retry);
+    KubernetesJobLogCapturer capturer =
+        new KubernetesJobLogCapturer(
+            kato, new RetrySupport(), new ObjectMapper(), configProperties);
+    WaitForManifestStableTask task =
+        new WaitForManifestStableTask(oortService, capturer, configProperties);
+    StageExecutionImpl stage =
+        captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+    Map<String, Object> raw = new HashMap<>();
+    raw.put("tag", "v1");
+    raw.put("note", null);
+    when(kato.getFileContents(
+            CAPTURE_APP, CAPTURE_ACCOUNT, CAPTURE_NAMESPACE, CAPTURE_JOB_ID, CAPTURE_CONTAINER))
+        .thenReturn(Calls.response(raw));
+
+    TaskResult result = task.execute(stage);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, result.getStatus());
+    assertEquals("v1", result.getOutputs().get("tag"));
+    assertTrue(!result.getOutputs().containsKey("note"));
+  }
+
   // --- failure-path capture (also runs on TERMINAL) ----------------------------------------
 
   @Test
   void capture_runsOnTerminal_passesTryPodFallbackFalse() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
     stubFailedManifest(oortService, CAPTURE_JOB_ID);
 
     when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
-        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of(), null));
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of(), null, null));
 
     task.execute(stage);
 
@@ -911,7 +1001,7 @@ final class WaitForManifestStableTaskTest {
   void capture_runsOnTerminal_whenAJobFailed_capturesItsProperties() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
     // Stable-wait sees the Job as Failed -> status = TERMINAL.
@@ -920,7 +1010,7 @@ final class WaitForManifestStableTaskTest {
     Map<String, Object> properties =
         Map.of("testFailures", "5", "failureSummary", "test.foo broke");
     when(capturer.capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean()))
-        .thenReturn(new KubernetesJobLogCapturer.FetchResult(properties, null));
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(properties, null, null));
 
     TaskResult result = task.execute(stage);
 
@@ -941,7 +1031,7 @@ final class WaitForManifestStableTaskTest {
   void capture_runsOnTerminal_strictMode_doesNotThrowOnEmpty() {
     OortService oortService = mock(OortService.class);
     KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
-    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService, capturer);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
     StageExecutionImpl stage =
         captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ true, CAPTURE_JOB_ID);
     stubFailedManifest(oortService, CAPTURE_JOB_ID);
@@ -949,7 +1039,7 @@ final class WaitForManifestStableTaskTest {
     when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
         .thenReturn(
             new KubernetesJobLogCapturer.FetchResult(
-                Map.of(), "RuntimeException: kubectl logs job/xyz: not found"));
+                Map.of(), "RuntimeException: kubectl logs job/xyz: not found", null));
 
     // No ConfigurationException — TERMINAL stage must not be compounded with a capture-side throw.
     TaskResult result = task.execute(stage);
@@ -960,6 +1050,392 @@ final class WaitForManifestStableTaskTest {
         (Map<String, Object>) result.getOutputs().get("propertyFileCaptureErrors");
     assertNotNull(errors);
     assertTrue(errors.containsKey(CAPTURE_JOB_KEY));
+  }
+
+  // --- capture timing and retryable errors -------------------------------------------------
+
+  private static final String CAPTURE_DEPLOYMENT_ID = "deployment my-deployment";
+
+  private static void stubUnstableManifest(OortService oortService, String kindAndName) {
+    when(oortService.getManifest(CAPTURE_ACCOUNT, CAPTURE_NAMESPACE, kindAndName, false))
+        .thenAnswer(invocation -> Calls.response(manifestBuilder().build()));
+  }
+
+  /** Feeds a task result's context back into the stage, as Orca does between polls. */
+  private static void applyContext(StageExecutionImpl stage, TaskResult result) {
+    stage.getContext().putAll(result.getContext());
+  }
+
+  private static SpinnakerHttpException httpException(int status) {
+    Response<?> resp =
+        Response.error(
+            status,
+            ResponseBody.create(MediaType.parse("application/json"), "{\"message\":\"x\"}"));
+    Retrofit retrofit =
+        new Retrofit.Builder()
+            .baseUrl("https://example.invalid/")
+            .addConverterFactory(JacksonConverterFactory.create())
+            .build();
+    return new SpinnakerHttpException(resp, retrofit);
+  }
+
+  private static KubernetesJobLogCapturer.FetchResult failedFetch(int status) {
+    SpinnakerHttpException e = httpException(status);
+    return new KubernetesJobLogCapturer.FetchResult(Map.of(), "status=" + status + ": " + e, e);
+  }
+
+  @Test
+  void capture_jobCompletesBeforeOtherManifests_capturedOnceAndSurvivesReaping() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
+    StageExecutionImpl stage =
+        captureStage(
+            CAPTURE_CONTAINER, /* failOnEmpty= */ true, CAPTURE_JOB_ID, CAPTURE_DEPLOYMENT_ID);
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+    stubUnstableManifest(oortService, CAPTURE_DEPLOYMENT_ID);
+    Map<String, Object> properties = Map.of("tag", "v1");
+    when(capturer.capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean()))
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(properties, null, null));
+
+    TaskResult first = task.execute(stage);
+
+    assertEquals(ExecutionStatus.RUNNING, first.getStatus());
+    assertTrue(first.getOutputs().isEmpty());
+    @SuppressWarnings("unchecked")
+    Map<String, Object> stored =
+        (Map<String, Object>) first.getContext().get("propertyFileContents");
+    assertEquals(properties, stored.get(CAPTURE_JOB_KEY));
+    verify(capturer).capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), eq(true));
+
+    // The Job is reaped before the Deployment stabilizes; a second read would now fail.
+    applyContext(stage, first);
+    stubStableManifest(oortService, CAPTURE_DEPLOYMENT_ID);
+    when(capturer.capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean()))
+        .thenReturn(failedFetch(404));
+
+    TaskResult second = task.execute(stage);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, second.getStatus());
+    assertEquals("v1", second.getOutputs().get("tag"));
+    assertNull(second.getContext().get("propertyFileCaptureErrors"));
+    verify(capturer, times(1))
+        .capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean());
+  }
+
+  /** Makes {@code stage} depend on an earlier stage that produced {@code outputs}. */
+  private static void addUpstreamStage(StageExecutionImpl stage, Map<String, Object> outputs) {
+    StageExecutionImpl upstream =
+        new StageExecutionImpl(stage.getExecution(), "deployManifest", new HashMap<>());
+    upstream.setRefId("1");
+    upstream.setOutputs(new HashMap<>(outputs));
+    stage.setRefId("2");
+    stage.setRequisiteStageRefIds(List.of("1"));
+    stage.getExecution().getStages().add(upstream);
+    stage.getExecution().getStages().add(stage);
+  }
+
+  @Test
+  void capture_upstreamDeployManifestOutputs_areNotTreatedAsStoredState() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
+    StageExecutionImpl stage =
+        captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
+    addUpstreamStage(
+        stage,
+        Map.of(
+            "propertyFileContents", Map.of(CAPTURE_JOB_KEY, Map.of("tag", "old")),
+            "propertyFileCaptureErrors", Map.of(CAPTURE_NAMESPACE + "/other-job", "old error")));
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+    when(capturer.capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean()))
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of("tag", "v1"), null, null));
+
+    TaskResult result = task.execute(stage);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, result.getStatus());
+    assertEquals("v1", result.getOutputs().get("tag"));
+    assertEquals(
+        Map.of(CAPTURE_JOB_KEY, Map.of("tag", "v1")),
+        result.getOutputs().get("propertyFileContents"));
+    assertNull(result.getOutputs().get("propertyFileCaptureErrors"));
+    assertNull(result.getContext().get("propertyFileCaptureErrors"));
+    verify(capturer, times(1))
+        .capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean());
+  }
+
+  @Test
+  void capture_upstreamRunJobOutputs_areNotTreatedAsStoredState() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
+    StageExecutionImpl stage =
+        captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
+    // Run Job writes a flat property map under the same key.
+    addUpstreamStage(stage, Map.of("propertyFileContents", Map.of("tag", "old")));
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+    when(capturer.capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean()))
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of("tag", "v1"), null, null));
+
+    TaskResult result = task.execute(stage);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, result.getStatus());
+    assertEquals("v1", result.getOutputs().get("tag"));
+    assertEquals(
+        Map.of(CAPTURE_JOB_KEY, Map.of("tag", "v1")),
+        result.getOutputs().get("propertyFileContents"));
+  }
+
+  @Test
+  void capture_retryableErrorMidStage_isNotRecordedAndIsRetriedOnNextPoll() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
+    StageExecutionImpl stage =
+        captureStage(
+            CAPTURE_CONTAINER, /* failOnEmpty= */ true, CAPTURE_JOB_ID, CAPTURE_DEPLOYMENT_ID);
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+    stubUnstableManifest(oortService, CAPTURE_DEPLOYMENT_ID);
+    when(capturer.capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean()))
+        .thenReturn(failedFetch(503))
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of("tag", "v1"), null, null));
+
+    TaskResult first = task.execute(stage);
+
+    assertEquals(ExecutionStatus.RUNNING, first.getStatus());
+    assertNull(first.getContext().get("propertyFileContents"));
+    assertNull(first.getContext().get("propertyFileCaptureErrors"));
+
+    applyContext(stage, first);
+    stubStableManifest(oortService, CAPTURE_DEPLOYMENT_ID);
+
+    TaskResult second = task.execute(stage);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, second.getStatus());
+    assertEquals("v1", second.getOutputs().get("tag"));
+    verify(capturer, times(2))
+        .capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean());
+  }
+
+  @Test
+  void capture_retryableErrorWhenStageSucceeds_keepsRunningAndRetriesOnNextPoll() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
+    StageExecutionImpl stage =
+        captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ true, CAPTURE_JOB_ID);
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+    when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(failedFetch(503))
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of("tag", "v1"), null, null));
+
+    TaskResult first = task.execute(stage);
+
+    assertEquals(ExecutionStatus.RUNNING, first.getStatus());
+    assertTrue(first.getOutputs().isEmpty());
+    assertNull(first.getContext().get("propertyFileContents"));
+    assertNull(first.getContext().get("propertyFileCaptureErrors"));
+
+    applyContext(stage, first);
+
+    TaskResult second = task.execute(stage);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, second.getStatus());
+    assertEquals("v1", second.getOutputs().get("tag"));
+    verify(capturer, times(2))
+        .capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean());
+  }
+
+  @Test
+  void capture_retryableErrorWhenStageSucceeds_showsRetryMessage() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
+    StageExecutionImpl stage =
+        captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ true, CAPTURE_JOB_ID);
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+    when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(failedFetch(503));
+
+    TaskResult result = task.execute(stage);
+
+    assertEquals(ExecutionStatus.RUNNING, result.getStatus());
+    @SuppressWarnings("unchecked")
+    List<String> messages = (List<String>) result.getContext().get("messages");
+    assertTrue(
+        messages.stream()
+            .anyMatch(
+                m ->
+                    m.startsWith(
+                        CAPTURE_JOB_KEY + ": retrying property file capture after status=503")),
+        messages.toString());
+  }
+
+  @Test
+  void capture_retryableErrorPersistsLenient_recordsErrorAfterRetryLimit() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
+    StageExecutionImpl stage =
+        captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+    when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(failedFetch(503));
+
+    TaskResult result = task.execute(stage);
+    int polls = 1;
+    while (result.getStatus() == ExecutionStatus.RUNNING) {
+      assertTrue(polls < 20, "retries are not bounded");
+      applyContext(stage, result);
+      result = task.execute(stage);
+      polls++;
+    }
+
+    assertEquals(ExecutionStatus.SUCCEEDED, result.getStatus());
+    @SuppressWarnings("unchecked")
+    Map<String, Object> errors =
+        (Map<String, Object>) result.getOutputs().get("propertyFileCaptureErrors");
+    assertTrue(((String) errors.get(CAPTURE_JOB_KEY)).startsWith("status=503"));
+  }
+
+  @Test
+  void capture_retryableErrorPersistsStrict_throwsAfterRetryLimit() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
+    StageExecutionImpl stage =
+        captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ true, CAPTURE_JOB_ID);
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+    when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(failedFetch(503));
+
+    for (int poll = 0; poll < 20; poll++) {
+      try {
+        TaskResult result = task.execute(stage);
+        assertEquals(ExecutionStatus.RUNNING, result.getStatus());
+        applyContext(stage, result);
+      } catch (ConfigurationException e) {
+        assertTrue(e.getMessage().contains("Error: status=503"), e.getMessage());
+        return;
+      }
+    }
+    fail("retries are not bounded");
+  }
+
+  @Test
+  void clearPropertyFileCapture_removesRetryCounter() {
+    StageExecutionImpl stage =
+        captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
+    stage.getContext().put("propertyFileCaptureRetries", 3);
+
+    WaitForManifestStableTask.clearPropertyFileCapture(stage);
+
+    assertFalse(stage.getContext().containsKey("propertyFileCaptureRetries"));
+  }
+
+  @Test
+  void capture_retryableErrorWhenStageSucceeds_keepsJobsCapturedInTheSamePoll() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
+    StageExecutionImpl stage =
+        captureStage(
+            CAPTURE_CONTAINER, /* failOnEmpty= */ true, CAPTURE_JOB_ID, CAPTURE_JOB_ID_MIGRATION);
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+    stubStableManifest(oortService, CAPTURE_JOB_ID_MIGRATION);
+    when(capturer.capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean()))
+        .thenReturn(new KubernetesJobLogCapturer.FetchResult(Map.of("tag", "v1"), null, null))
+        // Reaped after the first read; a second read would fail the strict stage.
+        .thenReturn(failedFetch(404));
+    when(capturer.capture(
+            any(), any(), any(), eq(CAPTURE_JOB_ID_MIGRATION), any(), any(), anyBoolean()))
+        .thenReturn(failedFetch(503))
+        .thenReturn(
+            new KubernetesJobLogCapturer.FetchResult(Map.of("migrated", "true"), null, null));
+
+    TaskResult first = task.execute(stage);
+
+    assertEquals(ExecutionStatus.RUNNING, first.getStatus());
+    assertTrue(first.getOutputs().isEmpty());
+    assertEquals(
+        Map.of(CAPTURE_JOB_KEY, Map.of("tag", "v1")),
+        first.getContext().get("propertyFileContents"));
+    assertNull(first.getContext().get("propertyFileCaptureErrors"));
+
+    applyContext(stage, first);
+
+    TaskResult second = task.execute(stage);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, second.getStatus());
+    assertEquals(
+        Map.of(
+            CAPTURE_JOB_KEY,
+            Map.of("tag", "v1"),
+            CAPTURE_NAMESPACE + "/" + CAPTURE_JOB_MIGRATION,
+            Map.of("migrated", "true")),
+        second.getOutputs().get("propertyFileContents"));
+    assertNull(second.getOutputs().get("propertyFileCaptureErrors"));
+    verify(capturer, times(1))
+        .capture(any(), any(), any(), eq(CAPTURE_JOB_ID), any(), any(), anyBoolean());
+    verify(capturer, times(2))
+        .capture(any(), any(), any(), eq(CAPTURE_JOB_ID_MIGRATION), any(), any(), anyBoolean());
+  }
+
+  @Test
+  void capture_nonRetryableErrorStrict_throwsConfigurationException() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
+    StageExecutionImpl stage =
+        captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ true, CAPTURE_JOB_ID);
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+    when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(failedFetch(500));
+
+    ConfigurationException ex =
+        assertThrows(ConfigurationException.class, () -> task.execute(stage));
+
+    assertTrue(ex.getMessage().contains("Error: status=500"), ex.getMessage());
+  }
+
+  @Test
+  void capture_nonRetryableErrorLenient_recordsCaptureError() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
+    StageExecutionImpl stage =
+        captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ false, CAPTURE_JOB_ID);
+    stubStableManifest(oortService, CAPTURE_JOB_ID);
+    when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(failedFetch(500));
+
+    TaskResult result = task.execute(stage);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, result.getStatus());
+    @SuppressWarnings("unchecked")
+    Map<String, Object> errors =
+        (Map<String, Object>) result.getOutputs().get("propertyFileCaptureErrors");
+    assertTrue(((String) errors.get(CAPTURE_JOB_KEY)).startsWith("status=500"));
+  }
+
+  @Test
+  void capture_retryableErrorOnTerminalStage_doesNotThrowAndRecordsError() {
+    OortService oortService = mock(OortService.class);
+    KubernetesJobLogCapturer capturer = mock(KubernetesJobLogCapturer.class);
+    WaitForManifestStableTask task = newTask(oortService, capturer);
+    StageExecutionImpl stage =
+        captureStage(CAPTURE_CONTAINER, /* failOnEmpty= */ true, CAPTURE_JOB_ID);
+    stubFailedManifest(oortService, CAPTURE_JOB_ID);
+    when(capturer.capture(any(), any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(failedFetch(503));
+
+    TaskResult result = task.execute(stage);
+
+    assertEquals(ExecutionStatus.TERMINAL, result.getStatus());
+    @SuppressWarnings("unchecked")
+    Map<String, Object> errors =
+        (Map<String, Object>) result.getOutputs().get("propertyFileCaptureErrors");
+    assertTrue(((String) errors.get(CAPTURE_JOB_KEY)).startsWith("status=503"));
   }
 
   // --- capture helpers ---------------------------------------------------------------------
