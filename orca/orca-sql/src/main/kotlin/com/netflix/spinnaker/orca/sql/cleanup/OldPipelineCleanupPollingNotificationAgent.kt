@@ -36,6 +36,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.stereotype.Component
 
+/**
+ * This deletes pipeline executions that are old according to the thresholds set in
+ * [OldPipelineCleanupAgentConfigurationProperties]
+ */
 @Component
 @ConditionalOnExpression("\${pollers.old-pipeline-cleanup.enabled:false} && \${execution-repository.sql.enabled:false}")
 @EnableConfigurationProperties(OldPipelineCleanupAgentConfigurationProperties::class, OrcaSqlProperties::class)
@@ -163,9 +167,8 @@ class OldPipelineCleanupPollingNotificationAgent(
       .limit(configurationProperties.minimumPipelineExecutions, Int.MAX_VALUE)
       .fetch(field("id"), String::class.java)
 
-    pipelineDependencyCleanupOperators.forEach { it.cleanup(executionsToRemove) }
-
     executionsToRemove.chunked(configurationProperties.chunkSize).forEach { ids ->
+      pipelineDependencyCleanupOperators.forEach { it.cleanup(ids) }
       deletedExecutionCount.addAndGet(ids.size)
       executionRepository.delete(ExecutionType.PIPELINE, ids)
 
