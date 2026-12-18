@@ -1,11 +1,10 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 import Select from 'react-select';
 
 import type { DeckRuntimeServices, IModalComponentProps } from '@spinnaker/core';
 import {
   DeckRuntimeContext,
-  ModalClose,
+  Modal,
   noop,
   ReactModal,
   TaskMonitor,
@@ -121,8 +120,7 @@ export class AzureRollbackServerGroupModal extends React.Component<
         <TaskMonitorWrapper monitor={taskMonitor} />
         {submitting && (
           <form role="form">
-            <ModalClose dismiss={this.close} />
-            <Modal.Header>
+            <Modal.Header onClose={this.close}>
               <Modal.Title>Rollback {serverGroup.name}</Modal.Title>
             </Modal.Header>
             <Modal.Body>

@@ -1,5 +1,4 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 import Select from 'react-select';
 
 import type { Application, DeckRuntimeServices, IModalComponentProps, ISecurityGroup } from '@spinnaker/core';
@@ -7,7 +6,7 @@ import {
   confirmNotManaged,
   DeckRuntimeContext,
   FirewallLabels,
-  ModalClose,
+  Modal,
   ReactModal,
   TaskMonitor,
   TaskMonitorWrapper,
@@ -135,8 +134,7 @@ export class EditSecurityGroupsModal extends React.Component<
     return (
       <>
         <TaskMonitorWrapper monitor={this.state.taskMonitor} />
-        <ModalClose dismiss={dismissModal} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal}>
           <Modal.Title>
             Edit {FirewallLabels.get('Firewalls')} for {serverGroup.name}
           </Modal.Title>

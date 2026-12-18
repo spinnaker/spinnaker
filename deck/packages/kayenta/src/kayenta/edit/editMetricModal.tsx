@@ -1,10 +1,9 @@
 import classNames from 'classnames';
 import { isNull, values } from 'lodash';
 import * as React from 'react';
-import { Modal } from 'react-bootstrap';
 import { connect } from 'react-redux';
 
-import { noop } from '@spinnaker/core';
+import { Modal } from '@spinnaker/core';
 
 import * as Creators from '../actions/creators';
 import { CanarySettings } from '../canary.settings';
@@ -14,7 +13,6 @@ import type { ICanaryMetricValidationErrors } from './editMetricValidation';
 import { DISABLE_EDIT_CONFIG, DisableableInput, DisableableSelect } from '../layout/disableable';
 import FormRow from '../layout/formRow';
 import RadioChoice from '../layout/radioChoice';
-import Styleguide from '../layout/styleguide';
 import MetricConfigurerDelegator from './metricConfigurerDelegator';
 import type { ICanaryState } from '../reducers';
 import { editingMetricValidationErrorsSelector } from '../selectors';
@@ -74,178 +72,172 @@ function EditMetricModal({
   const metricGroup = metric.groups.length ? metric.groups[0] : groups[0];
   return (
     <Modal
-      bsSize="large"
-      show={true}
-      onHide={noop}
+      size="lg"
+      isOpen={true}
+      onRequestClose={cancel}
+      closeOnBackdropClick={false}
+      closeOnEscape={false}
       className={classNames('kayenta-edit-metric-modal')}
       aria-labelledby="edit-metric-modal-title"
     >
-      <Styleguide>
-        <Modal.Header>
-          <Modal.Title id="edit-metric-modal-title">{modalTitle}</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          <FormRow label="Group" inputOnly={true}>
-            {metric.groups.length > 1 && (
-              <DisableableInput
-                type="text"
-                value={metric.groups}
-                data-id={metric.id}
-                onChange={changeGroup}
-                disabled={CanarySettings.disableConfigEdit}
-                disabledStateKeys={[DISABLE_EDIT_CONFIG]}
-              />
-            )}
-            {metric.groups.length < 2 && (
-              <DisableableSelect
-                value={metricGroup}
-                onChange={changeGroup}
-                className="form-control input-sm"
-                disabled={CanarySettings.disableConfigEdit}
-                disabledStateKeys={[DISABLE_EDIT_CONFIG]}
-              >
-                {groups.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
-              </DisableableSelect>
-            )}
-          </FormRow>
-          <FormRow label="Name" error={validationErrors?.name?.message ?? null} inputOnly={true}>
+      <Modal.Header>
+        <Modal.Title id="edit-metric-modal-title">{modalTitle}</Modal.Title>
+      </Modal.Header>
+      <Modal.Body className="kayenta">
+        <FormRow label="Group" inputOnly={true}>
+          {metric.groups.length > 1 && (
             <DisableableInput
               type="text"
-              value={metric.name}
+              value={metric.groups}
               data-id={metric.id}
-              onChange={rename}
+              onChange={changeGroup}
               disabled={CanarySettings.disableConfigEdit}
               disabledStateKeys={[DISABLE_EDIT_CONFIG]}
             />
-          </FormRow>
-          <FormRow label="Fail on">
-            <RadioChoice
-              value="increase"
-              label="Increase"
-              name="direction"
-              current={direction}
-              action={updateDirection}
-              metricId={metric.id}
+          )}
+          {metric.groups.length < 2 && (
+            <DisableableSelect
+              value={metricGroup}
+              onChange={changeGroup}
+              className="form-control input-sm"
+              disabled={CanarySettings.disableConfigEdit}
+              disabledStateKeys={[DISABLE_EDIT_CONFIG]}
+            >
+              {groups.map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+            </DisableableSelect>
+          )}
+        </FormRow>
+        <FormRow label="Name" error={validationErrors?.name?.message ?? null} inputOnly={true}>
+          <DisableableInput
+            type="text"
+            value={metric.name}
+            data-id={metric.id}
+            onChange={rename}
+            disabled={CanarySettings.disableConfigEdit}
+            disabledStateKeys={[DISABLE_EDIT_CONFIG]}
+          />
+        </FormRow>
+        <FormRow label="Fail on">
+          <RadioChoice
+            value="increase"
+            label="Increase"
+            name="direction"
+            current={direction}
+            action={updateDirection}
+            metricId={metric.id}
+          />
+          <RadioChoice
+            value="decrease"
+            label="Decrease"
+            name="direction"
+            current={direction}
+            action={updateDirection}
+            metricId={metric.id}
+          />
+          <RadioChoice
+            value="either"
+            label="Either"
+            name="direction"
+            current={direction}
+            action={updateDirection}
+            metricId={metric.id}
+          />
+        </FormRow>
+        <FormRow label="Criticality" checkbox={true}>
+          <label>
+            <DisableableInput
+              type="checkbox"
+              name="criticality"
+              data-id={metric.id}
+              checked={critical}
+              onChange={updateCriticality}
+              disabled={CanarySettings.disableConfigEdit}
+              disabledStateKeys={[DISABLE_EDIT_CONFIG]}
             />
-            <RadioChoice
-              value="decrease"
-              label="Decrease"
-              name="direction"
-              current={direction}
-              action={updateDirection}
-              metricId={metric.id}
+            Fail the canary if this metric fails
+          </label>
+        </FormRow>
+        <FormRow label="Data Required" checkbox={true}>
+          <label>
+            <DisableableInput
+              type="checkbox"
+              name="dataRequired"
+              data-id={metric.id}
+              checked={dataRequired}
+              onChange={updateDataRequired}
+              disabled={CanarySettings.disableConfigEdit}
+              disabledStateKeys={[DISABLE_EDIT_CONFIG]}
             />
-            <RadioChoice
-              value="either"
-              label="Either"
-              name="direction"
-              current={direction}
-              action={updateDirection}
-              metricId={metric.id}
-            />
-          </FormRow>
-          <FormRow label="Criticality" checkbox={true}>
-            <label>
-              <DisableableInput
-                type="checkbox"
-                name="criticality"
-                data-id={metric.id}
-                checked={critical}
-                onChange={updateCriticality}
-                disabled={CanarySettings.disableConfigEdit}
-                disabledStateKeys={[DISABLE_EDIT_CONFIG]}
-              />
-              Fail the canary if this metric fails
-            </label>
-          </FormRow>
-          <FormRow label="Data Required" checkbox={true}>
-            <label>
-              <DisableableInput
-                type="checkbox"
-                name="dataRequired"
-                data-id={metric.id}
-                checked={dataRequired}
-                onChange={updateDataRequired}
-                disabled={CanarySettings.disableConfigEdit}
-                disabledStateKeys={[DISABLE_EDIT_CONFIG]}
-              />
-              Fail the metric if data is missing
-            </label>
-          </FormRow>
-          <FormRow label="NaN Strategy" helpId="canary.config.nanStrategy">
-            <RadioChoice
-              value="default"
-              label="Default (remove)"
-              name="nanStrategy"
-              current={nanStrategy}
-              action={updateNanStrategy}
-              metricId={metric.id}
-            />
-            <RadioChoice
-              value="replace"
-              label="Replace with zero"
-              name="nanStrategy"
-              current={nanStrategy}
-              action={updateNanStrategy}
-              metricId={metric.id}
-            />
-            <RadioChoice
-              value="remove"
-              label="Remove"
-              name="nanStrategy"
-              current={nanStrategy}
-              action={updateNanStrategy}
-              metricId={metric.id}
-            />
-          </FormRow>
-          <FormRow label="Outlier Strategy" helpId="canary.config.outlierStrategy">
-            <RadioChoice
-              value="default"
-              label="Default (keep)"
-              name="outlierStrategy"
-              current={outlierStrategy}
-              action={updateOutlierStrategy}
-              metricId={metric.id}
-            />
-            <RadioChoice
-              value="remove"
-              label="Remove"
-              name="outlierStrategy"
-              current={outlierStrategy}
-              action={updateOutlierStrategy}
-              metricId={metric.id}
-            />
-            <RadioChoice
-              value="keep"
-              label="Keep"
-              name="outlierStrategy"
-              current={outlierStrategy}
-              action={updateOutlierStrategy}
-              metricId={metric.id}
-            />
-          </FormRow>
-          <EditMetricEffectSizes />
-          <MetricConfigurerDelegator />
-        </Modal.Body>
-        <Modal.Footer>
-          <ul className="list-inline pull-right">
-            <li>
-              <button className="passive" onClick={cancel}>
-                Cancel
-              </button>
-            </li>
-            <li>
-              <button className="primary" disabled={isConfirmDisabled} onClick={confirm}>
-                OK
-              </button>
-            </li>
-          </ul>
-        </Modal.Footer>
-      </Styleguide>
+            Fail the metric if data is missing
+          </label>
+        </FormRow>
+        <FormRow label="NaN Strategy" helpId="canary.config.nanStrategy">
+          <RadioChoice
+            value="default"
+            label="Default (remove)"
+            name="nanStrategy"
+            current={nanStrategy}
+            action={updateNanStrategy}
+            metricId={metric.id}
+          />
+          <RadioChoice
+            value="replace"
+            label="Replace with zero"
+            name="nanStrategy"
+            current={nanStrategy}
+            action={updateNanStrategy}
+            metricId={metric.id}
+          />
+          <RadioChoice
+            value="remove"
+            label="Remove"
+            name="nanStrategy"
+            current={nanStrategy}
+            action={updateNanStrategy}
+            metricId={metric.id}
+          />
+        </FormRow>
+        <FormRow label="Outlier Strategy" helpId="canary.config.outlierStrategy">
+          <RadioChoice
+            value="default"
+            label="Default (keep)"
+            name="outlierStrategy"
+            current={outlierStrategy}
+            action={updateOutlierStrategy}
+            metricId={metric.id}
+          />
+          <RadioChoice
+            value="remove"
+            label="Remove"
+            name="outlierStrategy"
+            current={outlierStrategy}
+            action={updateOutlierStrategy}
+            metricId={metric.id}
+          />
+          <RadioChoice
+            value="keep"
+            label="Keep"
+            name="outlierStrategy"
+            current={outlierStrategy}
+            action={updateOutlierStrategy}
+            metricId={metric.id}
+          />
+        </FormRow>
+        <EditMetricEffectSizes />
+        <MetricConfigurerDelegator />
+      </Modal.Body>
+      <Modal.Footer>
+        <button type="button" className="btn btn-default" onClick={cancel}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-primary" disabled={isConfirmDisabled} onClick={confirm}>
+          OK
+        </button>
+      </Modal.Footer>
     </Modal>
   );
 }

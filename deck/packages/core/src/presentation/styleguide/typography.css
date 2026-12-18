@@ -1,0 +1,183 @@
+/* NOTE: Feel free to set a font-size on body and then use rems and ems
+if that is your style. I personally find it hard to read it.
+
+You can also use custom line-height per typography item. I set it to 1.1em which
+gives good readability.
+*/
+
+/* NOTE: I included Roboto and Alegreya inside the template so that these fonts render
+in your styleguide. Please make sure to include them in your template in addition to your
+project.
+
+Here's the styleguide template for this project: ../styleguide_template/template.ejs
+*/
+
+:root {
+  --heading-font-weight: 600;
+  --heading-1-font-size: 22px;
+  --heading-1-line-height: 28px;
+  --heading-2-font-size: 18px;
+  --heading-2-line-height: 23px;
+  --heading-3-font-size: 16px;
+  --heading-3-line-height: 20px;
+  --heading-4-font-size: 14px;
+  --heading-4-line-height: 18px;
+  --heading-5-font-size: 13px;
+  --heading-5-line-height: 17px;
+  --heading-6-font-size: 12px;
+  --heading-6-line-height: 15px;
+  --heading-7-font-size: 10px;
+  --heading-7-line-height: 13px;
+  --body-font-weight: 400;
+  --heading-bold-font-weight: 600;
+  --body-bold-font-weight: 700;
+
+  --text-weight-extra-light: 200;
+  --text-weight-light: 300;
+  --text-weight-regular: 400;
+  --text-weight-semibold: 600;
+  --text-weight-bold: 700;
+  --text-weight-black: 900;
+}
+
+@media only screen and (max-device-width: 480px) {
+  :root {
+    --display-start-font-size: 22px;
+  }
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+div,
+span,
+section,
+li {
+  font-family: var(--deck-font-sans);
+}
+
+*[class^='headline-'] {
+  font-weight: var(--heading-font-weight);
+}
+
+.heading-1 {
+  font-size: var(--heading-1-font-size);
+  line-height: var(--heading-1-font-size);
+}
+
+.heading-2 {
+  font-size: var(--heading-2-font-size);
+  line-height: var(--heading-2-line-height);
+}
+
+.heading-3,
+.body-large {
+  font-size: var(--heading-3-font-size);
+  line-height: var(--heading-3-line-height);
+}
+
+.heading-4,
+.body-regular {
+  font-size: var(--heading-4-font-size);
+  line-height: var(--heading-4-line-height);
+}
+
+.heading-5 {
+  font-size: var(--heading-5-font-size);
+  line-height: var(--heading-5-line-height);
+}
+
+.heading-6,
+.body-small {
+  font-size: var(--heading-6-font-size);
+  line-height: var(--heading-6-line-height);
+}
+
+.heading-7,
+.body-tiny {
+  font-size: var(--heading-7-font-size);
+  line-height: var(--heading-7-line-height);
+}
+
+.body-tiny,
+.body-small,
+.body-regular,
+.body-large {
+  font-weight: var(--body-font-weight);
+}
+
+.uppercase {
+  text-transform: uppercase;
+}
+
+.bold[class*='heading-'] {
+  font-weight: var(--heading-bold-font-weight);
+}
+
+.bold:not([class*='heading-']) {
+  font-weight: var(--body-bold-font-weight);
+}
+
+/*
+ * =========================
+ * Text weights
+ * =========================
+ */
+
+.text-extra-light {
+  font-weight: var(--text-weight-extra-light);
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+}
+
+.text-light {
+  font-weight: var(--text-weight-light);
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+}
+
+.text-regular {
+  font-weight: var(--text-weight-regular);
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+}
+
+/*
+ * while lighter weights get important readability/clarity benefits
+ * from subpixel antialiasing, heavier weights lose clarity in areas
+ * like the inside of loops/curves etc. and can appear much darker than
+ * intended with the same color as a lighter weight. Let's move up to
+ * the full pixel antialiasing when we hit semibold, and rely on text color
+ * to ensure contrast ratios are still sufficiently high.
+ */
+.text-semibold {
+  font-weight: var(--text-weight-semibold);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.text-bold {
+  font-weight: var(--text-weight-bold);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.text-black {
+  font-weight: var(--text-weight-black);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/*
+ * =========================
+ * Text styles
+ * =========================
+ */
+
+.text-italic {
+  font-style: italic;
+}

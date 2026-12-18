@@ -13,9 +13,9 @@
 // limitations under the License.
 
 import React, { useState } from 'react';
-import { Modal } from 'react-bootstrap';
 
 import { GlobalBannerService } from './GlobalBannerService';
+import { Modal } from '../../presentation/modal';
 
 export interface IDeleteBannerButtonProps {
   bannerId: string;

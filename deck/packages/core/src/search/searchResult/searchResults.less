@@ -9,70 +9,95 @@
   }
 
   display: flex;
-  margin-top: 10px;
+  gap: 16px;
+  margin-top: 16px;
   height: 100%;
   overflow: hidden;
 
   .search-groups {
-    background-color: var(--color-alabaster);
+    background-color: var(--deck-surface, #ffffff);
+    border: 1px solid var(--deck-border, #d8e2ee);
+    border-radius: var(--deck-radius-md, 6px);
+    padding: 6px;
+    box-shadow: var(--deck-shadow-xs, 0 1px 2px rgba(15, 23, 42, 0.04));
     cursor: default;
     min-width: 275px;
     width: 275px;
 
     .search-group {
       .clickable();
-      padding: 10px;
-      margin-bottom: 1px;
+      display: flex;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 5px;
+      margin-bottom: 2px;
+      border-left: 3px solid transparent;
 
       .search-group-icon {
-        background-color: var(--color-primary);
-        border: 2px solid var(--color-white);
-        border-radius: 50%;
-        color: var(--color-white);
+        background-color: var(--color-accent-g2);
+        border: 1px solid var(--deck-border-icon, #bae6fd);
+        border-radius: 5px;
+        color: var(--deck-accent-text, #0369a1);
         display: inline-block;
-        height: 32px;
-        line-height: 29px;
-        margin-right: 10px;
+        height: 24px;
+        line-height: 24px;
+        font-size: 12px;
+        margin-right: 9px;
         text-align: center;
-        width: 32px;
+        width: 24px;
       }
 
       .search-group-name {
-        color: var(--color-text-primary);
-        font-size: 110%;
+        color: var(--deck-text-secondary, #1e293b);
+        font-size: 13px;
         font-weight: 600;
-        text-transform: uppercase;
+        text-transform: none;
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
       }
 
       .badge {
-        background-color: var(--color-primary);
-        border-radius: 3px;
+        margin-left: auto;
+        background-color: var(--deck-badge-muted-bg, #e2e8f0);
+        color: var(--deck-badge-muted-text, #243447);
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 7px;
       }
 
       &.search-group--focus {
-        background-color: var(--color-accent-g2);
+        background-color: var(--deck-surface-tint, #eff6ff);
+        border-left-color: var(--color-accent);
+
+        .search-group-name {
+          color: var(--deck-accent-text, #0369a1);
+        }
+
+        .badge {
+          background-color: var(--deck-primary-btn-bg, #0369a1);
+          color: var(--deck-primary-btn-text, #ffffff);
+        }
       }
 
       &.search-group--blur {
-        background-color: var(--color-alabaster);
+        background-color: transparent;
       }
 
-      &:hover {
-        background-color: var(--color-accent-g2);
+      &:hover:not(.search-group--focus) {
+        background-color: var(--deck-surface-subtle, #f8fafc);
         transition: all 0.15s ease-in-out;
 
         &.faded {
-          background-color: var(--color-alabaster);
+          background-color: transparent;
         }
       }
     }
   }
 
   .search-result-grid {
-    padding-left: 15px;
+    padding-left: 0;
 
     .small {
       font-size: 90%;

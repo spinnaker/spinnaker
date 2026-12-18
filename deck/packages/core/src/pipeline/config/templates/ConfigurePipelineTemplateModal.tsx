@@ -1,5 +1,4 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import {
   buildTemplateConfig,
@@ -15,8 +14,8 @@ import { Variable } from './Variable';
 import type { Application } from '../../../application';
 import type { IPipeline, IPipelineTemplateConfigV2 } from '../../../domain';
 import type { IVariable } from './inputs/variableInput.service';
-import { ModalClose } from '../../../modal';
 import type { IModalComponentProps } from '../../../presentation';
+import { Modal } from '../../../presentation/modal';
 import './templateVariableRegistrations';
 import { PipelineTemplateV2Service } from './v2/pipelineTemplateV2.service';
 import { Spinner } from '../../../widgets';
@@ -256,8 +255,7 @@ export class ConfigurePipelineTemplateModal extends React.Component<
 
     return (
       <>
-        <ModalClose dismiss={dismissModal} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal}>
           <Modal.Title>Define template parameters: {pipelineName}</Modal.Title>
         </Modal.Header>
         <Modal.Body>

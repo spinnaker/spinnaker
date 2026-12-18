@@ -1,0 +1,27 @@
+:root {
+  --layer-critical: 10000;
+  --layer-high: 9000;
+  --layer-medium: 8000;
+  --layer-low: 7000;
+  --layer-backdrop: 6000;
+}
+
+.layer-critical {
+  z-index: var(--layer-critical);
+}
+
+.layer-high {
+  z-index: var(--layer-high);
+}
+
+.layer-medium {
+  z-index: var(--layer-medium);
+}
+
+.layer-low {
+  z-index: var(--layer-low);
+}
+
+.layer-backdrop {
+  z-index: var(--layer-backdrop);
+}

@@ -1,9 +1,8 @@
 import { cloneDeep } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { ILoadBalancerModalProps } from '@spinnaker/core';
-import { LoadBalancerWriter, ModalClose, noop, ReactModal, TaskMonitor, TaskMonitorWrapper } from '@spinnaker/core';
+import { LoadBalancerWriter, Modal, noop, ReactModal, TaskMonitor, TaskMonitorWrapper } from '@spinnaker/core';
 
 import type { IAppengineLoadBalancer } from '../../domain';
 import type { IAppengineAllocationDescription } from '../transformer';
@@ -228,8 +227,7 @@ export class AppengineCreateLoadBalancerModal extends React.Component<
 
     return (
       <div>
-        <ModalClose dismiss={dismissModal} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal}>
           <Modal.Title>{isNew ? 'Create' : 'Edit'} App Engine Load Balancer</Modal.Title>
         </Modal.Header>
         <Modal.Body>
