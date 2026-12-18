@@ -32,16 +32,17 @@ class AccountResourcePropertyRegistrySpec extends Specification {
       get(_ as KubernetesKind) >> KubernetesKind.NONE
     }
     def factory = new AccountResourcePropertyRegistry.Factory(globalResourcePropertyRegistry)
+    def discoveryFunction = { kind -> /* no-op */ }
 
     when:
-    AccountResourcePropertyRegistry registry = factory.create([])
+    AccountResourcePropertyRegistry registry = factory.create([], discoveryFunction)
 
     then:
     registry instanceof AccountResourcePropertyRegistry
     registry.values().isEmpty()
 
     when:
-    registry = factory.create([replicaSetProperties])
+    registry = factory.create([replicaSetProperties], discoveryFunction)
 
     then:
     registry.values().size() == 1
@@ -56,9 +57,10 @@ class AccountResourcePropertyRegistrySpec extends Specification {
       get(KubernetesKind.DEPLOYMENT) >> properties
     }
     def factory = new AccountResourcePropertyRegistry.Factory(globalResourcePropertyRegistry)
+    def discoveryFunction = { kind -> /* no-op */ }
 
     when:
-    AccountResourcePropertyRegistry registry = factory.create([])
+    AccountResourcePropertyRegistry registry = factory.create([], discoveryFunction)
 
     then:
     registry instanceof AccountResourcePropertyRegistry
