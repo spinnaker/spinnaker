@@ -1,11 +1,10 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { Application, IJob, IModalComponentProps } from '@spinnaker/core';
 import {
   confirmNotManaged,
   HelpField,
-  ModalClose,
+  Modal,
   ReactModal,
   TaskExecutor,
   TaskMonitor,
@@ -97,8 +96,7 @@ export class ModifyWarmPoolModal extends React.Component<IModifyWarmPoolModalPro
     return (
       <>
         <TaskMonitorWrapper monitor={this.state.taskMonitor} />
-        <ModalClose dismiss={dismissModal} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal}>
           <Modal.Title>Modify Warm Pool for {serverGroup.name}</Modal.Title>
         </Modal.Header>
         <Modal.Body className="container-fluid form-horizontal">

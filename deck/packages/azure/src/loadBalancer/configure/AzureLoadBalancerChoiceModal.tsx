@@ -1,8 +1,8 @@
 import React from 'react';
-import { Button, Modal } from 'react-bootstrap';
+import { Button } from 'react-bootstrap';
 
 import type { ILoadBalancerModalProps, ILoadBalancerUpsertCommand } from '@spinnaker/core';
-import { ModalClose, noop, ReactModal } from '@spinnaker/core';
+import { Modal, noop, ReactModal } from '@spinnaker/core';
 
 import { AzureLoadBalancerModal, getAzureLoadBalancerTypeChoice } from './AzureLoadBalancerModal';
 import type { IAzureLoadBalancer } from '../../utility';
@@ -89,8 +89,7 @@ export class AzureLoadBalancerChoiceModal extends React.Component<
 
     return (
       <>
-        <ModalClose dismiss={this.close} />
-        <Modal.Header>
+        <Modal.Header onClose={this.close}>
           <Modal.Title>Select Type of Load Balancer</Modal.Title>
         </Modal.Header>
         <Modal.Body>

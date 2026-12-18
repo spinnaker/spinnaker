@@ -1,7 +1,7 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { ISpelError } from './evaluateExpression';
+import { Modal } from '../../../modal';
 import { ValidationMessage } from '../../validation';
 
 export interface IExpressionErrorProps {

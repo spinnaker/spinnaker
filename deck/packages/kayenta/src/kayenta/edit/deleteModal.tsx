@@ -1,11 +1,11 @@
 import classNames from 'classnames';
 import * as React from 'react';
-import { Modal } from 'react-bootstrap';
 import { connect } from 'react-redux';
 import type { Action } from 'redux';
 
+import { Modal } from '@spinnaker/core';
+
 import * as Creators from '../actions/creators';
-import Styleguide from '../layout/styleguide';
 import { AsyncRequestState } from '../reducers/asyncRequest';
 import type { ICanaryState } from '../reducers/index';
 
@@ -33,32 +33,23 @@ function DeleteConfigModal({
   deleteConfig,
 }: IDeleteModalDispatchProps & IDeleteModalStateProps) {
   return (
-    <Modal show={show} onHide={null}>
-      <Styleguide>
-        <Modal.Header>
-          <Modal.Title>Really delete {selectedConfigName}?</Modal.Title>
-        </Modal.Header>
-        {deleteConfigState === AsyncRequestState.Failed && (
-          <Modal.Body>
-            {/*TODO: create generic error message component */}
-            <span className={classNames('alert', 'alert-danger')}>{buildErrorMessage(deleteConfigErrorMessage)}</span>
-          </Modal.Body>
-        )}
-        <Modal.Footer>
-          <ul className="list-inline pull-right">
-            <li>
-              <button className="passive" onClick={closeDeleteConfigModal}>
-                Cancel
-              </button>
-            </li>
-            <li>
-              <button className="primary" onClick={deleteConfig}>
-                Delete
-              </button>
-            </li>
-          </ul>
-        </Modal.Footer>
-      </Styleguide>
+    <Modal isOpen={show} size="sm" onRequestClose={closeDeleteConfigModal}>
+      <Modal.Header>
+        <Modal.Title>Really delete {selectedConfigName}?</Modal.Title>
+      </Modal.Header>
+      {deleteConfigState === AsyncRequestState.Failed && (
+        <Modal.Body>
+          <span className={classNames('alert', 'alert-danger')}>{buildErrorMessage(deleteConfigErrorMessage)}</span>
+        </Modal.Body>
+      )}
+      <Modal.Footer>
+        <button type="button" className="btn btn-default" onClick={closeDeleteConfigModal}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-danger" onClick={deleteConfig}>
+          Delete
+        </button>
+      </Modal.Footer>
     </Modal>
   );
 }

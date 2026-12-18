@@ -19,7 +19,7 @@ const formatDeviationAsPercentage = (ratio: number) => {
 
 export default ({ ratio, className }: IMetricResultDeviationProps) =>
   ratio && (
-    <span className={className} style={{ color: 'var(--color-text-caption' }}>
+    <span className={className} style={{ color: 'var(--color-text-caption)' }}>
       {formatDeviationAsPercentage(ratio)}
     </span>
   );

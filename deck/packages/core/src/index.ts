@@ -1,5 +1,8 @@
 /// <reference path="./types/index.d.ts" />
 
+// Keep first so styleguide base rules precede component stylesheets in the cascade.
+import './presentation/styleguide/app.css';
+
 export * from './account';
 export * from './api';
 export * from './apitoken';
