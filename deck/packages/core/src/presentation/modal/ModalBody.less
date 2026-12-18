@@ -1,15 +1,29 @@
 .ModalBody {
-  display: flex;
+  display: block;
   flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  --webkit-overflow-scrolling: touch;
-  background-color: var(--color-smoke);
-  padding: 0 64px;
-}
+  -webkit-overflow-scrolling: touch;
+  background-color: var(--deck-surface, #ffffff);
+  color: var(--deck-text-body, #243447);
+  padding: 18px 20px;
 
-@media screen and (max-width: 1024px) {
-  .ModalBody {
-    padding: 0 8px;
+  h3,
+  h4 {
+    margin-top: 0;
+  }
+
+  .section-heading {
+    color: var(--deck-heading, #132c47);
+    background-color: var(--deck-surface-subtle, #f8fafc);
+    border: 1px solid var(--deck-border-muted, #e2e8f0);
+    border-radius: var(--deck-radius-sm, 4px);
+    padding: 8px 12px;
+    margin-bottom: 10px;
+  }
+
+  .section-body {
+    padding: 8px 0 16px 0;
   }
 }

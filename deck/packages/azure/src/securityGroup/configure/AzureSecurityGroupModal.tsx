@@ -1,10 +1,9 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { Application, IModalComponentProps, IRouterInjectedProps, ISecurityGroup } from '@spinnaker/core';
 import {
   AccountService,
-  ModalClose,
+  Modal,
   NetworkReader,
   noop,
   ReactModal,
@@ -645,8 +644,7 @@ export class AzureSecurityGroupModalComponent extends React.Component<
     return (
       <>
         <TaskMonitorWrapper monitor={taskMonitor} />
-        <ModalClose dismiss={dismissModal} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal}>
           <Modal.Title>{title}</Modal.Title>
         </Modal.Header>
         <Modal.Body>

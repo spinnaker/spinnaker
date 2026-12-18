@@ -1,5 +1,5 @@
 import { UIRouterContext, UIRouterReact } from '@uirouter/react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 
@@ -58,11 +58,90 @@ describe('PageNavigator', () => {
     const { container } = renderNavigator();
     const navigation = await screen.findByRole('list');
     const heading = container.querySelector('h4.sticky-header');
-    const accentColor = window.getComputedStyle(document.documentElement).getPropertyValue('--color-accent').trim();
+    const mutedColor = window.getComputedStyle(document.documentElement).getPropertyValue('--deck-text-muted').trim();
 
     expect(window.getComputedStyle(navigation).listStyleType).toBe('none');
-    expect(window.getComputedStyle(navigation).textTransform).toBe('uppercase');
+    expect(window.getComputedStyle(navigation).textTransform).toBe('none');
     expect(window.getComputedStyle(heading).paddingTop).toBe('10px');
-    expect(window.getComputedStyle(screen.getByRole('button', { name: 'Two' })).color).toBe(accentColor);
+    expect(window.getComputedStyle(screen.getByRole('button', { name: 'Two' })).color).toBe(
+      mutedColor || 'rgb(71, 85, 105)',
+    );
+  });
+
+  it('keeps the left navigation pinned to its column width when scrolling down and back up', async () => {
+    const { container } = renderNavigator();
+    const scrollable = container.querySelector<HTMLElement>('.container');
+    const navigatorRow = container.querySelector<HTMLElement>('.page-navigator > .row');
+    const navigation = await screen.findByRole('list');
+    const navColumn = navigation.parentElement;
+
+    vi.spyOn(scrollable, 'getBoundingClientRect').mockReturnValue({
+      top: 100,
+      bottom: 600,
+      left: 0,
+      right: 1200,
+      width: 1200,
+      height: 500,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    });
+
+    navColumn.style.paddingLeft = '0px';
+    navColumn.style.paddingRight = '5px';
+    vi.spyOn(navColumn, 'getBoundingClientRect').mockReturnValue({
+      top: 100,
+      bottom: 400,
+      left: 0,
+      right: 240,
+      width: 240,
+      height: 300,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    });
+
+    // Simulate viewport-wide expansion if position: fixed is applied while width is 100%
+    vi.spyOn(navigation, 'getBoundingClientRect').mockImplementation(() => {
+      const width = navigation.style.position === 'fixed' && navigation.style.width === '100%' ? 1440 : 235;
+      return {
+        top: 100,
+        bottom: 300,
+        left: 0,
+        right: width,
+        width,
+        height: 200,
+        x: 0,
+        y: 100,
+        toJSON: () => ({}),
+      };
+    });
+
+    let rowTop = 120;
+    vi.spyOn(navigatorRow, 'getBoundingClientRect').mockImplementation(() => ({
+      top: rowTop,
+      bottom: rowTop + 800,
+      left: 0,
+      right: 1200,
+      width: 1200,
+      height: 800,
+      x: 0,
+      y: rowTop,
+      toJSON: () => ({}),
+    }));
+
+    // Scroll near top first (sets width: 100%, position: relative)
+    fireEvent.scroll(scrollable);
+    expect(navigation.style.position).toBe('relative');
+    expect(navigation.style.width).toBe('100%');
+
+    // Wait past throttle window, then scroll down past container top
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    rowTop = 20;
+    fireEvent.scroll(scrollable);
+
+    expect(navigation.style.position).toBe('fixed');
+    expect(navigation.style.width).toBe('235px');
+    expect(navigation.style.top).toBe('100px');
   });
 });

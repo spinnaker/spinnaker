@@ -1,11 +1,9 @@
 import { get, unset } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { IPipeline } from '../../../../domain';
-import { ModalClose } from '../../../../modal';
 import type { IModalComponentProps } from '../../../../presentation';
-
+import { Modal } from '../../../../presentation/modal';
 import { PipelineConfigService } from '../../services/PipelineConfigService';
 
 export interface IUnlockPipelineModalProps extends IModalComponentProps {
@@ -31,8 +29,7 @@ export function UnlockPipelineModal(props: IUnlockPipelineModalProps) {
 
   return (
     <>
-      <ModalClose dismiss={dismissModal} />
-      <Modal.Header>
+      <Modal.Header onClose={dismissModal}>
         <Modal.Title>Really Unlock Pipeline?</Modal.Title>
       </Modal.Header>
       <Modal.Body>

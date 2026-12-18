@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const colorMap = require('@spinnaker/styleguide/src/colorMap');
+const colorMap = require('./colorMap');
 const remapping = require('@ampproject/remapping');
 const autoprefixer = require('autoprefixer');
 const MagicString = require('magic-string');

@@ -2,14 +2,28 @@
   position: absolute;
 
   .filters-hidden {
-    margin-top: 11px;
+    margin-top: 4px;
+    background-color: var(--deck-surface, #ffffff);
+    border: 1px solid var(--deck-border, #d8e2ee);
+    border-radius: var(--deck-radius-md, 6px);
+    padding: 4px 8px;
+    color: var(--deck-heading, #132c47);
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: var(--deck-shadow-xs, 0 1px 2px rgba(15, 23, 42, 0.04));
   }
 
   .filters-open {
-    background-color: var(--color-accent-g2);
-    height: 32px;
-    font-size: 16px;
-    margin-top: 6px;
+    background-color: var(--deck-surface, #ffffff);
+    border: 1px solid var(--deck-border, #d8e2ee);
+    border-radius: var(--deck-radius-md, 6px);
+    height: 34px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--deck-heading, #132c47);
+    margin-top: 0;
+    padding: 0 10px;
+    box-shadow: var(--deck-shadow-xs, 0 1px 2px rgba(15, 23, 42, 0.04));
 
     @media (min-width: 768px) and (max-width: 992px) {
       width: 104px;

@@ -1,13 +1,12 @@
 import { Form } from 'formik';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { Application } from '../application';
 import type { IEntityRef, IEntityTag } from '../domain';
 import { EntityRefBuilder } from './entityRef.builder';
 import { EntityTagWriter } from './entityTags.write.service';
 import { HelpField } from '../help';
-import { ModalClose, SubmitButton } from '../modal';
+import { SubmitButton } from '../modal';
 import {
   FormField,
   FormikFormField,
@@ -17,6 +16,7 @@ import {
   SpinFormik,
   TextAreaInput,
 } from '../presentation';
+import { Modal } from '../presentation/modal';
 import { TaskMonitor, TaskMonitorWrapper } from '../task';
 import { noop, UUIDGenerator } from '../utils';
 
@@ -143,8 +143,7 @@ export class EntityTagEditor extends React.Component<IEntityTagEditorProps, IEnt
           onSubmit={this.upsertTag}
           render={({ isValid, values, setFieldValue }) => (
             <Form className="form-horizontal">
-              <ModalClose dismiss={this.close} />
-              <Modal.Header>
+              <Modal.Header onClose={this.close}>
                 <Modal.Title>
                   {isNew ? 'Create' : 'Update'} {tag.value.type}
                 </Modal.Title>

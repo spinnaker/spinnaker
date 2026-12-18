@@ -1,6 +1,5 @@
 import { groupBy, sortBy } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 import type { Option } from 'react-select';
 
 import { AccountTag } from '../../../account';
@@ -8,8 +7,8 @@ import type { Application } from '../../../application';
 import type { IDeckRuntimeServicesInjectedProps } from '../../../bootstrap/DeckRuntimeContext';
 import { withDeckRuntimeServices } from '../../../bootstrap/DeckRuntimeContext';
 import type { IServerGroup } from '../../../domain';
-import { ModalClose } from '../../../modal';
 import { TetheredSelect } from '../../../presentation/TetheredSelect';
+import { Modal } from '../../../presentation/modal';
 import type { IServerGroupCommand } from './serverGroupCommandBuilder.service';
 import { ServerGroupReader } from '../../serverGroupReader.service';
 
@@ -166,9 +165,8 @@ export class DeployInitializerComponent extends React.Component<
 
     return (
       <div>
-        <ModalClose dismiss={onDismiss} />
         <div>
-          <Modal.Header>
+          <Modal.Header onClose={onDismiss}>
             <Modal.Title>Template Selection</Modal.Title>
           </Modal.Header>
           <Modal.Body>
