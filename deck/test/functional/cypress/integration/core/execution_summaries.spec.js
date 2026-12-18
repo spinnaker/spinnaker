@@ -114,6 +114,15 @@ describe('core: Execution summaries', () => {
       cy.screenshot('explorer-list-and-details', { capture: 'viewport' });
     });
 
+    it('renders in the dark theme with the filter rail', () => {
+      cy.visit('#/applications/payments/executions');
+      cy.wait('@summary');
+      cy.get('.explorer-row', { timeout: 20000 }).first().click();
+      cy.window().then((win) => win.document.documentElement.setAttribute('data-theme', 'dark'));
+      cy.get('.explorer-rail').should('be.visible');
+      cy.screenshot('explorer-dark-theme', { capture: 'viewport' });
+    });
+
     it('filters by status on the server and shows the failure reason of a failed execution', () => {
       cy.visit('#/applications/payments/executions');
       cy.wait('@summary');

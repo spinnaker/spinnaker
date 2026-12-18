@@ -218,145 +218,165 @@ export function ExecutionsExplorer({
     <div className="explorer">
       <div className="explorer-topbar">
         <h3>Executions</h3>
-        <div className="explorer-chips">
-          <button className={`explorer-chip-btn${!selectedKey ? ' active' : ''}`} onClick={() => toggleChip([], false)}>
-            All <b>{executions.length}</b>
-          </button>
-          {STATUS_CHIPS.map((chip) => (
-            <button
-              key={chip.key}
-              data-chip={chip.key}
-              className={`explorer-chip-btn tone-${chip.tone}${selectedKey === chip.key ? ' active' : ''}`}
-              onClick={() => toggleChip(chip.statuses, selectedKey !== chip.key)}
-            >
-              {chip.label} <b>{counts[chip.key]}</b>
-            </button>
-          ))}
-        </div>
-        <div className="explorer-segment" role="group" aria-label="Scope">
-          {([
-            ['tracked', `Tracked ${prefs.tracked.length}`, 'Only the pipelines you track'],
-            ['attention', 'Needs attention', 'Pipelines that are running or whose latest run failed'],
-            ['all', 'All', 'Every pipeline'],
-          ] as Array<[ExplorerScope, string, string]>).map(([key, label, title]) => (
-            <button
-              key={key}
-              data-scope={key}
-              title={title}
-              className={scope === key ? 'active' : ''}
-              onClick={() => setScope(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="explorer-segment" role="group" aria-label="View">
-          {([
-            ['pipeline', 'By pipeline'],
-            ['timeline', 'Timeline'],
-          ] as Array<[ExplorerView, string]>).map(([key, label]) => (
-            <button
-              key={key}
-              data-view={key}
-              className={view === key ? 'active' : ''}
-              onClick={() => update({ view: key })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <TagFilter
-          available={availableTags(configs)}
-          selected={activeTags}
-          applicationDefault={applicationTags}
-          usingDefault={prefs.tags === undefined && activeTags.length > 0}
-          onChange={setTags}
-        />
-        <PipelinePicker
-          pipelines={universe}
-          selected={Object.keys(sortFilter.pipeline || {}).filter((k) => sortFilter.pipeline[k])}
-          onChange={(names) => {
-            sortFilter.pipeline = Object.fromEntries(names.map((n) => [n, true]));
-            update({ scope: 'all' });
-            changed(onFilterChange);
-          }}
-        />
-        <span className="explorer-settings">
-          <button
-            className="link"
-            title="Copy your tracked pipelines and view settings, to use in another browser"
-            onClick={() => navigator.clipboard?.writeText(JSON.stringify(prefs))}
-          >
-            Copy settings
-          </button>
-          <button
-            className="link"
-            onClick={() => {
-              const imported = parsePrefs(window.prompt('Paste settings copied from another browser') || '');
-              if (imported) {
-                const next = update(imported);
-                applyScope(resolvePrefs(next, configs.length).scope, next.tracked);
-              }
-            }}
-          >
-            Import
-          </button>
-        </span>
         <span className="explorer-live" title="Executions refresh automatically">
           <span className="explorer-dot tone-running" /> Live · updated {formatAgo(updatedAt, now) || 'just now'}
         </span>
-        <input
-          ref={searchRef}
-          className="explorer-search"
-          placeholder="Search: text, pipeline:  user:  account:  status:  stage:  ( / )"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
       </div>
-      <div className="explorer-body">
-        <div className="explorer-left">
-          <div className="explorer-left-header">
-            {view === 'pipeline'
-              ? `${groups.length} PIPELINES · ${scoped.length} RUNS LOADED`
-              : `NEWEST FIRST · ${scoped.length} of ${executions.length} LOADED`}
+      <div className="explorer-main">
+        <aside className="explorer-rail" aria-label="Execution filters">
+          <input
+            ref={searchRef}
+            className="explorer-search"
+            placeholder="Search…  pipeline: user: status: ( / )"
+            title="Search: text, pipeline:  user:  account:  status:  stage:"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <div className="explorer-rail-section">
+            <div className="explorer-rail-title">Status</div>
+            <div className="explorer-chips">
+              <button
+                className={`explorer-chip-btn${!selectedKey ? ' active' : ''}`}
+                onClick={() => toggleChip([], false)}
+              >
+                All <b>{executions.length}</b>
+              </button>
+              {STATUS_CHIPS.map((chip) => (
+                <button
+                  key={chip.key}
+                  data-chip={chip.key}
+                  className={`explorer-chip-btn tone-${chip.tone}${selectedKey === chip.key ? ' active' : ''}`}
+                  onClick={() => toggleChip(chip.statuses, selectedKey !== chip.key)}
+                >
+                  {chip.label} <b>{counts[chip.key]}</b>
+                </button>
+              ))}
+            </div>
           </div>
-          {view === 'pipeline' ? (
-            <PipelineGroupList
-              groups={groups}
-              selectedId={selectedId}
-              now={now}
-              expanded={(g, index) => isExpanded(prefs, g.id, index, resolved.expandFirst)}
-              onToggleExpanded={(g, open) => update({ expanded: { ...prefs.expanded, [g.id]: open } })}
-              onToggleTracked={(g) => toggleTracked(g.id)}
-              onSelect={(e) => onSelect(e.id)}
+          <div className="explorer-rail-section">
+            <div className="explorer-rail-title">Show</div>
+            <div className="explorer-segment" role="group" aria-label="Scope">
+              {([
+                ['tracked', `Tracked ${prefs.tracked.length}`, 'Only the pipelines you track'],
+                ['attention', 'Attention', 'Pipelines that are running or whose latest run failed'],
+                ['all', 'All', 'Every pipeline'],
+              ] as Array<[ExplorerScope, string, string]>).map(([key, label, title]) => (
+                <button
+                  key={key}
+                  data-scope={key}
+                  title={title}
+                  className={scope === key ? 'active' : ''}
+                  onClick={() => setScope(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="explorer-rail-section">
+            <div className="explorer-rail-title">View</div>
+            <div className="explorer-segment" role="group" aria-label="View">
+              {([
+                ['pipeline', 'By pipeline'],
+                ['timeline', 'Timeline'],
+              ] as Array<[ExplorerView, string]>).map(([key, label]) => (
+                <button
+                  key={key}
+                  data-view={key}
+                  className={view === key ? 'active' : ''}
+                  onClick={() => update({ view: key })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="explorer-rail-section">
+            <div className="explorer-rail-title">Narrow to</div>
+            <TagFilter
+              available={availableTags(configs)}
+              selected={activeTags}
+              applicationDefault={applicationTags}
+              usingDefault={prefs.tags === undefined && activeTags.length > 0}
+              onChange={setTags}
             />
-          ) : (
-            <ExecutionList executions={scoped} selectedId={selectedId} now={now} onSelect={(e) => onSelect(e.id)} />
-          )}
-          <button
-            className="explorer-more"
-            onClick={() => {
-              sortFilter.count = (sortFilter.count || 25) * 2;
-              changed(onFilterChange);
-            }}
-          >
-            Load more
-          </button>
-        </div>
-        <div className="explorer-right">
-          {selected ? (
-            <ExecutionDetails
-              application={app}
-              execution={selected}
-              tracked={tracked.has(selected.pipelineConfigId)}
-              onToggleTracked={() => toggleTracked(selected.pipelineConfigId)}
-              now={now}
-              onSelectById={onSelect}
-              onClose={() => onSelect(null)}
+            <PipelinePicker
+              pipelines={universe}
+              selected={Object.keys(sortFilter.pipeline || {}).filter((k) => sortFilter.pipeline[k])}
+              onChange={(names) => {
+                sortFilter.pipeline = Object.fromEntries(names.map((n) => [n, true]));
+                update({ scope: 'all' });
+                changed(onFilterChange);
+              }}
             />
-          ) : (
-            <div className="explorer-empty">Select an execution to see its stages and context.</div>
-          )}
+          </div>
+          <span className="explorer-settings">
+            <button
+              className="link"
+              title="Copy your tracked pipelines and view settings, to use in another browser"
+              onClick={() => navigator.clipboard?.writeText(JSON.stringify(prefs))}
+            >
+              Copy settings
+            </button>
+            <button
+              className="link"
+              onClick={() => {
+                const imported = parsePrefs(window.prompt('Paste settings copied from another browser') || '');
+                if (imported) {
+                  const next = update(imported);
+                  applyScope(resolvePrefs(next, configs.length).scope, next.tracked);
+                }
+              }}
+            >
+              Import
+            </button>
+          </span>
+        </aside>
+        <div className="explorer-body">
+          <div className="explorer-left">
+            <div className="explorer-left-header">
+              {view === 'pipeline'
+                ? `${groups.length} PIPELINES · ${scoped.length} RUNS LOADED`
+                : `NEWEST FIRST · ${scoped.length} of ${executions.length} LOADED`}
+            </div>
+            {view === 'pipeline' ? (
+              <PipelineGroupList
+                groups={groups}
+                selectedId={selectedId}
+                now={now}
+                expanded={(g, index) => isExpanded(prefs, g.id, index, resolved.expandFirst)}
+                onToggleExpanded={(g, open) => update({ expanded: { ...prefs.expanded, [g.id]: open } })}
+                onToggleTracked={(g) => toggleTracked(g.id)}
+                onSelect={(e) => onSelect(e.id)}
+              />
+            ) : (
+              <ExecutionList executions={scoped} selectedId={selectedId} now={now} onSelect={(e) => onSelect(e.id)} />
+            )}
+            <button
+              className="explorer-more"
+              onClick={() => {
+                sortFilter.count = (sortFilter.count || 25) * 2;
+                changed(onFilterChange);
+              }}
+            >
+              Load more
+            </button>
+          </div>
+          <div className="explorer-right">
+            {selected ? (
+              <ExecutionDetails
+                application={app}
+                execution={selected}
+                tracked={tracked.has(selected.pipelineConfigId)}
+                onToggleTracked={() => toggleTracked(selected.pipelineConfigId)}
+                now={now}
+                onSelectById={onSelect}
+                onClose={() => onSelect(null)}
+              />
+            ) : (
+              <div className="explorer-empty">Select an execution to see its stages and context.</div>
+            )}
+          </div>
         </div>
       </div>
     </div>
