@@ -2,7 +2,16 @@ import React from 'react';
 
 import type { IExecution } from '../../../domain';
 import { groupByBucket } from './explorer.groups';
-import { executionDuration, formatAgo, formatClock, formatDuration, statusGlyph, statusLabel, statusTone, triggerDescription } from './explorer.utils';
+import {
+  executionDuration,
+  formatAgo,
+  formatClock,
+  formatDuration,
+  statusGlyph,
+  statusLabel,
+  statusTone,
+  triggerDescription,
+} from './explorer.utils';
 import { useRovingNav } from './rovingNav';
 
 export interface IExecutionListProps {
