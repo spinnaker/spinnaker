@@ -249,7 +249,7 @@ importers:
         version: 1.0.5
       vitest:
         specifier: 4.1.11
-        version: 4.1.11(@types/node@16.4.13)(jsdom@30.0.1)(vite@7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0))
+        version: 4.1.11(@types/node@16.4.13)(jsdom@30.0.1)(vite@7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0))
       yargs:
         specifier: ^17.0.1
         version: 17.7.2
@@ -411,10 +411,10 @@ importers:
         version: 5.59.8(eslint@7.32.0(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.0.4)
       '@vitejs/plugin-basic-ssl':
         specifier: 2.3.0
-        version: 2.3.0(vite@7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0))
+        version: 2.3.0(vite@7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0))
       '@vitejs/plugin-react':
         specifier: 5.2.0
-        version: 5.2.0(supports-color@8.1.1)(vite@7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0))
+        version: 5.2.0(supports-color@8.1.1)(vite@7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0))
       autoprefixer:
         specifier: ^10.4.8
         version: 10.5.0(postcss@8.5.23)
@@ -437,11 +437,11 @@ importers:
         specifier: 5.0.4
         version: 5.0.4
       vite:
-        specifier: 7.3.7
-        version: 7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0)
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0)
       vite-plugin-static-copy:
         specifier: 4.1.1
-        version: 4.1.1(vite@7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0))
+        version: 4.1.1(vite@7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0))
 
   packages/appengine:
     dependencies:
@@ -1580,7 +1580,7 @@ importers:
         version: 2.4.1
       semver:
         specifier: ^7.7.3
-        version: 7.8.5
+        version: 7.8.6
       ws:
         specifier: ^8.0.0
         version: 8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)
@@ -1756,8 +1756,8 @@ importers:
         specifier: 5.49.0
         version: 5.49.0
       vite:
-        specifier: 7.3.7
-        version: 7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0)
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0)
       yalc:
         specifier: ^1.0.0-pre.53
         version: 1.0.0-pre.53
@@ -8558,13 +8558,13 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  semver@7.8.1:
-    resolution: {integrity: sha512-rkVq3IXh+4FDGch+KwzX3aV9W3kO54GyEgpvBzSyctDA6Xtd7RJQV1xmXbeQp5v7+VzLOfVqiutSE6GICgPFvg==}
+  semver@7.8.5:
+    resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
     engines: {node: '>=10'}
     hasBin: true
 
-  semver@7.8.5:
-    resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -9336,8 +9336,8 @@ packages:
       yaml:
         optional: true
 
-  vite@7.3.7:
-    resolution: {integrity: sha512-AHEzTORMbi7/7aXp7w7KZ5+DCUdSeLsJz0grY8xHpc9DHdYb0vQu6DqJfm2tOw3gDExNgPgnJTXxM6syYFHaCA==}
+  vite@7.3.8:
+    resolution: {integrity: sha512-3tTi78MAKhVk9h+YZVXMQ8POmneJuE97QUPAWtJghHzhH7BAyiqQOC2KZh1DWOsu/USB2cRXhznPByaabvYXfw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
@@ -10889,7 +10889,7 @@ snapshots:
     dependencies:
       '@simple-libs/child-process-utils': 2.0.0
       '@simple-libs/stream-utils': 2.0.0
-      semver: 7.8.5
+      semver: 7.8.6
     optionalDependencies:
       conventional-commits-filter: 6.0.1
       conventional-commits-parser: 7.1.0
@@ -11952,7 +11952,7 @@ snapshots:
       proggy: 3.0.0
       promise-all-reject-late: 1.0.1
       promise-call-limit: 3.0.2
-      semver: 7.8.5
+      semver: 7.8.6
       ssri: 12.0.0
       treeverse: 3.0.0
       walk-up-path: 4.0.0
@@ -11961,11 +11961,11 @@ snapshots:
 
   '@npmcli/fs@4.0.0':
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   '@npmcli/fs@5.0.0':
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   '@npmcli/git@6.0.3':
     dependencies:
@@ -11975,7 +11975,7 @@ snapshots:
       npm-pick-manifest: 10.0.0
       proc-log: 5.0.0
       promise-retry: 2.0.1
-      semver: 7.8.5
+      semver: 7.8.6
       which: 5.0.0
 
   '@npmcli/git@7.0.2':
@@ -11986,7 +11986,7 @@ snapshots:
       lru-cache: 11.5.0
       npm-pick-manifest: 11.0.3
       proc-log: 6.1.0
-      semver: 7.8.5
+      semver: 7.8.6
       which: 6.0.1
 
   '@npmcli/installed-package-contents@3.0.0':
@@ -12012,7 +12012,7 @@ snapshots:
       json-parse-even-better-errors: 5.0.0
       pacote: 21.5.0(supports-color@7.2.0)
       proc-log: 6.1.0
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -12031,7 +12031,7 @@ snapshots:
       hosted-git-info: 9.0.3
       json-parse-even-better-errors: 5.0.0
       proc-log: 6.1.0
-      semver: 7.8.5
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
 
   '@npmcli/promise-spawn@8.0.3':
@@ -12065,7 +12065,7 @@ snapshots:
       enquirer: 2.3.6
       minimatch: 10.2.5
       nx: 23.3.3
-      semver: 7.8.5
+      semver: 7.8.6
       tslib: 2.8.1
       yargs-parser: 21.1.1
 
@@ -12296,7 +12296,7 @@ snapshots:
   '@simple-libs/normalize-package-data@1.0.0':
     dependencies:
       '@simple-libs/hosted-git-info': 2.0.0
-      semver: 7.8.5
+      semver: 7.8.6
 
   '@simple-libs/stream-utils@2.0.0': {}
 
@@ -12719,7 +12719,7 @@ snapshots:
       grapheme-splitter: 1.0.4
       ignore: 5.3.2
       natural-compare-lite: 1.4.0
-      semver: 7.8.1
+      semver: 7.8.6
       tsutils: 3.21.0(typescript@5.0.4)
     optionalDependencies:
       typescript: 5.0.4
@@ -12871,7 +12871,7 @@ snapshots:
       debug: 4.4.3(supports-color@8.1.1)
       globby: 11.1.0
       is-glob: 4.0.3
-      semver: 7.8.5
+      semver: 7.8.6
       tsutils: 3.21.0(typescript@5.0.4)
     optionalDependencies:
       typescript: 5.0.4
@@ -12886,7 +12886,7 @@ snapshots:
       fast-glob: 3.3.3
       is-glob: 4.0.3
       minimatch: 9.0.9
-      semver: 7.8.5
+      semver: 7.8.6
       ts-api-utils: 2.5.0(typescript@5.0.4)
       typescript: 5.0.4
     transitivePeerDependencies:
@@ -12900,7 +12900,7 @@ snapshots:
       fast-glob: 3.3.3
       is-glob: 4.0.3
       minimatch: 9.0.9
-      semver: 7.8.5
+      semver: 7.8.6
       ts-api-utils: 2.5.0(typescript@5.0.4)
       typescript: 5.0.4
     transitivePeerDependencies:
@@ -12914,7 +12914,7 @@ snapshots:
       '@typescript-eslint/visitor-keys': 8.54.0
       debug: 4.4.3(supports-color@8.1.1)
       minimatch: 9.0.9
-      semver: 7.8.5
+      semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@5.0.4)
       typescript: 5.0.4
@@ -12931,7 +12931,7 @@ snapshots:
       '@typescript-eslint/typescript-estree': 5.59.8(supports-color@8.1.1)(typescript@5.0.4)
       eslint: 7.32.0(supports-color@8.1.1)
       eslint-scope: 5.1.1
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
       - typescript
@@ -12994,11 +12994,11 @@ snapshots:
       d3-interpolate: 1.4.0
       preact: 10.4.8
 
-  '@vitejs/plugin-basic-ssl@2.3.0(vite@7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0))':
+  '@vitejs/plugin-basic-ssl@2.3.0(vite@7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0))':
     dependencies:
-      vite: 7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0)
+      vite: 7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0)
 
-  '@vitejs/plugin-react@5.2.0(supports-color@8.1.1)(vite@7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0))':
+  '@vitejs/plugin-react@5.2.0(supports-color@8.1.1)(vite@7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0))':
     dependencies:
       '@babel/core': 7.29.7(supports-color@8.1.1)
       '@babel/plugin-transform-react-jsx-self': 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))
@@ -13006,7 +13006,7 @@ snapshots:
       '@rolldown/pluginutils': 1.0.0-rc.3
       '@types/babel__core': 7.20.5
       react-refresh: 0.18.0
-      vite: 7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0)
+      vite: 7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -13019,13 +13019,13 @@ snapshots:
       chai: 6.3.0
       tinyrainbow: 3.2.0
 
-  '@vitest/mocker@4.1.11(vite@7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0))':
+  '@vitest/mocker@4.1.11(vite@7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0))':
     dependencies:
       '@vitest/spy': 4.1.11
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0)
+      vite: 7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0)
 
   '@vitest/pretty-format@4.1.11':
     dependencies:
@@ -13605,7 +13605,7 @@ snapshots:
   check-peer-dependencies@4.3.4:
     dependencies:
       resolve: 1.22.12
-      semver: 7.8.5
+      semver: 7.8.6
       shelljs: 0.8.5
       yargs: 16.2.0
 
@@ -13776,7 +13776,7 @@ snapshots:
       '@simple-libs/stream-utils': 2.0.0
       argue-cli: 3.1.0
       conventional-commits-filter: 6.0.1
-      semver: 7.8.5
+      semver: 7.8.6
 
   conventional-changelog@8.1.0(conventional-commits-filter@6.0.1):
     dependencies:
@@ -14644,7 +14644,7 @@ snapshots:
       optionator: 0.9.4
       progress: 2.0.3
       regexpp: 3.2.0
-      semver: 7.8.1
+      semver: 7.8.6
       strip-ansi: 6.0.1
       strip-json-comments: 3.1.1
       table: 6.9.0
@@ -15539,7 +15539,7 @@ snapshots:
       npm-package-arg: 13.0.1
       promzard: 2.0.0
       read: 4.1.0
-      semver: 7.8.5
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
       validate-npm-package-name: 6.0.2
 
@@ -15861,7 +15861,7 @@ snapshots:
       '@babel/parser': 7.29.7
       '@istanbuljs/schema': 0.1.6
       istanbul-lib-coverage: 3.2.2
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -16147,7 +16147,7 @@ snapshots:
       jest-util: 29.7.0
       natural-compare: 1.4.0
       pretty-format: 29.7.0
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -16470,7 +16470,7 @@ snapshots:
       npm-package-arg: 13.0.1
       npm-registry-fetch: 19.1.0(supports-color@7.2.0)
       proc-log: 5.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       sigstore: 4.1.1(supports-color@7.2.0)
       ssri: 12.0.0
     transitivePeerDependencies:
@@ -16667,7 +16667,7 @@ snapshots:
 
   make-dir@4.0.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   make-error@1.3.6: {}
 
@@ -16920,7 +16920,7 @@ snapshots:
       graceful-fs: 4.2.11
       nopt: 9.0.0
       proc-log: 6.1.0
-      semver: 7.8.5
+      semver: 7.8.6
       tar: 7.5.20
       tinyglobby: 0.2.17
       undici: 6.26.0
@@ -16967,11 +16967,11 @@ snapshots:
 
   npm-install-checks@7.1.2:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   npm-install-checks@8.0.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   npm-normalize-package-bin@1.0.1: {}
 
@@ -16983,14 +16983,14 @@ snapshots:
     dependencies:
       hosted-git-info: 8.1.0
       proc-log: 5.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       validate-npm-package-name: 6.0.2
 
   npm-package-arg@13.0.1:
     dependencies:
       hosted-git-info: 9.0.3
       proc-log: 5.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       validate-npm-package-name: 6.0.2
 
   npm-packlist@10.0.3:
@@ -17010,14 +17010,14 @@ snapshots:
       npm-install-checks: 7.1.2
       npm-normalize-package-bin: 4.0.0
       npm-package-arg: 12.0.2
-      semver: 7.8.5
+      semver: 7.8.6
 
   npm-pick-manifest@11.0.3:
     dependencies:
       npm-install-checks: 8.0.0
       npm-normalize-package-bin: 5.0.0
       npm-package-arg: 13.0.1
-      semver: 7.8.5
+      semver: 7.8.6
 
   npm-registry-fetch@19.1.0(supports-color@7.2.0):
     dependencies:
@@ -18298,9 +18298,9 @@ snapshots:
 
   semver@7.7.2: {}
 
-  semver@7.8.1: {}
-
   semver@7.8.5: {}
+
+  semver@7.8.6: {}
 
   send@0.19.2(supports-color@8.1.1):
     dependencies:
@@ -19042,13 +19042,13 @@ snapshots:
 
   vendor-prefixes@1.0.0: {}
 
-  vite-plugin-static-copy@4.1.1(vite@7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0)):
+  vite-plugin-static-copy@4.1.1(vite@7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0)):
     dependencies:
       chokidar: 3.6.0
       p-map: 7.0.4
       picocolors: 1.1.1
       tinyglobby: 0.2.17
-      vite: 7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0)
+      vite: 7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0)
 
   vite@7.3.6(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0):
     dependencies:
@@ -19065,7 +19065,7 @@ snapshots:
       terser: 5.49.0
       yaml: 2.9.0
 
-  vite@7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0):
+  vite@7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0):
     dependencies:
       esbuild: 0.28.1
       fdir: 6.5.0(picomatch@4.0.7)
@@ -19080,7 +19080,7 @@ snapshots:
       terser: 5.49.0
       yaml: 2.9.0
 
-  vite@7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0):
+  vite@7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@8.1.1))(terser@5.49.0)(yaml@2.9.0):
     dependencies:
       esbuild: 0.28.1
       fdir: 6.5.0(picomatch@4.0.7)
@@ -19095,10 +19095,10 @@ snapshots:
       terser: 5.49.0
       yaml: 2.9.0
 
-  vitest@4.1.11(@types/node@16.4.13)(jsdom@30.0.1)(vite@7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0)):
+  vitest@4.1.11(@types/node@16.4.13)(jsdom@30.0.1)(vite@7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0)):
     dependencies:
       '@vitest/expect': 4.1.11
-      '@vitest/mocker': 4.1.11(vite@7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0))
+      '@vitest/mocker': 4.1.11(vite@7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0))
       '@vitest/pretty-format': 4.1.11
       '@vitest/runner': 4.1.11
       '@vitest/snapshot': 4.1.11
@@ -19115,7 +19115,7 @@ snapshots:
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.2.0
-      vite: 7.3.7(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0)
+      vite: 7.3.8(@types/node@16.4.13)(less@4.1.1(supports-color@7.2.0))(terser@5.49.0)(yaml@2.9.0)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 16.4.13
