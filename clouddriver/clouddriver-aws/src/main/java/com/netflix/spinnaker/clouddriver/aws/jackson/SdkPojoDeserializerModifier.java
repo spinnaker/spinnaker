@@ -40,6 +40,9 @@ public class SdkPojoDeserializerModifier extends BeanDeserializerModifier {
     if (SdkPojo.class.isAssignableFrom(beanClass) && hasSerializableBuilder(beanClass)) {
       return new SdkPojoDeserializer(beanClass);
     }
+    if (LegacyIpRangeDeserializer.handles(beanClass)) {
+      return new LegacyIpRangeDeserializer(deserializer);
+    }
     return deserializer;
   }
 
