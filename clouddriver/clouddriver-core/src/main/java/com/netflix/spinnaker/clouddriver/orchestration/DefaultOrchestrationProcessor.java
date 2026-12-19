@@ -357,8 +357,7 @@ public class DefaultOrchestrationProcessor implements OrchestrationProcessor {
           } catch (TaskLeaseLostException e) {
             registry
                 .counter(
-                    TASKS_METRIC_NAME,
-                    tasksTags.and("success", "false", "cause", "TaskLeaseLost"))
+                    TASKS_METRIC_NAME, tasksTags.and("success", "false", "cause", "TaskLeaseLost"))
                 .increment();
             log.warn("Abandoning task {} after losing its lease", task.getId(), e);
           } catch (Exception e) {
