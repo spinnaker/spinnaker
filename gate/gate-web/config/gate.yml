@@ -2,10 +2,6 @@ server:
   port: 8084
   compression:
     enabled: true
-  tomcat:
-    # Spring Boot 4.2 changed this to true by default. Keep sending absolute redirect Locations (built
-    # from the request and any X-Forwarded-* headers), as earlier releases did.
-    use-relative-redirects: false
 
 services:
   deck:

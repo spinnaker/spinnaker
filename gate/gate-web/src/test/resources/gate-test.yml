@@ -1,7 +1,3 @@
-server:
-  tomcat:
-    use-relative-redirects: false
-
 spring:
   application:
     name: gate
