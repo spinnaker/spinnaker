@@ -219,6 +219,36 @@ class AmazonSecurityGroupProviderSpec extends Specification {
 
   }
 
+  void "should read a security group cached with ipRanges as CIDR strings by an SDK v1 clouddriver"() {
+    given:
+    String account = 'test'
+    String region = 'us-east-1'
+    def key = Keys.getSecurityGroupKey('name-a', 'sg-a', region, account, null)
+    Map<String, Object> attributes = [
+      groupId      : 'sg-a',
+      groupName    : 'name-a',
+      description  : 'a',
+      ipPermissions: [
+        [
+          ipProtocol: 'tcp',
+          fromPort  : 443,
+          toPort    : 443,
+          ipRanges  : ['10.0.0.0/8', '0.0.0.0/0'],
+          ipv4Ranges: [[cidrIp: '10.0.0.0/8', description: 'corp'], [cidrIp: '0.0.0.0/0']]
+        ]
+      ]
+    ]
+    cache.merge(Keys.Namespace.SECURITY_GROUPS.ns, new DefaultCacheData(key, attributes, [:]))
+
+    when:
+    def cachedValue = provider.get(account, region, 'name-a', null)
+
+    then:
+    cachedValue.inboundRules.size() == 2
+    cachedValue.inboundRules.range.ip.sort() == ['0.0.0.0', '10.0.0.0']
+    cachedValue.inboundRules.range.cidr.sort() == ['/0', '/8']
+  }
+
   void "should add security group ingress with different protocols"() {
     given:
     SecurityGroup securityGroupA = SecurityGroup.builder().ownerId("accountId1").groupId('sg-a').groupName('name-a').description('a').build()
