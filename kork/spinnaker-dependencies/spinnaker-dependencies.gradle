@@ -33,6 +33,8 @@ ext {
     springdocs          : "3.1.1",
     springBoot       : "4.2.1",
     springCloud      : "2026.0.1",
+    // Boot does not manage DGS. 12.x targets graphql-java 26, which Boot 4.2 manages (11.x targets 25 and breaks).
+    dgs              : "12.2.0",
     // springdoc-openapi v3 needs swagger-core with the jakarta artifacts;
     // keep ahead of transitive deps as before.
     swagger          : "2.2.49",
@@ -95,6 +97,7 @@ dependencies {
   // CVE-2026-58062, CVE-2026-59650 and CVE-2026-8763 require bcprov >= 1.85.
   api(platform("org.bouncycastle:bc-jdk15to18-bom:${versions.bouncycastleLegacyBom}"))
   api(platform("com.squareup.okhttp3:okhttp-bom:${versions.okhttp}"))
+  api(platform("com.netflix.graphql.dgs:graphql-dgs-platform-dependencies:${versions.dgs}"))
   api(platform("org.springframework.boot:spring-boot-dependencies:${versions.springBoot}"))
   api(platform("com.google.protobuf:protobuf-bom:${versions.protobuf}"))
   api(platform("com.google.cloud:libraries-bom:${versions.gcp}"))
