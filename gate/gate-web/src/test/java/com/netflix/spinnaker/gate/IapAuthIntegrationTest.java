@@ -288,6 +288,35 @@ class IapAuthIntegrationTest {
     assertThat(response.statusCode()).isEqualTo(401);
   }
 
+  @Test
+  void testExpiredJWTOnAuthenticatedSessionIsChallengedAndSessionRecovers() throws Exception {
+    when(fiatService.loginUser(TEST_EMAIL)).thenReturn(Calls.response((Void) null));
+    when(fiatService.getUserPermission(TEST_EMAIL))
+        .thenReturn(Calls.response(new UserPermission.View().setName(TEST_EMAIL).setAdmin(false)));
+
+    String url = "http://localhost:" + port + "/auth/user";
+    HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
+    assertThat(callGate(client, url, createValidJWT(TEST_EMAIL)))
+        .containsEntry("email", TEST_EMAIL);
+
+    // The session must not mask a token that is no longer valid: Deck's IAP session refresh
+    // reacts to this 401 by refreshing the IAP session and retrying.
+    HttpRequest expired =
+        HttpRequest.newBuilder(new URI(url))
+            .GET()
+            .header("x-goog-iap-jwt-assertion", createExpiredJWT(TEST_EMAIL))
+            .header("Accept", "application/json")
+            .build();
+    assertThat(client.send(expired, HttpResponse.BodyHandlers.ofString()).statusCode())
+        .isEqualTo(401);
+
+    // The retry with a fresh token succeeds on the same session, without another Fiat login
+    assertThat(callGate(client, url, createValidJWT(TEST_EMAIL)))
+        .containsEntry("email", TEST_EMAIL)
+        .containsEntry("username", TEST_EMAIL);
+    verify(fiatService, times(1)).loginUser(TEST_EMAIL);
+  }
+
   private String createValidJWT(String email) throws Exception {
     JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(PUBLIC_KEY_ID).build();
 
