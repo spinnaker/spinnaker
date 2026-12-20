@@ -200,15 +200,17 @@ class SqlTaskReaperAgent(
             .filterNotNull()
         }
 
-      timing.record {
-        for (chunk in taskIds.chunked(properties.reaperBatchSize)) {
-          for (taskId in chunk) {
-            if (resolveOrphanedTask(taskId, owner, epoch)) {
-              resolved++
+      timing.record(
+        Runnable {
+          for (chunk in taskIds.chunked(properties.reaperBatchSize)) {
+            for (taskId in chunk) {
+              if (resolveOrphanedTask(taskId, owner, epoch)) {
+                resolved++
+              }
             }
           }
         }
-      }
+      )
       if (resolved > 0) {
         reapedTask.increment(resolved.toDouble())
       }
