@@ -28,7 +28,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.context.properties.EnableConfigurationProperties
-import org.springframework.context.ApplicationContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.ComponentScan
 import org.springframework.context.annotation.Configuration
@@ -41,7 +40,6 @@ import org.springframework.web.servlet.config.annotation.AsyncSupportConfigurer
 import org.springframework.web.servlet.config.annotation.ContentNegotiationConfigurer
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
-import org.springframework.web.servlet.handler.HandlerMappingIntrospector
 
 import jakarta.servlet.http.HttpServletResponse
 
@@ -76,12 +74,6 @@ public class GateWebConfig implements WebMvcConfigurer {
     registry.addInterceptor(new ResponseHeaderInterceptor(responseHeaderInterceptorConfigurationProperties))
     registry.addInterceptor(new RequestContextInterceptor())
   }
-
-  @Bean
-  HandlerMappingIntrospector mvcHandlerMappingIntrospector(ApplicationContext context) {
-    return new HandlerMappingIntrospector(context)
-  }
-
 
   @Bean
   UpstreamBadRequestExceptionHandler upstreamBadRequestExceptionHandler() {
