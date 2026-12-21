@@ -19,6 +19,7 @@ package com.netflix.spinnaker.fiat.controllers;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spectator.api.Id;
 import com.netflix.spectator.api.Registry;
+import com.netflix.spinnaker.fiat.config.FiatAdminConfig;
 import com.netflix.spinnaker.fiat.config.FiatServerConfigurationProperties;
 import com.netflix.spinnaker.fiat.config.UnrestrictedResourceConfig;
 import com.netflix.spinnaker.fiat.model.Authorization;
@@ -27,6 +28,7 @@ import com.netflix.spinnaker.fiat.model.resources.*;
 import com.netflix.spinnaker.fiat.permissions.PermissionsRepository;
 import com.netflix.spinnaker.fiat.permissions.PermissionsResolver;
 import com.netflix.spinnaker.fiat.providers.ResourcePermissionProvider;
+import com.netflix.spinnaker.fiat.providers.ResourceProvider;
 import com.netflix.spinnaker.kork.web.exceptions.InvalidRequestException;
 import com.netflix.spinnaker.kork.web.exceptions.NotFoundException;
 import com.netflix.spinnaker.security.AuthenticatedRequest;
@@ -53,6 +55,8 @@ public class AuthorizeController {
   private final PermissionsRepository permissionsRepository;
   private final PermissionsResolver permissionsResolver;
   private final FiatServerConfigurationProperties configProps;
+  private final FiatAdminConfig fiatAdminConfig;
+  private final ResourceProvider<Application> applicationProvider;
   private final ResourcePermissionProvider<Application> applicationResourcePermissionProvider;
   private final ObjectMapper objectMapper;
   private final List<Resource> resources;
@@ -65,6 +69,8 @@ public class AuthorizeController {
       PermissionsRepository permissionsRepository,
       PermissionsResolver permissionsResolver,
       FiatServerConfigurationProperties configProps,
+      FiatAdminConfig fiatAdminConfig,
+      ResourceProvider<Application> applicationProvider,
       ResourcePermissionProvider<Application> applicationResourcePermissionProvider,
       List<Resource> resources,
       ObjectMapper objectMapper) {
@@ -72,6 +78,8 @@ public class AuthorizeController {
     this.permissionsRepository = permissionsRepository;
     this.permissionsResolver = permissionsResolver;
     this.configProps = configProps;
+    this.fiatAdminConfig = fiatAdminConfig;
+    this.applicationProvider = applicationProvider;
     this.applicationResourcePermissionProvider = applicationResourcePermissionProvider;
     this.resources = resources;
     this.objectMapper = objectMapper;
@@ -129,7 +137,14 @@ public class AuthorizeController {
 
   @RequestMapping(value = "/{userId:.+}/applications", method = RequestMethod.GET)
   public Set<Application.View> getUserApplications(@PathVariable String userId) {
-    return new HashSet<>(getUserPermissionView(userId).getApplications());
+    UserPermission.View view = getUserPermissionView(userId);
+    if (isCompactAdmin(view)) {
+      // Admins are not stored with applications, they can access all of them.
+      return applicationProvider.getAll().stream()
+          .map(application -> application.getView(Collections.emptySet(), true))
+          .collect(Collectors.toSet());
+    }
+    return new HashSet<>(view.getApplications());
   }
 
   @RequestMapping(
@@ -137,7 +152,12 @@ public class AuthorizeController {
       method = RequestMethod.GET)
   public Application.View getUserApplication(
       @PathVariable String userId, @PathVariable String applicationName) {
-    return getUserPermissionView(userId).getApplications().stream()
+    UserPermission.View view = getUserPermissionView(userId);
+    if (isCompactAdmin(view)) {
+      // Unlike non-admins, this does not check that the application exists.
+      return new Application().setName(applicationName).getView(Collections.emptySet(), true);
+    }
+    return view.getApplications().stream()
         .filter(application -> applicationName.equalsIgnoreCase(application.getName()))
         .findFirst()
         .orElseThrow(userNotFound(userId));
@@ -355,10 +375,17 @@ public class AuthorizeController {
   }
 
   private UserPermission.View getUserPermissionView(String userId) {
-    return getUserPermissionOrDefault(userId)
-        .orElseThrow(userNotFound(userId))
-        .getView()
+    UserPermission userPermission =
+        getUserPermissionOrDefault(userId).orElseThrow(userNotFound(userId));
+    boolean compact = userPermission.isAdmin() && fiatAdminConfig.getAdmin().isCompactView();
+    return userPermission
+        .getView(!compact)
         .setAllowAccessToUnknownApplications(configProps.isAllowAccessToUnknownApplications());
+  }
+
+  /** Compact admin views have no applications, see {@code fiat.admin.compactView}. */
+  private boolean isCompactAdmin(UserPermission.View view) {
+    return view.isAdmin() && fiatAdminConfig.getAdmin().isCompactView();
   }
 
   private Supplier<NotFoundException> userNotFound(String userId) {

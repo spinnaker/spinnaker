@@ -21,6 +21,7 @@ import com.netflix.spectator.api.NoopRegistry
 import com.netflix.spectator.api.Registry
 import com.netflix.spinnaker.config.FiatSystemTest
 import com.netflix.spinnaker.config.TestUserRoleProviderConfig
+import com.netflix.spinnaker.fiat.config.FiatAdminConfig
 import com.netflix.spinnaker.fiat.config.FiatServerConfigurationProperties
 import com.netflix.spinnaker.fiat.model.Authorization
 import com.netflix.spinnaker.fiat.model.UserPermission
@@ -31,6 +32,7 @@ import com.netflix.spinnaker.fiat.model.resources.Resource
 import com.netflix.spinnaker.fiat.permissions.PermissionsRepository
 import com.netflix.spinnaker.fiat.permissions.PermissionsResolver
 import com.netflix.spinnaker.fiat.providers.ResourcePermissionProvider
+import com.netflix.spinnaker.fiat.providers.ResourceProvider
 import com.netflix.spinnaker.kork.web.exceptions.NotFoundException
 import org.jooq.Configuration
 import org.jooq.DSLContext
@@ -83,6 +85,12 @@ class AuthorizeControllerSpec extends Specification {
 
   @Autowired
   ResourcePermissionProvider<Application> applicationResourcePermissionProvider;
+
+  @Autowired
+  FiatAdminConfig fiatAdminConfig
+
+  @Autowired
+  ResourceProvider<Application> applicationProvider
 
   @Autowired
   List<Resource> resources;
@@ -190,6 +198,8 @@ class AuthorizeControllerSpec extends Specification {
             repository,
             permissionsResolver,
             fiatServerConfigurationProperties,
+            fiatAdminConfig,
+            applicationProvider,
             applicationResourcePermissionProvider,
             resources,
             objectMapper
@@ -220,6 +230,8 @@ class AuthorizeControllerSpec extends Specification {
             repository,
             permissionsResolver,
             fiatServerConfigurationProperties,
+            fiatAdminConfig,
+            applicationProvider,
             applicationResourcePermissionProvider,
             resources,
             objectMapper
@@ -304,6 +316,8 @@ class AuthorizeControllerSpec extends Specification {
             permissionsRepository,
             resolver,
             new FiatServerConfigurationProperties(allowPermissionResolverFallback: allowPermissionResolverFallback),
+            fiatAdminConfig,
+            applicationProvider,
             applicationResourcePermissionProvider,
             resources,
             objectMapper
@@ -345,6 +359,8 @@ class AuthorizeControllerSpec extends Specification {
         permissionsRepository,
         permissionsResolver,
         new FiatServerConfigurationProperties(defaultToUnrestrictedUser: defaultToUnrestrictedUser),
+        fiatAdminConfig,
+        applicationProvider,
         applicationResourcePermissionProvider,
         resources,
         objectMapper
@@ -380,6 +396,8 @@ class AuthorizeControllerSpec extends Specification {
             permissionsRepository,
             permissionsResolver,
             new FiatServerConfigurationProperties(restrictApplicationCreation: false),
+            fiatAdminConfig,
+            applicationProvider,
             applicationResourcePermissionProvider,
             resources,
             objectMapper
@@ -409,6 +427,8 @@ class AuthorizeControllerSpec extends Specification {
             permissionsRepository,
             permissionsResolver,
             new FiatServerConfigurationProperties(restrictApplicationCreation: true),
+            fiatAdminConfig,
+            applicationProvider,
             applicationResourcePermissionProvider,
             resources,
             objectMapper
@@ -431,5 +451,106 @@ class AuthorizeControllerSpec extends Specification {
     userId      | expectedResponse
     "roleAUser" | HttpServletResponse.SC_OK
     "roleBUser" | HttpServletResponse.SC_NOT_FOUND
+  }
+
+  @Unroll
+  def "admin view should #description applications when compactView is #compactView"() {
+    given:
+    def repository = Mock(PermissionsRepository)
+    def adminConfig = new FiatAdminConfig()
+    adminConfig.admin.compactView = compactView
+    def controller = new AuthorizeController(
+            registry,
+            repository,
+            permissionsResolver,
+            fiatServerConfigurationProperties,
+            adminConfig,
+            applicationProvider,
+            applicationResourcePermissionProvider,
+            resources,
+            objectMapper
+    )
+    repository.get("someone") >> Optional.of(
+            new UserPermission()
+                    .setId("someone")
+                    .setAdmin(admin)
+                    .setApplications([new Application().setName("app1")] as Set))
+
+    when:
+    def view = controller.getUserPermission("someone")
+
+    then:
+    view.admin == admin
+    view.applications*.name == expectedApplications
+
+    where:
+    admin | compactView || expectedApplications | description
+    true  | true        || []                   | "omit"
+    true  | false       || ["app1"]              | "include"
+    false | true        || ["app1"]              | "include"
+  }
+
+  def "compact admin should be authorized for any application"() {
+    given:
+    def repository = Mock(PermissionsRepository)
+    def adminConfig = new FiatAdminConfig()
+    adminConfig.admin.compactView = true
+    def provider = Mock(ResourceProvider)
+    def controller = new AuthorizeController(
+            registry,
+            repository,
+            permissionsResolver,
+            fiatServerConfigurationProperties,
+            adminConfig,
+            provider,
+            applicationResourcePermissionProvider,
+            resources,
+            objectMapper
+    )
+    repository.get("admin") >> Optional.of(new UserPermission().setId("admin").setAdmin(true))
+    def response = new MockHttpServletResponse()
+
+    when:
+    def application = controller.getUserApplication("admin", "any-app")
+    controller.getUserAuthorization("admin", "applications", "any-app", "WRITE", response)
+
+    then:
+    application.name == "any-app"
+    application.authorizations == Authorization.ALL
+    response.status == HttpServletResponse.SC_OK
+
+    when:
+    def applications = controller.getUserApplications("admin")
+
+    then:
+    1 * provider.getAll() >> ([new Application().setName("app1"), new Application().setName("app2")] as Set)
+    applications*.name as Set == ["app1", "app2"] as Set
+    applications*.authorizations.every { it == Authorization.ALL }
+  }
+
+  def "non-admin should not be authorized for an unlisted application when compactView is enabled"() {
+    given:
+    def repository = Mock(PermissionsRepository)
+    def adminConfig = new FiatAdminConfig()
+    adminConfig.admin.compactView = true
+    def controller = new AuthorizeController(
+            registry,
+            repository,
+            permissionsResolver,
+            fiatServerConfigurationProperties,
+            adminConfig,
+            applicationProvider,
+            applicationResourcePermissionProvider,
+            resources,
+            objectMapper
+    )
+    repository.get("user") >> Optional.of(new UserPermission().setId("user"))
+    def response = new MockHttpServletResponse()
+
+    when:
+    controller.getUserAuthorization("user", "applications", "any-app", "WRITE", response)
+
+    then:
+    response.status == HttpServletResponse.SC_NOT_FOUND
   }
 }

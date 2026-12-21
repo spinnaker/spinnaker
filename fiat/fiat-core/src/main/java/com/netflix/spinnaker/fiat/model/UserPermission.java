@@ -105,7 +105,15 @@ public class UserPermission {
 
   @JsonIgnore
   public View getView() {
-    return new View(this);
+    return new View(this, true);
+  }
+
+  /**
+   * @param includeApplications false to leave applications out of the view, e.g. for admins who are
+   *     authorized for every application regardless of what is listed.
+   */
+  public View getView(boolean includeApplications) {
+    return new View(this, includeApplications);
   }
 
   @Data
@@ -128,6 +136,10 @@ public class UserPermission {
     boolean allowAccessToUnknownApplications = false;
 
     public View(UserPermission permission) {
+      this(permission, true);
+    }
+
+    public View(UserPermission permission, boolean includeApplications) {
       this.name = permission.id;
 
       Function<Set<? extends Viewable>, Set<? extends Viewable.BaseView>> toViews =
@@ -137,7 +149,10 @@ public class UserPermission {
                   .collect(Collectors.toSet());
 
       this.accounts = (Set<Account.View>) toViews.apply(permission.getAccounts());
-      this.applications = (Set<Application.View>) toViews.apply(permission.getApplications());
+      this.applications =
+          includeApplications
+              ? (Set<Application.View>) toViews.apply(permission.getApplications())
+              : new HashSet<>();
       this.serviceAccounts =
           (Set<ServiceAccount.View>) toViews.apply(permission.getServiceAccounts());
       this.roles = (Set<Role.View>) toViews.apply(permission.getRoles());
