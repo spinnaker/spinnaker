@@ -248,6 +248,20 @@ describe('ConfigurePipelineTemplateModal', () => {
     });
   });
 
+  it('wraps each inheritance checkbox label in a div.checkbox so Bootstrap pads the label', async () => {
+    vi.spyOn(PipelineTemplateReader, 'getPipelineTemplateFromSourceUrl').mockResolvedValue(
+      template([{ name: 'value', type: 'string', defaultValue: 'valid' }]),
+    );
+    renderModal(v2Config());
+
+    await screen.findByRole('button', { name: 'Configure' });
+    ['Notifications', 'Parameters', 'Triggers'].forEach((name) => {
+      const label = screen.getByLabelText(name).closest('label');
+      expect(label).not.toHaveClass('checkbox');
+      expect(label.parentElement).toHaveClass('checkbox');
+    });
+  });
+
   it('omits Cancel for new templates with variables', async () => {
     vi.spyOn(PipelineTemplateReader, 'getPipelineTemplateFromSourceUrl').mockResolvedValue(
       template([{ name: 'value', type: 'string', defaultValue: 'valid' }]),
