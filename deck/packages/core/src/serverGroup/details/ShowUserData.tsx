@@ -1,5 +1,5 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
+import { Modal } from '../../presentation/modal';
 
 import { decodeUnicodeBase64 } from '../../utils/unicodeBase64';
 

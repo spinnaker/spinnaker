@@ -16,8 +16,6 @@
 
 package com.netflix.spinnaker.orca.q.handler
 
-import com.netflix.spectator.api.Id
-import com.netflix.spectator.api.DefaultRegistry
 import com.netflix.spinnaker.orca.DefaultStageResolver
 import com.netflix.spinnaker.orca.NoOpTaskImplementationResolver
 import com.netflix.spinnaker.orca.api.pipeline.SyntheticStageOwner.STAGE_AFTER
@@ -71,6 +69,7 @@ import com.netflix.spinnaker.q.Queue
 import com.netflix.spinnaker.spek.and
 import com.netflix.spinnaker.spek.but
 import com.netflix.spinnaker.time.fixedClock
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
@@ -107,7 +106,7 @@ object CompleteStageHandlerTest : SubjectSpek<CompleteStageHandler>({
   val publisher: ApplicationEventPublisher = mock()
   val exceptionHandler: ExceptionHandler = DefaultExceptionHandler()
   val clock = fixedClock()
-  val registry = spy(DefaultRegistry())
+  val registry = spy(SimpleMeterRegistry())
   val contextParameterProcessor: ContextParameterProcessor = mock()
 
   val emptyStage = object : StageDefinitionBuilder {
@@ -584,13 +583,10 @@ object CompleteStageHandlerTest : SubjectSpek<CompleteStageHandler>({
           }
 
           it("tracks result with stage tags") {
-            argumentCaptor<Id>().let {
-              verify(registry, atLeastOnce()).timer(it.capture())
-              val metricId = it.firstValue
-              assertThat(metricId.name()).isEqualTo("stage.invocations.duration")
-              assertThat(metricId.tags().any{ t -> t.key() == "tag1" && t.value() == "value1" }).isTrue
-              assertThat(metricId.tags().any{ t -> t.key() == "tag2" && t.value() == "value2" }).isTrue
-            }
+            val timer = registry.find("stage.invocations.duration").timers()
+              .first { t -> t.id.tags.any { it.key == "tag1" } }
+            assertThat(timer.id.tags.any { t -> t.key == "tag1" && t.value == "value1" }).isTrue
+            assertThat(timer.id.tags.any { t -> t.key == "tag2" && t.value == "value2" }).isTrue
           }
         }
       }
@@ -1834,6 +1830,184 @@ object CompleteStageHandlerTest : SubjectSpek<CompleteStageHandler>({
       }
     }
   }
-})
 
+  describe("expression evaluation summary handling") {
+    describe("when ignoreExpressionEvaluationSummary is not set") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks.first().status = SUCCEEDED
+          status = RUNNING
+          context["expressionEvaluationSummary"] = mapOf(
+            "failedExpression" to listOf(
+              mapOf(
+                "description" to "Failed to evaluate expression",
+                "level" to "ERROR"
+              )
+            )
+          )
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving the message") {
+        subject.handle(message)
+      }
+
+      it("calls includeExpressionEvaluationSummary") {
+        verify(repository).storeStage(
+          check { stage ->
+            assertThat(stage.context).containsKey("exception")
+            val exception = stage.context["exception"] as Map<*, *>
+            val details = exception["details"] as Map<*, *>
+            val errors = details["errors"] as List<*>
+            assertThat(errors).contains("Failed to evaluate expression")
+          }
+        )
+      }
+    }
+
+    describe("when ignoreExpressionEvaluationSummary is set to false") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks.first().status = SUCCEEDED
+          status = RUNNING
+          context["ignoreExpressionEvaluationSummary"] = false
+          context["expressionEvaluationSummary"] = mapOf(
+            "failedExpression" to listOf(
+              mapOf(
+                "description" to "Failed to evaluate expression",
+                "level" to "ERROR"
+              )
+            )
+          )
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving the message") {
+        subject.handle(message)
+      }
+
+      it("calls includeExpressionEvaluationSummary") {
+        verify(repository).storeStage(
+          check { stage ->
+            assertThat(stage.context).containsKey("exception")
+            val exception = stage.context["exception"] as Map<*, *>
+            val details = exception["details"] as Map<*, *>
+            val errors = details["errors"] as List<*>
+            assertThat(errors).contains("Failed to evaluate expression")
+          }
+        )
+      }
+    }
+
+    describe("when ignoreExpressionEvaluationSummary is set to true") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks.first().status = SUCCEEDED
+          status = RUNNING
+          context["ignoreExpressionEvaluationSummary"] = true
+          context["expressionEvaluationSummary"] = mapOf(
+            "failedExpression" to listOf(
+              mapOf(
+                "description" to "Failed to evaluate expression",
+                "level" to "ERROR"
+              )
+            )
+          )
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving the message") {
+        subject.handle(message)
+      }
+
+      it("does not call includeExpressionEvaluationSummary") {
+        verify(repository).storeStage(
+          check { stage ->
+            // Should not have exception context added from expression evaluation
+            if (stage.context.containsKey("exception")) {
+              val exception = stage.context["exception"] as Map<*, *>
+              val details = exception["details"] as Map<*, *>?
+              if (details != null) {
+                val errors = details["errors"] as List<*>?
+                assertThat(errors).doesNotContain("Failed to evaluate expression")
+              }
+            }
+          }
+        )
+      }
+    }
+
+    describe("when stage has no expression evaluation summary") {
+      val pipeline = pipeline {
+        stage {
+          refId = "1"
+          type = singleTaskStage.type
+          singleTaskStage.plan(this)
+          tasks.first().status = SUCCEEDED
+          status = RUNNING
+          // No expressionEvaluationSummary in context
+        }
+      }
+      val message = CompleteStage(pipeline.stageByRef("1"))
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      on("receiving the message") {
+        subject.handle(message)
+      }
+
+      it("completes normally without adding exception context") {
+        verify(repository).storeStage(
+          check { stage ->
+            assertThat(stage.status).isEqualTo(SUCCEEDED)
+            assertThat(stage.endTime).isEqualTo(clock.millis())
+            // Should not have exception context from expression evaluation
+            if (stage.context.containsKey("exception")) {
+              val exception = stage.context["exception"] as Map<*, *>
+              val details = exception["details"] as Map<*, *>?
+              if (details != null) {
+                val errors = details["errors"] as List<*>?
+                assertThat(errors).isNullOrEmpty()
+              }
+            }
+          }
+        )
+      }
+    }
+  }
+})
 

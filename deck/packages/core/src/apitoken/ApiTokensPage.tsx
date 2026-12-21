@@ -13,12 +13,12 @@
 // limitations under the License.
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { IApiToken, IApiTokenServiceAccount } from './ApiTokenService';
 import { ApiTokenService } from './ApiTokenService';
 import { CreateApiTokenModal } from './CreateApiTokenModal';
 import { RevokeApiTokenButton } from './RevokeApiTokenButton';
+import { Modal } from '../presentation/modal';
 
 import './ApiTokensPage.less';
 

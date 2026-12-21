@@ -1,5 +1,5 @@
 /* eslint-disable @spinnaker/import-sort */
-// Must be first: sets the jQuery globals before Bootstrap/@spinnaker/core are evaluated.
+// Must be first: sets test globals before @spinnaker/core is evaluated.
 import './test/vitest/globals';
 
 import '@testing-library/jest-dom/vitest';

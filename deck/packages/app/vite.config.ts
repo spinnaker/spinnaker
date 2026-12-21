@@ -33,7 +33,6 @@ function resolvePackageRoot(packageName: string, searchRoot = APP_ROOT): string 
 }
 
 const CORE_PACKAGE_ROOT = resolvePackageRoot('@spinnaker/core');
-const STYLEGUIDE_PACKAGE_ROOT = resolvePackageRoot('@spinnaker/styleguide');
 const SETTINGS_LOCAL_PATH = path.resolve(APP_ROOT, 'src/settings-local.js');
 const SHARED_PACKAGE_NAMES = ['@uirouter/core', '@uirouter/react', 'react', 'react-dom'];
 const SHARED_PACKAGE_ROOTS = Object.fromEntries(
@@ -155,7 +154,7 @@ export default defineConfig(({ command, mode }) => {
   }
   plugins.push(
     viteStaticCopy({
-      targets: staticCopyTargets(APP_ROOT, DECK_ROOT, STYLEGUIDE_PACKAGE_ROOT, command),
+      targets: staticCopyTargets(APP_ROOT, DECK_ROOT, command),
     }),
   );
 
@@ -198,7 +197,12 @@ export default defineConfig(({ command, mode }) => {
       emptyOutDir: true,
       sourcemap: true,
       target: 'es2019',
-      assetsInlineLimit: 24000,
+      assetsInlineLimit: (filePath, content) => {
+        if (/\.(woff2?|ttf|eot)$/i.test(filePath)) {
+          return false;
+        }
+        return content.length < 24000;
+      },
       minify: 'terser',
       terserOptions: {
         mangle: false,

@@ -1,13 +1,15 @@
 import type { FormikProps } from 'formik';
 import { Form } from 'formik';
 import React from 'react';
-import { Button, Modal } from 'react-bootstrap';
 
 import type { Application, IModalComponentProps, IModalProps } from '@spinnaker/core';
 import {
   ConfirmationModalService,
   ManifestWriter,
-  ModalClose,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
   robotToHuman,
   SpinFormik,
   SubmitButton,
@@ -84,19 +86,16 @@ export function ScaleModal({
   };
 
   return (
-    <Modal show={isOpen} onHide={dismissModal}>
+    <Modal isOpen={isOpen} onRequestClose={dismissModal}>
       <SpinFormik<IKubernetesScaleValues>
         initialValues={initialValues}
         onSubmit={submit}
         render={(formik) => (
           <>
-            <ModalClose dismiss={dismissModal} />
-            <Modal.Header>
-              <Modal.Title>
-                Scale {robotToHuman(coordinates.name)} in {coordinates.namespace}
-              </Modal.Title>
-            </Modal.Header>
-            <Modal.Body>
+            <ModalHeader>
+              Scale {robotToHuman(coordinates.name)} in {coordinates.namespace}
+            </ModalHeader>
+            <ModalBody>
               <Form className="form-horizontal">
                 <ScaleSettingsForm
                   onChange={(options: IScaleCommand) => onOptionChange(formik, options)}
@@ -108,9 +107,11 @@ export function ScaleModal({
                 />
                 <TaskReason reason={formik.values.reason} onChange={(val) => formik.setFieldValue('reason', val)} />
               </Form>
-            </Modal.Body>
-            <Modal.Footer>
-              <Button onClick={dismissModal}>Cancel</Button>
+            </ModalBody>
+            <ModalFooter>
+              <button className="btn btn-default" type="button" onClick={dismissModal}>
+                Cancel
+              </button>
               <SubmitButton
                 onClick={() => submit(formik.values)}
                 isDisabled={formik.isSubmitting}
@@ -118,7 +119,7 @@ export function ScaleModal({
                 submitting={formik.isSubmitting}
                 label="Submit"
               />
-            </Modal.Footer>
+            </ModalFooter>
           </>
         )}
       />

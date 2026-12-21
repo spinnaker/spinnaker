@@ -2,7 +2,6 @@ import { UISref } from '@uirouter/react';
 import { flatMap, get, memoize } from 'lodash';
 import { DateTime } from 'luxon';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 import type { Subscription } from 'rxjs';
 
 import { DeletePipelineTemplateV2Modal } from './DeletePipelineTemplateV2Modal';
@@ -18,6 +17,7 @@ import type { IRouterInjectedProps, IRouterStateChange } from '../../../../navig
 import { stateChangeSuccess$, withRouter } from '../../../../navigation/routerContext';
 import { PipelineTemplateV2Service } from './pipelineTemplateV2.service';
 import { ReactSelectInput } from '../../../../presentation';
+import { Modal } from '../../../../presentation/modal';
 
 import './PipelineTemplatesV2.less';
 

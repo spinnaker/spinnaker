@@ -96,7 +96,7 @@ describe('ConfigurePipelineTemplateModal', () => {
     const { container, dismissModal } = renderModal(v1Config());
 
     expect(screen.queryByRole('button', { name: 'Configure' })).not.toBeInTheDocument();
-    await user.click(container.querySelector('.modal-close button'));
+    await user.click(screen.getByRole('button', { name: 'Dismiss modal' }));
     expect(dismissModal).toHaveBeenCalledTimes(1);
     expect(PipelineTemplateReader.getPipelineTemplateFromSourceUrl).toHaveBeenCalledWith(
       'spinnaker://template-id',
@@ -166,6 +166,102 @@ describe('ConfigurePipelineTemplateModal', () => {
     });
   });
 
+  describe('step navigator', () => {
+    const groupedTemplate = () =>
+      template([
+        { name: 'first', type: 'string', group: 'Deploy', defaultValue: 'a' },
+        { name: 'second', type: 'string', group: 'Notify', defaultValue: 'b' },
+        { name: 'required', type: 'string', group: 'Notify' },
+      ]);
+
+    const navigationEntries = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('.wizard-navigation li')) as HTMLElement[];
+    const currentEntries = (container: HTMLElement) =>
+      navigationEntries(container)
+        .filter((entry) => entry.classList.contains('current'))
+        .map((entry) => entry.textContent);
+
+    /** jsdom has no layout: give the scroll container and each step a position relative to the container's top. */
+    const mockLayout = (container: HTMLElement, tops: { [step: string]: number }) => {
+      const steps = container.querySelector('.steps') as HTMLElement;
+      steps.getBoundingClientRect = () => ({ top: 0 } as DOMRect);
+      container.querySelectorAll<HTMLElement>('[data-step]').forEach((element) => {
+        element.getBoundingClientRect = () => ({ top: tops[element.dataset.step] } as DOMRect);
+      });
+      let scrollTop = 0;
+      Object.defineProperty(steps, 'scrollTop', {
+        configurable: true,
+        get: () => scrollTop,
+        set: (v) => (scrollTop = v),
+      });
+      return steps;
+    };
+
+    it('lists every variable group plus the inheritance box, with the first one current', async () => {
+      vi.spyOn(PipelineTemplateReader, 'getPipelineTemplateFromSourceUrl').mockResolvedValue(groupedTemplate());
+      const { container } = renderModal(v1Config());
+
+      await screen.findByRole('button', { name: 'Configure' });
+      expect(navigationEntries(container).map((entry) => entry.textContent)).toEqual([
+        'Deploy',
+        'Notify',
+        'Inheritance',
+      ]);
+      expect(currentEntries(container)).toEqual(['Deploy']);
+    });
+
+    it('is not shown when the template has no variables', async () => {
+      vi.spyOn(PipelineTemplateReader, 'getPipelineTemplateFromSourceUrl').mockResolvedValue(template([]));
+      const { container } = renderModal(v1Config());
+
+      await screen.findByText('This template has no variables to configure.');
+      expect(container.querySelector('.wizard-navigation')).not.toBeInTheDocument();
+    });
+
+    it('scrolls the form to a group when its entry is clicked', async () => {
+      const user = setupUser();
+      vi.spyOn(PipelineTemplateReader, 'getPipelineTemplateFromSourceUrl').mockResolvedValue(groupedTemplate());
+      const { container } = renderModal(v1Config());
+      await screen.findByRole('button', { name: 'Configure' });
+      const steps = mockLayout(container, { Deploy: 0, Notify: 400, 'template-inheritance': 900 });
+
+      await user.click(screen.getByText('Notify', { selector: '.wizard-navigation a' }));
+
+      expect(steps.scrollTop).toBe(400);
+      expect(currentEntries(container)).toEqual(['Notify']);
+    });
+
+    it('highlights the group at the top while scrolling, and the last entry at the bottom', async () => {
+      vi.spyOn(PipelineTemplateReader, 'getPipelineTemplateFromSourceUrl').mockResolvedValue(groupedTemplate());
+      const { container } = renderModal(v1Config());
+      await screen.findByRole('button', { name: 'Configure' });
+      const steps = mockLayout(container, { Deploy: -500, Notify: -20, 'template-inheritance': 380 });
+
+      fireEvent.scroll(steps);
+      expect(currentEntries(container)).toEqual(['Notify']);
+
+      steps.scrollTop = 600;
+      Object.defineProperty(steps, 'clientHeight', { configurable: true, value: 300 });
+      Object.defineProperty(steps, 'scrollHeight', { configurable: true, value: 900 });
+      fireEvent.scroll(steps);
+      expect(currentEntries(container)).toEqual(['Inheritance']);
+    });
+
+    it('marks a group with a visible validation error', async () => {
+      vi.spyOn(PipelineTemplateReader, 'getPipelineTemplateFromSourceUrl').mockResolvedValue(groupedTemplate());
+      const { container } = renderModal(v1Config());
+      await screen.findByRole('button', { name: 'Configure' });
+      const entry = (name: string) => navigationEntries(container).find((item) => item.textContent === name);
+
+      expect(entry('Notify')).not.toHaveClass('dirty');
+      fireEvent.change(getVariableInput('required'), { target: { value: 'x' } });
+      fireEvent.change(getVariableInput('required'), { target: { value: '' } });
+
+      expect(entry('Notify')).toHaveClass('dirty');
+      expect(entry('Deploy')).not.toHaveClass('dirty');
+    });
+  });
+
   it('omits Cancel for new templates with variables', async () => {
     vi.spyOn(PipelineTemplateReader, 'getPipelineTemplateFromSourceUrl').mockResolvedValue(
       template([{ name: 'value', type: 'string', defaultValue: 'valid' }]),
@@ -181,7 +277,7 @@ describe('ConfigurePipelineTemplateModal', () => {
     const { container } = renderModal(v1Config());
 
     expect(await screen.findByText('Could not load pipeline template.')).toBeVisible();
-    expect(container.querySelector('.modal-close button')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dismiss modal' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Configure' })).not.toBeInTheDocument();
   });
 

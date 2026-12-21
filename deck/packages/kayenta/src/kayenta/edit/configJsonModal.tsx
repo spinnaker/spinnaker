@@ -2,16 +2,14 @@ import 'ace-builds/src-noconflict/ext-searchbox';
 import 'ace-builds/src-noconflict/mode-json';
 import { get, omit } from 'lodash';
 import * as React from 'react';
-import { Modal } from 'react-bootstrap';
 import { connect } from 'react-redux';
 import type { Action } from 'redux';
 
 import type { IJsonDiff } from '@spinnaker/core';
-import { DiffView, JsonEditor, JsonUtils } from '@spinnaker/core';
+import { DiffView, JsonEditor, JsonUtils, Modal } from '@spinnaker/core';
 
 import * as Creators from '../actions/creators';
 import { CanarySettings } from '../canary.settings';
-import Styleguide from '../layout/styleguide';
 import { Tab, Tabs } from '../layout/tabs';
 import type { ICanaryState } from '../reducers';
 import { mapStateToConfig } from '../service/canaryConfig.service';
@@ -57,61 +55,54 @@ function ConfigJsonModal({
   diff,
 }: IConfigJsonDispatchProps & IConfigJsonStateProps) {
   return (
-    <Modal show={show} onHide={(): void => null} bsSize="large">
-      <Styleguide>
-        <Modal.Header>
-          <Modal.Title>JSON</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          <section>
-            <Tabs>
-              <Tab selected={tabState === ConfigJsonModalTabState.Edit}>
-                <a onClick={setTabState(ConfigJsonModalTabState.Edit)}>Edit</a>
-              </Tab>
-              <Tab selected={tabState === ConfigJsonModalTabState.Diff}>
-                <a onClick={setTabState(ConfigJsonModalTabState.Diff)}>Diff</a>
-              </Tab>
-            </Tabs>
-          </section>
-          <section className="kayenta-config-json">
-            {tabState === ConfigJsonModalTabState.Edit && (
-              <JsonEditor value={configJson} debounceChangePeriod={500} onChange={setConfigJson} readOnly={disabled} />
-            )}
-            {tabState === ConfigJsonModalTabState.Diff && !deserializationError && (
-              <div className="modal-show-history">
-                <div className="show-history">
-                  <DiffView diff={diff} />
-                </div>
+    <Modal isOpen={show} size="lg" onRequestClose={closeModal} closeOnBackdropClick={false} closeOnEscape={false}>
+      <Modal.Header>
+        <Modal.Title>Canary Configuration JSON</Modal.Title>
+      </Modal.Header>
+      <Modal.Body className="kayenta">
+        <section>
+          <Tabs>
+            <Tab selected={tabState === ConfigJsonModalTabState.Edit}>
+              <a onClick={setTabState(ConfigJsonModalTabState.Edit)}>Edit</a>
+            </Tab>
+            <Tab selected={tabState === ConfigJsonModalTabState.Diff}>
+              <a onClick={setTabState(ConfigJsonModalTabState.Diff)}>Diff</a>
+            </Tab>
+          </Tabs>
+        </section>
+        <section className="kayenta-config-json">
+          {tabState === ConfigJsonModalTabState.Edit && (
+            <JsonEditor value={configJson} debounceChangePeriod={500} onChange={setConfigJson} readOnly={disabled} />
+          )}
+          {tabState === ConfigJsonModalTabState.Diff && !deserializationError && (
+            <div className="modal-show-history">
+              <div className="show-history">
+                <DiffView diff={diff} />
               </div>
-            )}
-            {!!deserializationError && (
-              <div className="horizontal row center">
-                <span className="error-message">Error: {deserializationError}</span>
-              </div>
-            )}
-          </section>
-        </Modal.Body>
-        <Modal.Footer>
-          <ul className="list-inline pull-right">
-            <li>
-              <button className="passive" onClick={closeModal}>
-                Close
-              </button>
-            </li>
-            <li>
-              <button
-                className="primary"
-                data-id={id}
-                data-serialized={configJson}
-                onClick={updateConfig}
-                disabled={!!deserializationError || disabled}
-              >
-                Update
-              </button>
-            </li>
-          </ul>
-        </Modal.Footer>
-      </Styleguide>
+            </div>
+          )}
+          {!!deserializationError && (
+            <div className="horizontal row center">
+              <span className="error-message">Error: {deserializationError}</span>
+            </div>
+          )}
+        </section>
+      </Modal.Body>
+      <Modal.Footer>
+        <button type="button" className="btn btn-default" onClick={closeModal}>
+          Close
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-id={id}
+          data-serialized={configJson}
+          onClick={updateConfig}
+          disabled={!!deserializationError || disabled}
+        >
+          Update
+        </button>
+      </Modal.Footer>
     </Modal>
   );
 }

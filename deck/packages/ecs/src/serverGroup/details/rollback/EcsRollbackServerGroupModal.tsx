@@ -1,5 +1,4 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type {
   Application,
@@ -11,7 +10,7 @@ import type {
 import {
   DeckRuntimeContext,
   FormikFormField,
-  ModalClose,
+  Modal,
   noop,
   PlatformHealthOverride,
   ReactModal,
@@ -190,8 +189,7 @@ export class EcsRollbackServerGroupModal extends React.Component<
           }
           render={(formik) => (
             <>
-              <ModalClose dismiss={this.close} />
-              <Modal.Header>
+              <Modal.Header onClose={this.close}>
                 <Modal.Title>Rollback {serverGroup.name}</Modal.Title>
               </Modal.Header>
               <Modal.Body>

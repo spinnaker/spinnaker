@@ -1,25 +1,8 @@
 import { atom } from 'recoil';
-import { CollapsibleSectionStateCache } from '../../cache';
 
+// Horizontal application navigation is always expanded; keep the atom exported
+// for backwards compatibility while ignoring any legacy collapsed state in local storage.
 export const verticalNavExpandedAtom = atom({
   key: 'verticalNavExpanded',
-  default: !CollapsibleSectionStateCache.isSet('verticalNav') || CollapsibleSectionStateCache.isExpanded('verticalNav'),
-  effects: [
-    ({ setSelf, trigger }) => {
-      if (trigger === 'get') {
-        // Avoid expensive initialization
-        setSelf(
-          !CollapsibleSectionStateCache.isSet('verticalNav') || CollapsibleSectionStateCache.isExpanded('verticalNav'),
-        );
-      }
-      CollapsibleSectionStateCache.onChange('verticalNav', (expanded: boolean) => {
-        setSelf(expanded);
-      });
-
-      return () => {
-        // clean up
-        CollapsibleSectionStateCache.onChange('verticalNav', null);
-      };
-    },
-  ],
+  default: true,
 });

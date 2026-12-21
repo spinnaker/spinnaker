@@ -2,7 +2,6 @@ import type { StateService } from '@uirouter/core';
 import { useRouter } from '@uirouter/react';
 import { cloneDeep, get, has, set } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import { DeleteApplicationSection } from './DeleteApplicationSection';
 import type { IAccountDetails, IAggregatedAccounts } from '../../account/AccountService';
@@ -19,7 +18,6 @@ import type { INotification } from '../../domain';
 import { ConfigSectionFooter } from './footer/ConfigSectionFooter';
 import { HelpField } from '../../help';
 import { ManagedResourceConfig } from '../../managed/externals/ManagedResourceConfig';
-import { ModalClose } from '../../modal';
 import type { IPermissions } from '../modal/PermissionsConfigurer';
 import { PermissionsConfigurer } from '../modal/PermissionsConfigurer';
 import { NotificationsList } from '../../notification';
@@ -28,6 +26,7 @@ import { overridableComponent } from '../../overrideRegistry';
 import type { IModalComponentProps } from '../../presentation';
 import { ReactModal, ReactSelectInput } from '../../presentation';
 import { Markdown } from '../../presentation/Markdown';
+import { Modal } from '../../presentation/modal';
 import { PageNavigator, PageSection } from '../../presentation/navigation';
 import { ApplicationReader } from '../service/ApplicationReader';
 import { ApplicationWriter } from '../service/ApplicationWriter';
@@ -375,8 +374,7 @@ export function ApplicationAttributesForm({
 
   return (
     <form role="form" className="container-fluid form-horizontal" noValidate onSubmit={saveAttributes}>
-      <ModalClose dismiss={dismissModal || (() => {})} />
-      <Modal.Header>
+      <Modal.Header onClose={dismissModal || (() => {})}>
         <Modal.Title>{isConfigured ? 'Edit Application' : 'Create Application'}</Modal.Title>
       </Modal.Header>
       <Modal.Body>
@@ -869,13 +867,22 @@ function EditLinksJsonModal({ closeModal, dismissModal, sections }: IEditLinksJs
   };
 
   return (
-    <form role="form" className="container-fluid form-horizontal" noValidate onSubmit={applyJson}>
-      <ModalClose dismiss={dismissModal || (() => {})} />
-      <Modal.Header>
+    <form role="form" className="flex-fill" noValidate onSubmit={applyJson}>
+      <Modal.Header onClose={dismissModal || (() => {})}>
         <Modal.Title>Edit Links JSON</Modal.Title>
       </Modal.Header>
-      <Modal.Body>
-        <TextAreaField label="Links JSON" value={jsonValue} onChange={setJsonValue} />
+      <Modal.Body className="flex-fill">
+        <div className="form-group flex-fill">
+          <label className="sr-only" htmlFor="links-json">
+            Links JSON
+          </label>
+          <textarea
+            id="links-json"
+            className="code form-control flex-fill"
+            value={jsonValue}
+            onChange={(e) => setJsonValue(e.target.value)}
+          />
+        </div>
         {jsonError && <div className="error-message">{jsonError}</div>}
       </Modal.Body>
       <Modal.Footer>
@@ -968,7 +975,7 @@ function ChaosMonkeyConfigSection({ application }: { application: Application })
   };
 
   return (
-    <div className="form-inline">
+    <div className="form-horizontal">
       <CheckboxField label="Enabled" checked={config.enabled} onChange={(value) => update({ enabled: value })} />
       <h5 className="first-header">Termination frequency</h5>
       <TextField

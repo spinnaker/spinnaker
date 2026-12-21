@@ -1,8 +1,7 @@
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { Application, IModalComponentProps } from '@spinnaker/core';
-import { ModalClose, noop, ReactModal, TaskMonitor, TaskMonitorWrapper } from '@spinnaker/core';
+import { Modal, noop, ReactModal, TaskMonitor, TaskMonitorWrapper } from '@spinnaker/core';
 
 import type { IAppengineServerGroupCommand } from '../serverGroupCommandBuilder.service';
 import { AppengineSourceType } from '../serverGroupCommandBuilder.service';
@@ -78,8 +77,7 @@ export class AppengineCloneServerGroupModal extends React.Component<
 
     return (
       <div>
-        <ModalClose dismiss={dismissModal} />
-        <Modal.Header>
+        <Modal.Header onClose={dismissModal}>
           <Modal.Title>{title}</Modal.Title>
         </Modal.Header>
         <Modal.Body>

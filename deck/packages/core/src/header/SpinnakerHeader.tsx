@@ -81,7 +81,8 @@ export const SpinnakerHeaderContent = () => {
             )}
           </div>
           <a className="navbar-brand flex-1" href="#">
-            SPINNAKER
+            <Icon name="spinnakerLogo" size="small" className="navbar-brand-logo" />
+            <span>SPINNAKER</span>
           </a>
         </div>
         {navExpanded && (

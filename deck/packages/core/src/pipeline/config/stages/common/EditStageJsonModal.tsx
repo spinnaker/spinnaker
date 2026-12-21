@@ -1,11 +1,11 @@
 import 'ace-builds/src-noconflict/mode-json';
 import { cloneDeepWith } from 'lodash';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { IStage } from '../../../../domain';
 import type { IModalComponentProps } from '../../../../presentation';
 import { JsonEditor } from '../../../../presentation';
+import { Modal } from '../../../../presentation/modal';
 import { JsonUtils, noop } from '../../../../utils';
 
 export interface IEditStageJsonModalProps extends IModalComponentProps {

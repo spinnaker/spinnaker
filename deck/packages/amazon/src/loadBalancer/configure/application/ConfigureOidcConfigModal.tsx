@@ -1,9 +1,8 @@
 import type { FormikErrors } from 'formik';
 import { Form } from 'formik';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
-import { FormikFormField, ModalClose, noop, ReactModal, SpinFormik, SubmitButton, TextInput } from '@spinnaker/core';
+import { FormikFormField, Modal, noop, ReactModal, SpinFormik, SubmitButton, TextInput } from '@spinnaker/core';
 
 import type { IAuthenticateOidcActionConfig } from '../../OidcConfigReader';
 
@@ -76,8 +75,7 @@ export class ConfigureOidcConfigModal extends React.Component<
           validate={this.validate}
           render={({ isValid }) => (
             <Form className="form-horizontal">
-              <ModalClose dismiss={this.close} />
-              <Modal.Header>
+              <Modal.Header onClose={this.close}>
                 <Modal.Title>Configure OIDC Client</Modal.Title>
               </Modal.Header>
 

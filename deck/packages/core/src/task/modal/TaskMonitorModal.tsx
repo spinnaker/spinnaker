@@ -1,14 +1,20 @@
 import type { FormikProps } from 'formik';
 import { Form } from 'formik';
 import React from 'react';
-import { Modal } from 'react-bootstrap';
 
 import type { Application } from '../../application';
-import { ModalClose, SubmitButton } from '../../modal';
+import { SubmitButton } from '../../modal';
 import { TaskMonitor } from '../monitor/TaskMonitor';
 import { TaskMonitorWrapper } from '../monitor/TaskMonitorWrapper';
 import type { IModalComponentProps } from '../../presentation';
-import { LayoutProvider, ResponsiveFieldLayout, SpinFormik } from '../../presentation';
+import {
+  LayoutProvider,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ResponsiveFieldLayout,
+  SpinFormik,
+} from '../../presentation';
 import type { ITaskCommand } from '../taskExecutor';
 import { TaskExecutor } from '../taskExecutor';
 
@@ -76,16 +82,13 @@ export class TaskMonitorModal<T> extends React.Component<ITaskMonitorModalProps<
           onSubmit={this.submitTask}
           render={(formik) => (
             <Form className="form-horizontal">
-              <ModalClose dismiss={this.close} />
-              <Modal.Header>
-                <Modal.Title>{this.props.title}</Modal.Title>
-              </Modal.Header>
+              <ModalHeader onClose={this.close}>{this.props.title}</ModalHeader>
 
-              <Modal.Body className="entity-tag-editor-modal">
+              <ModalBody className="entity-tag-editor-modal">
                 <LayoutProvider value={ResponsiveFieldLayout}>{this.props.render(formik)}</LayoutProvider>
-              </Modal.Body>
+              </ModalBody>
 
-              <Modal.Footer>
+              <ModalFooter>
                 <button className="btn btn-default" disabled={isSubmitting} onClick={this.close} type="button">
                   Cancel
                 </button>
@@ -95,7 +98,7 @@ export class TaskMonitorModal<T> extends React.Component<ITaskMonitorModalProps<
                   isFormSubmit={true}
                   label="Submit"
                 />
-              </Modal.Footer>
+              </ModalFooter>
             </Form>
           )}
         />
