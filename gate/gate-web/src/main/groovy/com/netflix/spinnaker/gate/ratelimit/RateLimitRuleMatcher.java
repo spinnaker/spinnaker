@@ -135,7 +135,7 @@ public class RateLimitRuleMatcher {
   }
 
   /**
-   * Gate runs with {@code ANT_PATH_MATCHER}, which routes {@code /foo/} to the same handler as
+   * kork-web's trailing-slash {@code UrlHandlerFilter} routes {@code /foo/} to the same handler as
    * {@code /foo}, so both have to be treated identically or a trailing slash would sidestep a rule.
    */
   private static String normalize(String path) {
