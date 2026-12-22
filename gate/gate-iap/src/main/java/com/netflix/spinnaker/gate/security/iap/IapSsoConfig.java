@@ -18,6 +18,7 @@ package com.netflix.spinnaker.gate.security.iap;
 
 import com.google.common.base.Preconditions;
 import com.netflix.spinnaker.gate.config.AuthConfig;
+import com.netflix.spinnaker.gate.config.BearerTokenSessions;
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig;
 import com.netflix.spinnaker.gate.security.iap.IapSsoConfig.IapSecurityConfigProperties;
 import com.netflix.spinnaker.gate.services.AuthenticationService;
@@ -27,14 +28,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 
 /**
  * This Web Security configuration supports the Google Cloud Identity-Aware Proxy authentication
@@ -53,18 +52,6 @@ public class IapSsoConfig {
   @Autowired AuthenticationService authenticationService;
 
   @Autowired IapSecurityConfigProperties configProperties;
-
-  @Bean
-  public IapAuthenticationFilter iapAuthenticationFilter() {
-    return new IapAuthenticationFilter(configProperties, authenticationService);
-  }
-
-  @Bean
-  public FilterRegistrationBean iapFilterRegistration(IapAuthenticationFilter filter) {
-    FilterRegistrationBean registration = new FilterRegistrationBean(filter);
-    registration.setEnabled(false);
-    return registration;
-  }
 
   @ConfigurationProperties("google.iap")
   @Data
@@ -98,6 +85,17 @@ public class IapSsoConfig {
         "IAP security expirationTimeAllowedSkew value must be >= 0.");
 
     authConfig.configure(http);
-    return http.addFilterBefore(iapAuthenticationFilter(), BasicAuthenticationFilter.class).build();
+    BearerTokenSessions.oauth2ResourceServer(
+        http,
+        resourceServer ->
+            resourceServer
+                // The header carries the bare JWT, not "Bearer <jwt>".
+                .bearerTokenResolver(request -> request.getHeader(configProperties.getJwtHeader()))
+                .jwt(
+                    jwt ->
+                        jwt.decoder(IapJwtDecoderFactory.create(configProperties))
+                            .jwtAuthenticationConverter(
+                                new IapJwtAuthenticationConverter(authenticationService))));
+    return http.build();
   }
 }
