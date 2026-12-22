@@ -31,22 +31,28 @@ ext {
     // springdoc-openapi v3 is the Spring Boot 4 line (v2.x targets Boot 3
     // and references the removed autoconfigure.web.servlet.WebMvcProperties).
     springdocs          : "3.1.1",
-    springBoot       : "4.1.2",
-    springCloud      : "2025.1.3", // CVE-2026-40982: spring-cloud-config-server 4.3.3+ required
+    springBoot       : "4.2.1",
+    springCloud      : "2026.0.1",
+    // Boot does not manage DGS. 12.x targets graphql-java 26, which Boot 4.2 manages (11.x targets 25 and breaks).
+    dgs              : "12.2.0",
     // springdoc-openapi v3 needs swagger-core with the jakarta artifacts;
     // keep ahead of transitive deps as before.
     swagger          : "2.2.49",
     httpcore5        : "5.4.4",
-    logback          : "1.5.37",
-    tomcat           : "11.0.29",
+    // Boot does not manage okhttp. The okhttp-bom keeps okhttp, mockwebserver,
+    // logging-interceptor etc. aligned (mixing 4.x and 5.x breaks mockwebserver).
+    okhttp           : "5.5.1",
+    logback          : "1.6.8",
+    tomcat           : "11.0.30",
     commonsCompress  : "1.27.1",
     // Testcontainers module for the MiniStack AWS emulator. The module is a thin
     // GenericContainer wrapper, so the emulator version comes from the image tag
     // (MINISTACK_IMAGE_TAG in the tests), not from here.
     testcontainersMiniStack : "0.1.5",
-    // Kubernetes SDK pinned below Boot's managed 24.x: the 24.x generated models
-    // reject fields accepted by existing Spinnaker manifests, and upgrading the
-    // SDK is out of scope for the Boot 4 migration.
+    // Kubernetes SDK, deliberately behind the version Spring Cloud manages: 20+ generated
+    // models reject unknown/missing fields (see KubernetesCacheDataConverter.getResource).
+    // Every io.kubernetes artifact the Spring Cloud BOM manages must be pinned here,
+    // otherwise pinned and managed artifacts resolve to mixed versions.
     kubernetes       : "19.0.3",
   ]
 }
@@ -90,6 +96,8 @@ dependencies {
   // Manage the whole family: pinning only bcprov left PKIX/util on 1.74.
   // CVE-2026-58062, CVE-2026-59650 and CVE-2026-8763 require bcprov >= 1.85.
   api(platform("org.bouncycastle:bc-jdk15to18-bom:${versions.bouncycastleLegacyBom}"))
+  api(platform("com.squareup.okhttp3:okhttp-bom:${versions.okhttp}"))
+  api(platform("com.netflix.graphql.dgs:graphql-dgs-platform-dependencies:${versions.dgs}"))
   api(platform("org.springframework.boot:spring-boot-dependencies:${versions.springBoot}"))
   api(platform("com.google.protobuf:protobuf-bom:${versions.protobuf}"))
   api(platform("com.google.cloud:libraries-bom:${versions.gcp}"))
@@ -146,6 +154,7 @@ dependencies {
     api("commons-fileupload:commons-fileupload:1.6.0")// Multiple CVEs from 1.4
     api("org.apache.commons:commons-compress:${versions.commonsCompress}")
     api("io.kubernetes:client-java:${versions.kubernetes}")
+    api("io.kubernetes:client-java-api:${versions.kubernetes}")
     api("io.kubernetes:client-java-api-fluent:${versions.kubernetes}")
     // CVE's in 3.2.1
     api("commons-collections:commons-collections:[3.2.2,3.3)")
@@ -160,7 +169,7 @@ dependencies {
     api("io.mockk:mockk:1.14.11")
     // Incubator API used by echo-notifications' OTel tracing; not managed by
     // Boot's BOM, so pin here rather than in the module.
-    api("io.opentelemetry:opentelemetry-api-incubator:1.62.0-alpha")
+    api("io.opentelemetry:opentelemetry-api-incubator:1.68.0-alpha")
     api("io.swagger.core.v3:swagger-annotations:${versions.swagger}")
     api("io.swagger.core.v3:swagger-core:${versions.swagger}")
     api("javax.xml.bind:jaxb-api:2.3.1")
@@ -254,7 +263,7 @@ tasks.register("verifySpringBootBaseline") {
       .collect { "${it.moduleVersion.group}:${it.moduleVersion.name}:${it.moduleVersion.version}" } as Set
     def expectedCoordinates = [
       "org.springframework.boot:spring-boot-dependencies:${versions.springBoot}".toString(),
-      "org.springframework.cloud:spring-cloud-dependencies:2025.1.3",
+      "org.springframework.cloud:spring-cloud-dependencies:${versions.springCloud}",
       "org.jetbrains.kotlin:kotlin-bom:2.3.21",
     ] as Set
     def missingCoordinates = expectedCoordinates - resolvedCoordinates

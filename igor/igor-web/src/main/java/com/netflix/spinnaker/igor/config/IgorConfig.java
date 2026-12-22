@@ -42,7 +42,6 @@ import org.springframework.core.Ordered;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.security.web.firewall.StrictHttpFirewall;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
-import org.springframework.web.servlet.config.annotation.PathMatchConfigurer;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration
@@ -51,11 +50,6 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @EnableScheduling
 @Import(PluginsAutoConfiguration.class)
 public class IgorConfig implements WebMvcConfigurer {
-
-  @Override
-  public void configurePathMatch(PathMatchConfigurer configurer) {
-    configurer.setPatternParser(null); // Disable PathPatternParser to use AntPathMatcher
-  }
 
   private final MeterRegistry registry;
 
