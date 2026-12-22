@@ -4,6 +4,7 @@ import { mockHttpClient } from '../../api/mock/mockHttpSupport';
 import type { Application } from '../../application';
 import type { IExecution } from '../../domain';
 import { ExecutionService } from './execution.service';
+import { SETTINGS } from '../../config/settings';
 import * as State from '../../state';
 import type { CancellableTimeout, CancellableTimeoutPromise } from '../../utils/cancellableTimeout';
 
@@ -195,6 +196,85 @@ describe('Service: executionService', () => {
       await http.flush().catch(() => null);
 
       expect(error).toBeDefined();
+    });
+  });
+
+  describe('when the summary API is enabled', () => {
+    const summaryItem = (id: string) => ({
+      id,
+      application: 'deck',
+      name: 'deploy',
+      status: 'RUNNING',
+      stages: [{ id: 's', refId: '1', name: 'Deploy', type: 'deploy', status: 'RUNNING', hints: {} }],
+    });
+
+    beforeEach(() => {
+      SETTINGS.feature = { ...SETTINGS.feature, pipelineSummaries: true };
+    });
+    afterEach(() => {
+      SETTINGS.feature = { ...SETTINGS.feature, pipelineSummaries: false };
+    });
+
+    it('loads unhydrated executions from the summary endpoint', async () => {
+      const http = mockHttpClient();
+      http
+        .expectGET('/applications/deck/pipelines/summary')
+        .withParams({ limit: 3, pageSize: 100 })
+        .respond(200, { items: [summaryItem('a')] });
+
+      const request = executionService.getExecutions('deck');
+      await http.flush();
+      const result = await request;
+
+      expect(result.map((e) => e.id)).toEqual(['a']);
+      expect(result[0].hydrated).toBe(false);
+      expect(result[0].fromSummary).toBe(true);
+    });
+
+    it('follows the cursor until the last page', async () => {
+      const http = mockHttpClient();
+      http
+        .expectGET('/applications/deck/pipelines/summary')
+        .withParams({ limit: 3, pageSize: 100 })
+        .respond(200, { items: [summaryItem('a')], nextCursor: 'c1' });
+      http
+        .expectGET('/applications/deck/pipelines/summary')
+        .withParams({ limit: 3, pageSize: 100, cursor: 'c1' })
+        .respond(200, { items: [summaryItem('b')] });
+
+      const request = executionService.getExecutions('deck');
+      await http.flush();
+
+      expect((await request).map((e) => e.id)).toEqual(['a', 'b']);
+    });
+
+    it('falls back to full executions, and stays there, when the endpoint answers 404', async () => {
+      const http = mockHttpClient();
+      http.expectGET('/applications/deck/pipelines/summary').withParams({ limit: 3, pageSize: 100 }).respond(404, {});
+      http.expectGET('/applications/deck/pipelines').withParams({ limit: 3, expand: false }).respond(200, []);
+
+      const first = executionService.getExecutions('deck');
+      await http.flush();
+      expect(await first).toEqual([]);
+      expect(executionService.useSummaries).toBe(false);
+
+      http.expectGET('/applications/deck/pipelines').withParams({ limit: 3, expand: false }).respond(200, []);
+      const second = executionService.getExecutions('deck');
+      await http.flush();
+      expect(await second).toEqual([]);
+    });
+
+    it('polls running executions from the summary endpoint without expanding them', async () => {
+      const http = mockHttpClient();
+      http
+        .expectGET('/applications/deck/pipelines/summary')
+        .withParams({ limit: 30, statuses: 'RUNNING,SUSPENDED,PAUSED,NOT_STARTED', pageSize: 100 })
+        .respond(200, { items: [summaryItem('r')] });
+
+      const request = executionService.getRunningExecutions('deck');
+      await http.flush();
+
+      expect((await request).map((e) => e.id)).toEqual(['r']);
     });
   });
 
