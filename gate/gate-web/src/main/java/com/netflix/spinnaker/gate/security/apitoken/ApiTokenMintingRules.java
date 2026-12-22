@@ -18,6 +18,8 @@ package com.netflix.spinnaker.gate.security.apitoken;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Startup validation for {@code api-tokens.scoped-minting-rules} and {@code
@@ -46,13 +48,51 @@ final class ApiTokenMintingRules {
       ApiTokenProperties.ServiceAccountMintingRule rule = accountRules.get(i);
       String where = "service-account-minting-rules[" + i + "]";
       checkNames(where + ".service-accounts", rule.getServiceAccounts(), errors);
-      checkLimits(where, rule.getAllowedPipelines(), rule.getAllowedScopes(), scopes, errors);
+      if (!rule.isMatchUserPermissions()) {
+        checkLimits(where, rule.getAllowedPipelines(), rule.getAllowedScopes(), scopes, errors);
+      } else if (!isEmpty(rule.getAllowedPipelines()) || !isEmpty(rule.getAllowedScopes())) {
+        errors.add(
+            where
+                + " must not combine match-user-permissions with allowed-pipelines or"
+                + " allowed-scopes");
+      }
     }
+    checkNotBothMatchedAndLimited(accountRules, errors);
 
     if (!errors.isEmpty()) {
       throw new IllegalStateException(
           "Invalid api-tokens minting rules:\n  " + String.join("\n  ", errors));
     }
+  }
+
+  /**
+   * Rules for one account are unioned, so a match-user-permissions rule would cancel any limits.
+   */
+  private static void checkNotBothMatchedAndLimited(
+      List<ApiTokenProperties.ServiceAccountMintingRule> rules, List<String> errors) {
+    if (rules == null) {
+      return;
+    }
+    Set<String> matched = accountNames(rules, true);
+    matched.retainAll(accountNames(rules, false));
+    for (String account : matched) {
+      errors.add(
+          "service-account-minting-rules must not name '"
+              + account
+              + "' in both a match-user-permissions rule and a limited rule");
+    }
+  }
+
+  private static Set<String> accountNames(
+      List<ApiTokenProperties.ServiceAccountMintingRule> rules, boolean matchUserPermissions) {
+    Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    for (ApiTokenProperties.ServiceAccountMintingRule rule : rules) {
+      if (rule.isMatchUserPermissions() == matchUserPermissions
+          && rule.getServiceAccounts() != null) {
+        rule.getServiceAccounts().stream().filter(name -> !isBlank(name)).forEach(names::add);
+      }
+    }
+    return names;
   }
 
   private static void checkNames(String where, List<String> names, List<String> errors) {
@@ -69,8 +109,8 @@ final class ApiTokenMintingRules {
       List<String> scopeNames,
       ApiTokenScopes scopes,
       List<String> errors) {
-    boolean noPipelines = pipelines == null || pipelines.isEmpty();
-    boolean noScopes = scopeNames == null || scopeNames.isEmpty();
+    boolean noPipelines = isEmpty(pipelines);
+    boolean noScopes = isEmpty(scopeNames);
     if (noPipelines && noScopes) {
       errors.add(where + " must set allowed-pipelines or allowed-scopes");
       return;
@@ -85,6 +125,10 @@ final class ApiTokenMintingRules {
         }
       }
     }
+  }
+
+  private static boolean isEmpty(List<String> values) {
+    return values == null || values.isEmpty();
   }
 
   private static boolean isBlank(String value) {

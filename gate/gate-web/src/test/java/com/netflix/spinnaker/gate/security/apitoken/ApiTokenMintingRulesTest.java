@@ -78,6 +78,51 @@ class ApiTokenMintingRulesTest {
         .containsExactly(roleRule(List.of("eng"), List.of(), List.of("read-only")));
   }
 
+  private static ServiceAccountMintingRule accountRule(
+      String account, boolean matchUserPermissions, List<String> scopes) {
+    ServiceAccountMintingRule rule = new ServiceAccountMintingRule();
+    rule.setServiceAccounts(List.of(account));
+    rule.setMatchUserPermissions(matchUserPermissions);
+    rule.setAllowedScopes(scopes);
+    return rule;
+  }
+
+  @Test
+  void acceptsMatchUserPermissionsBoundFromConfiguration() {
+    ApiTokenProperties bound =
+        new Binder(
+                new MapConfigurationPropertySource(
+                    Map.of(
+                        "api-tokens.require-service-account-minting-rule", "true",
+                        "api-tokens.service-account-minting-rules[0].service-accounts[0]", "svc-cd",
+                        "api-tokens.service-account-minting-rules[0].match-user-permissions",
+                            "true")))
+            .bind("api-tokens", ApiTokenProperties.class)
+            .get();
+    properties.setServiceAccountMintingRules(bound.getServiceAccountMintingRules());
+
+    assertThat(bound.isRequireServiceAccountMintingRule()).isTrue();
+    assertThat(properties.getServiceAccountMintingRules())
+        .containsExactly(accountRule("svc-cd", true, List.of()));
+    assertThatCode(this::validate).doesNotThrowAnyException();
+  }
+
+  @Test
+  void rejectsMatchUserPermissionsCombinedWithLimits() {
+    properties.setServiceAccountMintingRules(
+        List.of(
+            accountRule("svc-a", true, List.of("read-only")),
+            accountRule("svc-b", true, List.of()),
+            accountRule("SVC-B", false, List.of("read-only"))));
+
+    assertThatThrownBy(this::validate)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining(
+            "service-account-minting-rules[0] must not combine match-user-permissions with")
+        .hasMessageContaining(
+            "must not name 'svc-b' in both a match-user-permissions rule and a limited rule");
+  }
+
   @Test
   void reportsEveryInvalidRule() {
     ServiceAccountMintingRule noAccounts = new ServiceAccountMintingRule();

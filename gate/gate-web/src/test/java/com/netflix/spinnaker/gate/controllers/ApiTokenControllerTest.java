@@ -648,6 +648,38 @@ class ApiTokenControllerTest {
     }
 
     @Test
+    @DisplayName("when a rule is required, accounts without one can't be minted for or listed")
+    void unnamedServiceAccountIsRejectedWhenRuleRequired() throws Exception {
+      setCurrentAdminWithLimitedServiceAccount();
+      properties.setRequireServiceAccountMintingRule(true);
+
+      createWith(serviceAccountToken("svc-open", Map.of())).andExpect(status().isForbidden());
+      createWith(serviceAccountToken("svc-open", Map.of("scope", "app-reader")))
+          .andExpect(status().isForbidden());
+      mockMvc
+          .perform(get("/auth/apiTokens/serviceAccounts"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.length()").value(1))
+          .andExpect(jsonPath("$[0].name").value("svc-ci"));
+
+      verify(redisRepo, never()).save(any(), any());
+    }
+
+    @Test
+    @DisplayName("a match-user-permissions account can have a token with no limit")
+    void matchUserPermissionsAllowsUnlimitedToken() throws Exception {
+      setCurrentAdminWithLimitedServiceAccount();
+      ApiTokenProperties.ServiceAccountMintingRule rule =
+          new ApiTokenProperties.ServiceAccountMintingRule();
+      rule.setServiceAccounts(List.of("svc-open"));
+      rule.setMatchUserPermissions(true);
+      properties.setServiceAccountMintingRules(List.of(rule));
+      properties.setRequireServiceAccountMintingRule(true);
+
+      createWith(serviceAccountToken("svc-open", Map.of())).andExpect(status().isCreated());
+    }
+
+    @Test
     @DisplayName("scoped-rule user may not mint a scope token — 403")
     void scopedMinterCannotUseScope() throws Exception {
       setCurrentScopedUser();

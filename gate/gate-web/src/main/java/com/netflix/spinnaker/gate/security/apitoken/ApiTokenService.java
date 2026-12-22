@@ -198,9 +198,16 @@ public class ApiTokenService {
   }
 
   /**
-   * What access a token minted for this service account may have: restricted to the union of the
-   * {@code service-account-minting-rules} entries naming it, or unrestricted if there are none. The
-   * caller must separately check that the user may mint service-account tokens.
+   * What access a token minted for this service account may have. The caller must separately check
+   * that the user may mint service-account tokens.
+   *
+   * <ol>
+   *   <li>Named in a {@code match-user-permissions} rule → unrestricted.
+   *   <li>Named in any other {@code service-account-minting-rules} entry → restricted to the union
+   *       of those entries' pipelines and scopes.
+   *   <li>Not named → none if {@code require-service-account-minting-rule} is set, otherwise
+   *       unrestricted.
+   * </ol>
    */
   public MintingPolicy mintingPolicyForServiceAccount(String serviceAccount) {
     boolean matched = false;
@@ -210,13 +217,19 @@ public class ApiTokenService {
         nullToEmpty(properties.getServiceAccountMintingRules())) {
       if (nullToEmpty(rule.getServiceAccounts()).stream()
           .anyMatch(name -> name.equalsIgnoreCase(serviceAccount))) {
+        if (rule.isMatchUserPermissions()) {
+          return MintingPolicy.UNRESTRICTED;
+        }
         matched = true;
         pipelines.addAll(nullToEmpty(rule.getAllowedPipelines()));
         scopes.addAll(nullToEmpty(rule.getAllowedScopes()));
       }
     }
-    return matched
-        ? MintingPolicy.restrictedTo(new ArrayList<>(pipelines), new ArrayList<>(scopes))
+    if (matched) {
+      return MintingPolicy.restrictedTo(new ArrayList<>(pipelines), new ArrayList<>(scopes));
+    }
+    return properties.isRequireServiceAccountMintingRule()
+        ? MintingPolicy.NONE
         : MintingPolicy.UNRESTRICTED;
   }
 

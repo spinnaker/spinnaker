@@ -41,9 +41,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     - roles: [engineering]
  *       allowed-pipelines: [deployToStaging]
  *       allowed-scopes: [app-reader]
+ *   require-service-account-minting-rule: true
  *   service-account-minting-rules:
  *     - service-accounts: [ci-reader@example.com]
  *       allowed-scopes: [app-reader]
+ *     - service-accounts: [deployer@example.com]
+ *       match-user-permissions: true
  *   scopes:
  *     app-reader:
  *       description: Read application metadata and pipeline configs
@@ -131,15 +134,29 @@ public class ApiTokenProperties {
   /**
    * Limits the tokens that can be minted for the named service accounts, including by admins. Each
    * token must be limited to either one scope or a subset of the pipelines from the rules naming
-   * the account. Accounts no rule names can have tokens with any access. Checked only when a token
-   * is created, so existing tokens are unaffected.
+   * the account, unless the rule sets {@code match-user-permissions}. {@link
+   * #requireServiceAccountMintingRule} decides what happens to accounts no rule names. Checked only
+   * when a token is created, so existing tokens are unaffected.
    */
   private List<ServiceAccountMintingRule> serviceAccountMintingRules = new ArrayList<>();
+
+  /**
+   * When {@code true}, tokens can only be minted for service accounts named in {@link
+   * #serviceAccountMintingRules}. When {@code false}, accounts no rule names can have tokens with
+   * all of the account's permissions.
+   */
+  private boolean requireServiceAccountMintingRule = false;
 
   @Data
   public static class ServiceAccountMintingRule {
     /** Service account names, matched case-insensitively. */
     private List<String> serviceAccounts = new ArrayList<>();
+
+    /**
+     * Allows tokens with no limit of their own, which can do whatever Fiat permits the account to
+     * do. Cannot be combined with limits, in this rule or another rule naming the same account.
+     */
+    private boolean matchUserPermissions = false;
 
     private List<String> allowedPipelines = new ArrayList<>();
 

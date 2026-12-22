@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -172,6 +173,10 @@ public class ApiTokenController {
       effectivePrincipalId = request.principalId();
       validateServiceAccountPrincipal(effectivePrincipalId);
       mintingPolicy = apiTokenService.mintingPolicyForServiceAccount(effectivePrincipalId);
+      if (!mintingPolicy.canMint()) {
+        throw new AccessDeniedException(
+            "No service-account-minting-rules entry names '" + effectivePrincipalId + "'");
+      }
     } else {
       mintingPolicy = requireMintingRole(authentication);
       effectivePrincipalId = authentication.getName();
@@ -292,20 +297,26 @@ public class ApiTokenController {
     if (result == null) {
       return List.of();
     }
-    return result.stream().map(this::withMintingLimits).collect(Collectors.toList());
+    return result.stream().flatMap(this::withMintingLimits).collect(Collectors.toList());
   }
 
-  /** Adds what a token for this account must be limited to, so the UI offers only valid choices. */
-  private Map withMintingLimits(Map<?, ?> serviceAccount) {
+  /**
+   * Adds what a token for this account must be limited to, so the UI offers only valid choices.
+   * Empty if no token can be minted for the account.
+   */
+  private Stream<Map> withMintingLimits(Map<?, ?> serviceAccount) {
     MintingPolicy policy =
         apiTokenService.mintingPolicyForServiceAccount((String) serviceAccount.get("name"));
+    if (!policy.canMint()) {
+      return Stream.empty();
+    }
     if (!policy.isRestricted()) {
-      return serviceAccount;
+      return Stream.of(serviceAccount);
     }
     Map<Object, Object> limited = new HashMap<>(serviceAccount);
     limited.put("apiTokenAllowedPipelines", policy.allowedPipelines());
     limited.put("apiTokenAllowedScopes", policy.allowedScopes());
-    return limited;
+    return Stream.of(limited);
   }
 
   // ---------------------------------------------------------------------------

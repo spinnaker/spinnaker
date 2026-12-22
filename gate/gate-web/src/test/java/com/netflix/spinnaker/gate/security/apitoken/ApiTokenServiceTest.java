@@ -483,6 +483,30 @@ class ApiTokenServiceTest {
     }
 
     @Test
+    @DisplayName("an account no rule names gets nothing when a rule is required")
+    void unnamedAccountGetsNothingWhenRuleRequired() {
+      properties.setRequireServiceAccountMintingRule(true);
+      properties.setServiceAccountMintingRules(
+          List.of(rule("svc-ci", List.of(), List.of("read-only"))));
+
+      assertThat(service.mintingPolicyForServiceAccount("svc-other")).isEqualTo(MintingPolicy.NONE);
+      assertThat(service.mintingPolicyForServiceAccount("svc-ci"))
+          .isEqualTo(MintingPolicy.restrictedTo(List.of(), List.of("read-only")));
+    }
+
+    @Test
+    @DisplayName("match-user-permissions is unrestricted, even when a rule is required")
+    void matchUserPermissionsIsUnrestricted() {
+      properties.setRequireServiceAccountMintingRule(true);
+      ApiTokenProperties.ServiceAccountMintingRule matching = rule("svc-cd", List.of(), List.of());
+      matching.setMatchUserPermissions(true);
+      properties.setServiceAccountMintingRules(List.of(matching));
+
+      assertThat(service.mintingPolicyForServiceAccount("SVC-CD"))
+          .isEqualTo(MintingPolicy.UNRESTRICTED);
+    }
+
+    @Test
     @DisplayName("matching rules are unioned and names ignore case")
     void matchingRulesAreUnioned() {
       properties.setServiceAccountMintingRules(
