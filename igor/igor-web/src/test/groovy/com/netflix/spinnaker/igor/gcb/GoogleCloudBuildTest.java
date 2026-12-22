@@ -72,8 +72,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @TestPropertySource(
     properties = {
       "spring.config.location=classpath:gcb/gcb-test.yml",
-      "spring.application.name = igor",
-      "spring.mvc.pathmatch.matching-strategy = ANT_PATH_MATCHER"
+      "spring.application.name = igor"
     })
 public class GoogleCloudBuildTest {
   @Autowired private MockMvc mockMvc;

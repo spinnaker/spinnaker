@@ -20,7 +20,7 @@ dependencies {
   implementation "com.github.ben-manes.caffeine:caffeine"
   implementation "com.squareup.retrofit2:retrofit"
 
-  implementation "io.github.resilience4j:resilience4j-spring-boot2"
+  implementation "io.github.resilience4j:resilience4j-spring-boot4"
   implementation "org.springframework:spring-core"
   implementation "org.springframework.boot:spring-boot-starter-actuator"
   implementation "org.springframework.boot:spring-boot-starter-aspectj"
