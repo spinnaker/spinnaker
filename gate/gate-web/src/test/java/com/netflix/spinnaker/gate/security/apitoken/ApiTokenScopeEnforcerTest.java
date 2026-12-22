@@ -17,10 +17,12 @@
 package com.netflix.spinnaker.gate.security.apitoken;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.netflix.spinnaker.gate.services.internal.Front50Service;
+import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerHttpException;
 import java.util.List;
 import java.util.Map;
 import okhttp3.MediaType;
@@ -35,6 +37,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
 import retrofit2.Response;
+import retrofit2.Retrofit;
+import retrofit2.converter.jackson.JacksonConverterFactory;
 import retrofit2.mock.Calls;
 
 @ExtendWith(MockitoExtension.class)
@@ -67,9 +71,27 @@ class ApiTokenScopeEnforcerTest {
     return request;
   }
 
+  private void front50HasPipelines(String application, Map... pipelines) {
+    when(front50Service.getPipelineConfigsForApplication(application, null, true))
+        .thenReturn(Calls.response(List.of(pipelines)));
+  }
+
+  private static SpinnakerHttpException httpException(int status) {
+    Retrofit retrofit =
+        new Retrofit.Builder()
+            .baseUrl("https://front50.example/")
+            .addConverterFactory(JacksonConverterFactory.create())
+            .build();
+    return new SpinnakerHttpException(
+        Response.error(status, ResponseBody.create(MediaType.parse("application/json"), "{}")),
+        retrofit);
+  }
+
   private void front50HasPipeline(String application, String name) {
-    when(front50Service.getPipelineConfigByApplicationAndName(application, name, true))
-        .thenReturn(Calls.response(Map.of("id", "some-id", "name", name)));
+    front50HasPipelines(
+        application,
+        Map.of("id", "some-id", "name", name),
+        Map.of("id", "other-id", "name", "unrelated"));
   }
 
   @ParameterizedTest(name = "{0} {1}")
@@ -112,12 +134,7 @@ class ApiTokenScopeEnforcerTest {
       "allowed name with no pipeline of that name in the application is denied, so Gate's"
           + " application-blind id fallback can't resolve an unrelated pipeline")
   void allowedNameMissingFromApplicationDenied() {
-    when(front50Service.getPipelineConfigByApplicationAndName(
-            "other-app", "sandboxBundleDeploy", true))
-        .thenReturn(
-            Calls.response(
-                Response.error(
-                    404, ResponseBody.create(MediaType.parse("application/json"), "{}"))));
+    front50HasPipelines("other-app", Map.of("id", "x", "name", "somethingElse"));
 
     assertThat(
             enforcer.isAllowed(
@@ -126,28 +143,69 @@ class ApiTokenScopeEnforcerTest {
   }
 
   @Test
-  @DisplayName("Front50 returning a differently-named pipeline is denied")
-  void front50NameMismatchDenied() {
-    when(front50Service.getPipelineConfigByApplicationAndName(
-            "deep-red", "sandboxBundleDeploy", true))
-        .thenReturn(Calls.response(Map.of("id", "x", "name", "somethingElse")));
+  @DisplayName("application unknown to Front50 (404) is denied")
+  void applicationNotFoundDenied() {
+    when(front50Service.getPipelineConfigsForApplication("no-such-app", null, true))
+        .thenThrow(httpException(404));
 
     assertThat(
             enforcer.isAllowed(
-                request("POST", "/pipelines/deep-red/sandboxBundleDeploy"), PIPELINE_TOKEN))
+                request("POST", "/pipelines/no-such-app/sandboxBundleDeploy"), PIPELINE_TOKEN))
+        .isFalse();
+  }
+
+  @ParameterizedTest(name = "POST {0}")
+  @CsvSource({
+    "/pipelines/deep-red/sandboxBundleDeploy",
+    "/pipelines/v2/deep-red/sandboxBundleDeploy",
+  })
+  @DisplayName(
+      "allowed name that is also another pipeline's id is denied, because the v2 path triggers"
+          + " every pipeline matching by name or id")
+  void allowedNameCollidingWithAnotherPipelineIdDenied(String path) {
+    front50HasPipelines(
+        "deep-red",
+        Map.of("id", "some-id", "name", "sandboxBundleDeploy"),
+        Map.of("id", "sandboxBundleDeploy", "name", "prodDeploy"));
+
+    assertThat(enforcer.isAllowed(request("POST", path), PIPELINE_TOKEN)).isFalse();
+  }
+
+  @Test
+  @DisplayName("allowed name that only matches a pipeline's id is denied")
+  void allowedNameMatchingOnlyAnIdDenied() {
+    front50HasPipelines("deep-red", Map.of("id", "sandboxBundleDeploy", "name", "prodDeploy"));
+
+    assertThat(
+            enforcer.isAllowed(
+                request("POST", "/pipelines/v2/deep-red/sandboxBundleDeploy"), PIPELINE_TOKEN))
         .isFalse();
   }
 
   @Test
-  @DisplayName("Front50 failure fails closed")
-  void front50FailureDenied() {
-    when(front50Service.getPipelineConfigByApplicationAndName(any(), any(), anyBoolean()))
+  @DisplayName("Front50 being unreachable is reported as unavailable, not as a missing pipeline")
+  void front50UnreachableThrowsUnavailable() {
+    when(front50Service.getPipelineConfigsForApplication(any(), any(), anyBoolean()))
         .thenReturn(Calls.failure(new java.io.IOException("connection refused")));
 
-    assertThat(
-            enforcer.isAllowed(
-                request("POST", "/pipelines/deep-red/sandboxBundleDeploy"), PIPELINE_TOKEN))
-        .isFalse();
+    assertThatThrownBy(
+            () ->
+                enforcer.isAllowed(
+                    request("POST", "/pipelines/deep-red/sandboxBundleDeploy"), PIPELINE_TOKEN))
+        .isInstanceOf(ApiTokenScopeEnforcer.PipelineLookupUnavailableException.class);
+  }
+
+  @Test
+  @DisplayName("Front50 server error is reported as unavailable, not as a missing pipeline")
+  void front50ServerErrorThrowsUnavailable() {
+    when(front50Service.getPipelineConfigsForApplication(any(), any(), anyBoolean()))
+        .thenThrow(httpException(500));
+
+    assertThatThrownBy(
+            () ->
+                enforcer.isAllowed(
+                    request("POST", "/pipelines/deep-red/sandboxBundleDeploy"), PIPELINE_TOKEN))
+        .isInstanceOf(ApiTokenScopeEnforcer.PipelineLookupUnavailableException.class);
   }
 
   @Test

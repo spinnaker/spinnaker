@@ -32,6 +32,11 @@ import lombok.NoArgsConstructor;
  *   {prefix}:id:{uuid}           → JSON (same object)
  *   {prefix}:principal:{TYPE}:{id} → SET of token UUIDs
  * </pre>
+ *
+ * <p>Gate versions that predate {@link #allowedPipelines} and {@link #scope} ignore them and
+ * rewrite the record without them when updating {@link #lastUsedAt}. A restricted token used
+ * through such a Gate becomes permanently unrestricted. Mint restricted tokens only once every Gate
+ * runs a version that knows these fields, and do not roll back past it while any exist.
  */
 @Data
 @NoArgsConstructor

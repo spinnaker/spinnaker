@@ -326,7 +326,7 @@ export function ApiTokensPage({
                   <span
                     title={
                       serviceAccounts.length === 0
-                        ? 'No service accounts are configured. Add entries under service-accounts in front50.yml.'
+                        ? 'No service accounts are available for new tokens. Add entries under service-accounts in front50.yml, and a matching service-account-minting-rule in Gate if require-service-account-minting-rule is on.'
                         : undefined
                     }
                   >
@@ -339,7 +339,7 @@ export function ApiTokensPage({
                     </button>
                   </span>
                 </div>
-                {serviceAccounts.length === 0 ? (
+                {serviceAccounts.length === 0 && saTokens.length === 0 ? (
                   <div className="text-center ApiTokensPage-empty">
                     <span className="glyphicon glyphicon-cog ApiTokensPage-empty-icon" />
                     <p className="ApiTokensPage-empty-title">No service accounts configured</p>

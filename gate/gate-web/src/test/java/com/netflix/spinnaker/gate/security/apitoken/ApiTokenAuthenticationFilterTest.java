@@ -497,6 +497,30 @@ class ApiTokenAuthenticationFilterTest {
     assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
   }
 
+  @Test
+  @DisplayName(
+      "scoped token whose pipeline lookup fails — 503, chain not invoked, security context"
+          + " cleared")
+  void scopedTokenLookupUnavailableIsServiceUnavailable() throws Exception {
+    TokenRecord rec = record(TOKEN_ID, PRINCIPAL, "SERVICE_ACCOUNT", null);
+    rec.setAllowedPipelines(List.of("sandboxBundleDeploy"));
+    when(apiTokenService.resolveByHash(EXPECTED_HASH)).thenReturn(Optional.of(rec));
+    when(permissionService.isEnabled()).thenReturn(false);
+
+    MockHttpServletRequest request = requestWithBearer(PLAINTEXT);
+    when(scopeEnforcer.isAllowed(request, rec))
+        .thenThrow(
+            new ApiTokenScopeEnforcer.PipelineLookupUnavailableException(
+                "deep-red", "sandboxBundleDeploy", new java.io.IOException("connection refused")));
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    FilterChain chain = spy(new MockFilterChain());
+    filter.doFilterInternal(request, response, chain);
+
+    assertThat(response.getStatus()).isEqualTo(503);
+    verify(chain, never()).doFilter(any(), any());
+    assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+  }
+
   // ---------------------------------------------------------------------------
   // X-Spinnaker-Token header (IAP-safe alternative)
   // ---------------------------------------------------------------------------

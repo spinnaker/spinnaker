@@ -18,13 +18,16 @@ package com.netflix.spinnaker.gate.security.apitoken;
 
 import com.netflix.spinnaker.gate.services.internal.Front50Service;
 import com.netflix.spinnaker.kork.retrofit.Retrofit2SyncCall;
+import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerHttpException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.util.UrlPathHelper;
 
 /**
@@ -44,13 +47,16 @@ import org.springframework.web.util.UrlPathHelper;
  *   <li>{@code GET /auth/user}
  *   <li>{@code GET /pipelines/{executionId}}
  *   <li>{@code POST /pipelines/{application}/{name}} and {@code POST
- *       /pipelines/v2/{application}/{name}} where {@code name} is an allowed pipeline name that
- *       Front50 confirms exists by name in {@code application}
+ *       /pipelines/v2/{application}/{name}} where {@code name} is an allowed pipeline name and, in
+ *       Front50, exactly one pipeline in {@code application} has {@code name} as its name or id,
+ *       and it matches by name
  * </ul>
  *
- * <p>The Front50 check is required because Gate's trigger path falls back to an application-blind
- * lookup by pipeline <em>id</em> when no pipeline with that name exists, so an allowed name alone
- * could resolve to an unrelated pipeline whose id happens to equal it.
+ * <p>The Front50 check is required because the trigger paths also resolve pipelines by <em>id</em>:
+ * Gate falls back to an application-blind id lookup when no pipeline has that name, and the v2 path
+ * (via Echo) triggers every pipeline in the application whose name <em>or</em> id equals it.
+ * Front50 accepts client-supplied ids, so an allowed name alone could select a pipeline whose id
+ * was set to equal it. Disabled pipelines are counted too.
  *
  * <p>A record carrying both a scope and allowed pipelines is invalid and denied everything.
  */
@@ -130,26 +136,56 @@ public class ApiTokenScopeEnforcer {
       if (trigger.matches()) {
         String application = trigger.group("application");
         String name = trigger.group("name");
-        return allowedPipelines.contains(name) && pipelineExistsByName(application, name);
+        return allowedPipelines.contains(name) && resolvesOnlyToPipelineNamed(application, name);
       }
     }
 
     return false;
   }
 
-  private boolean pipelineExistsByName(String application, String name) {
+  private boolean resolvesOnlyToPipelineNamed(String application, String name) {
     try {
-      Map config =
+      List<Map> configs =
           Retrofit2SyncCall.execute(
-              front50Service.getPipelineConfigByApplicationAndName(application, name, true));
-      return config != null && name.equals(config.get("name"));
-    } catch (Exception e) {
+              front50Service.getPipelineConfigsForApplication(application, null, true));
+      List<Map> matches =
+          configs == null
+              ? List.of()
+              : configs.stream()
+                  .filter(c -> name.equals(c.get("name")) || name.equals(c.get("id")))
+                  .collect(Collectors.toList());
+      if (matches.size() == 1 && name.equals(matches.get(0).get("name"))) {
+        return true;
+      }
       log.info(
-          "Denying scoped API token trigger: no pipeline named '{}' in application '{}' ({})",
+          "Denying scoped API token trigger: '{}' in application '{}' matches {} pipeline(s) by"
+              + " name or id; exactly one, by name, is required",
           name,
           application,
-          e.getMessage());
+          matches.size());
       return false;
+    } catch (SpinnakerHttpException e) {
+      if (e.getResponseCode() == HttpStatus.NOT_FOUND.value()) {
+        log.info(
+            "Denying scoped API token trigger: Front50 found no pipelines for '{}' in application"
+                + " '{}'",
+            name,
+            application);
+        return false;
+      }
+      throw new PipelineLookupUnavailableException(application, name, e);
+    } catch (Exception e) {
+      throw new PipelineLookupUnavailableException(application, name, e);
+    }
+  }
+
+  /** Front50 could not confirm whether a pipeline exists; the request must still be denied. */
+  public static class PipelineLookupUnavailableException extends RuntimeException {
+    PipelineLookupUnavailableException(String application, String name, Throwable cause) {
+      super(
+          String.format(
+              "Could not look up pipeline '%s' in application '%s' in Front50", name, application),
+          cause);
     }
   }
 }
