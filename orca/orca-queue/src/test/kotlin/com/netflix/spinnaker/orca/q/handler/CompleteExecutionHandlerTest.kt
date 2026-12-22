@@ -26,6 +26,7 @@ import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.STOPPED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SUCCEEDED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.TERMINAL
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType.PIPELINE
+import com.netflix.spinnaker.orca.api.pipeline.models.PipelineExecution
 import com.netflix.spinnaker.orca.api.test.pipeline
 import com.netflix.spinnaker.orca.api.test.stage
 import com.netflix.spinnaker.orca.events.ExecutionComplete
@@ -72,6 +73,13 @@ object CompleteExecutionHandlerTest : SubjectSpek<CompleteExecutionHandler>({
 
   fun resetMocks() = reset(queue, repository, publisher)
 
+  /** Makes the repository return [loaded] at first, and [latest] when it's asked for the latest state. */
+  fun store(loaded: PipelineExecution, latest: PipelineExecution = loaded) {
+    whenever(repository.retrieve(PIPELINE, loaded.id)) doReturn loaded
+    whenever(repository.retrieve(PIPELINE, loaded.id, true)) doReturn latest
+    whenever(repository.computeStatus(eq(PIPELINE), eq(loaded.id), any())).thenCallRealMethod()
+  }
+
   setOf(SUCCEEDED, TERMINAL, CANCELED).forEach { stageStatus ->
     describe("when an execution completes and has a single stage with $stageStatus status") {
       val pipeline = pipeline {
@@ -83,7 +91,7 @@ object CompleteExecutionHandlerTest : SubjectSpek<CompleteExecutionHandler>({
       val message = CompleteExecution(pipeline)
 
       beforeGroup {
-        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+        store(pipeline)
       }
 
       afterGroup(::resetMocks)
@@ -125,7 +133,7 @@ object CompleteExecutionHandlerTest : SubjectSpek<CompleteExecutionHandler>({
       val message = CompleteExecution(pipeline)
 
       beforeGroup {
-        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+        store(pipeline)
       }
 
       afterGroup(::resetMocks)
@@ -159,7 +167,7 @@ object CompleteExecutionHandlerTest : SubjectSpek<CompleteExecutionHandler>({
       val message = CompleteExecution(pipeline)
 
       beforeGroup {
-        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+        store(pipeline)
       }
 
       afterGroup(::resetMocks)
@@ -203,7 +211,7 @@ object CompleteExecutionHandlerTest : SubjectSpek<CompleteExecutionHandler>({
       val message = CompleteExecution(pipeline)
 
       beforeGroup {
-        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+        store(pipeline)
       }
 
       afterGroup(::resetMocks)
@@ -255,7 +263,7 @@ object CompleteExecutionHandlerTest : SubjectSpek<CompleteExecutionHandler>({
     val message = CompleteExecution(pipeline)
 
     beforeGroup {
-      whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      store(pipeline)
     }
 
     afterGroup(::resetMocks)
@@ -304,7 +312,7 @@ object CompleteExecutionHandlerTest : SubjectSpek<CompleteExecutionHandler>({
     val message = CompleteExecution(pipeline)
 
     beforeGroup {
-      whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      store(pipeline)
     }
 
     afterGroup(::resetMocks)
@@ -359,7 +367,7 @@ object CompleteExecutionHandlerTest : SubjectSpek<CompleteExecutionHandler>({
     val message = CompleteExecution(pipeline)
 
     beforeGroup {
-      whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      store(pipeline)
     }
 
     afterGroup(::resetMocks)
@@ -415,8 +423,8 @@ object CompleteExecutionHandlerTest : SubjectSpek<CompleteExecutionHandler>({
     val message2 = CompleteExecution(waitingPipeline)
 
     beforeGroup {
-      whenever(repository.retrieve(PIPELINE, message1.executionId)) doReturn runningPipeline
-      whenever(repository.retrieve(PIPELINE, message2.executionId)) doReturn waitingPipeline
+      store(runningPipeline)
+      store(waitingPipeline)
     }
 
     afterGroup(::resetMocks)
@@ -466,8 +474,8 @@ object CompleteExecutionHandlerTest : SubjectSpek<CompleteExecutionHandler>({
     val message2 = CompleteExecution(runningPipeline2)
 
     beforeGroup {
-      whenever(repository.retrieve(PIPELINE, message1.executionId)) doReturn runningPipeline1
-      whenever(repository.retrieve(PIPELINE, message2.executionId)) doReturn runningPipeline2
+      store(runningPipeline1)
+      store(runningPipeline2)
     }
 
     afterGroup(::resetMocks)
@@ -485,4 +493,92 @@ object CompleteExecutionHandlerTest : SubjectSpek<CompleteExecutionHandler>({
     }
   }
 
+  describe("when the execution was canceled after it was loaded") {
+    val configId = UUID.randomUUID().toString()
+    val loaded = pipeline {
+      pipelineConfigId = configId
+      status = RUNNING
+      stage {
+        refId = "1"
+        status = SUCCEEDED
+      }
+    }
+    val latest = pipeline {
+      id = loaded.id
+      pipelineConfigId = configId
+      status = CANCELED
+      stage {
+        refId = "1"
+        status = SUCCEEDED
+      }
+    }
+    val message = CompleteExecution(loaded)
+
+    beforeGroup {
+      store(loaded, latest)
+    }
+
+    afterGroup(::resetMocks)
+
+    on("receiving $message") {
+      subject.handle(message)
+    }
+
+    it("does not update the execution") {
+      verify(repository, never()).updateStatus(eq(PIPELINE), any(), any())
+      verify(repository, never()).updateStatus(any())
+    }
+
+    it("does not publish any events") {
+      verifyNoMoreInteractions(publisher)
+    }
+
+    it("only triggers any waiting pipelines") {
+      verify(queue).push(StartWaitingExecutions(configId, !latest.isKeepWaitingPipelines))
+      verifyNoMoreInteractions(queue)
+    }
+  }
+
+  describe("when a stage was restarted after the execution was loaded") {
+    val loaded = pipeline {
+      status = RUNNING
+      stage {
+        refId = "1"
+        status = TERMINAL
+      }
+    }
+    val latest = pipeline {
+      id = loaded.id
+      status = RUNNING
+      stage {
+        refId = "1"
+        status = NOT_STARTED
+      }
+    }
+    val message = CompleteExecution(loaded)
+
+    beforeGroup {
+      store(loaded, latest)
+    }
+
+    afterGroup(::resetMocks)
+
+    on("receiving $message") {
+      subject.handle(message)
+    }
+
+    it("does not update the execution") {
+      verify(repository, never()).updateStatus(eq(PIPELINE), any(), any())
+      verify(repository, never()).updateStatus(any())
+    }
+
+    it("does not publish any events") {
+      verifyNoMoreInteractions(publisher)
+    }
+
+    it("re-queues the message for later evaluation") {
+      verify(queue).push(message, retryDelay)
+      verifyNoMoreInteractions(queue)
+    }
+  }
 })

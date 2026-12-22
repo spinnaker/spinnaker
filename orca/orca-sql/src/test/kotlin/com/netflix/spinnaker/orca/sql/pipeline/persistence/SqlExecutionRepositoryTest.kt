@@ -21,6 +21,7 @@ import com.netflix.spinnaker.config.CompressionType
 import com.netflix.spinnaker.config.ExecutionCompressionProperties
 import com.netflix.spinnaker.kork.sql.config.RetryProperties
 import com.netflix.spinnaker.kork.sql.test.SqlTestUtil
+import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.CANCELED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.NOT_STARTED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.RUNNING
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SUCCEEDED
@@ -541,6 +542,86 @@ class SqlExecutionRepositoryTest : JUnit5Minutests {
         val stored = sqlExecutionRepositoryNoCompression.retrieve(testType, pipelineExecution.id)
         assertThat(stored.status).isEqualTo(RUNNING)
         assertThat(stored.startTime).isEqualTo(pipelineExecution.startTime)
+      }
+    }
+
+    context("computing a status") {
+      val testType = ExecutionType.PIPELINE
+
+      test("waits for a concurrent writer and computes the status from what it committed") {
+        val pipelineExecution = PipelineExecutionImpl(testType, "test-application").apply {
+          status = RUNNING
+          stage {}
+        }
+        sqlExecutionRepositoryNoCompression.store(pipelineExecution)
+        val canceledCopy = sqlExecutionRepositoryNoCompression.retrieve(testType, pipelineExecution.id).apply {
+          status = CANCELED
+          stages.clear()
+        }
+        val idField = field("id", String::class.java)
+
+        val lockHeld = CountDownLatch(1)
+        val commit = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+          // another writer holds the row lock and cancels the execution
+          val writer = executor.submit {
+            database.context.transaction { config ->
+              val ctx = DSL.using(config)
+              ctx.select(idField).from(testType.tableName)
+                .where(idField.eq(pipelineExecution.id)).forUpdate().fetch()
+              lockHeld.countDown()
+              commit.await(30, SECONDS)
+              ctx.update(testType.tableName)
+                .set(field("status", String::class.java), CANCELED.toString())
+                .set(field("body", String::class.java), orcaObjectMapper.writeValueAsString(canceledCopy))
+                .where(idField.eq(pipelineExecution.id)).execute()
+            }
+          }
+          assertThat(lockHeld.await(30, SECONDS)).isTrue()
+
+          val update = executor.submit<PipelineExecution?> {
+            sqlExecutionRepositoryNoCompression.computeStatus(testType, pipelineExecution.id) {
+              if (it.status.isComplete) null else SUCCEEDED
+            }
+          }
+
+          // it must wait for the lock instead of computing the status from a stale execution
+          assertThatThrownBy { update.get(1, SECONDS) }.isInstanceOf(TimeoutException::class.java)
+
+          commit.countDown()
+          writer.get(30, SECONDS)
+          assertThat(update.get(30, SECONDS)).isNull()
+          assertThat(sqlExecutionRepositoryNoCompression.retrieve(testType, pipelineExecution.id).status)
+            .isEqualTo(CANCELED)
+        } finally {
+          commit.countDown()
+          executor.shutdownNow()
+        }
+      }
+
+      test("stores the computed status and returns the updated execution") {
+        val pipelineExecution = PipelineExecutionImpl(testType, "test-application").apply {
+          updateStatus(RUNNING)
+          stage {}
+        }
+        sqlExecutionRepositoryNoCompression.store(pipelineExecution)
+
+        val updated = sqlExecutionRepositoryNoCompression.computeStatus(testType, pipelineExecution.id) {
+          assertThat(it.stages).hasSize(1)
+          SUCCEEDED
+        }
+
+        val stored = sqlExecutionRepositoryNoCompression.retrieve(testType, pipelineExecution.id)
+        assertThat(stored.status).isEqualTo(SUCCEEDED)
+        assertThat(stored.endTime).isNotNull()
+        assertThat(updated).isEqualTo(stored)
+      }
+
+      test("fails if the execution does not exist") {
+        assertThatThrownBy {
+          sqlExecutionRepositoryNoCompression.computeStatus(testType, "missing") { SUCCEEDED }
+        }.isInstanceOf(ExecutionNotFoundException::class.java)
       }
     }
 
