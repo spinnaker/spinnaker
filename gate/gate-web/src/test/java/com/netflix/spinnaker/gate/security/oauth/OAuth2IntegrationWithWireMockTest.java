@@ -279,8 +279,7 @@ public class OAuth2IntegrationWithWireMockTest {
             "http://localhost:" + appPort + "/login", HttpMethod.GET, request, String.class);
 
     assertThat(response.getStatusCode().value()).isEqualTo(302);
-    assertThat(response.getHeaders().getLocation().toString())
-        .isEqualTo("http://localhost:" + appPort + "/");
+    assertThat(response.getHeaders().getLocation().toString()).isEqualTo("/");
     githubMockServer.verify(getRequestedFor(urlPathEqualTo("/login/oauth/user")));
   }
 
