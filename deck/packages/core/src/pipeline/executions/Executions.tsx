@@ -7,9 +7,11 @@ import type { IDefaultTagFilterConfig } from '../../application/config/defaultTa
 import { DeckRuntimeContext } from '../../bootstrap/DeckRuntimeContext';
 import { CollapsibleSectionStateCache } from '../../cache';
 import { CreatePipeline } from '../config/CreatePipeline';
+import { SETTINGS } from '../../config/settings';
 import { CreatePipelineButton } from '../create/CreatePipelineButton';
 import type { IExecution, IPipeline, IPipelineCommand } from '../../domain';
 import { ExecutionGroups } from './executionGroup/ExecutionGroups';
+import { ExecutionsExplorer } from './explorer/ExecutionsExplorer';
 import { ExecutionFilters } from '../filter/ExecutionFilters';
 import { ExecutionFilterService } from '../filter/executionFilter.service';
 import type { IFilterTag, ISortFilter } from '../../filterModel';
@@ -331,6 +333,27 @@ export class ExecutionsComponent extends React.Component<IExecutionsProps & IRou
             <h4>
               <CreatePipelineButton application={app} asLink={true} />
             </h4>
+          </div>
+        );
+      }
+      if (SETTINGS.feature.pipelineExplorer && !loading) {
+        const { stateParams, stateService } = this.props;
+        return (
+          <div className="executions-section">
+            <ExecutionsExplorer
+              app={app}
+              sortFilter={sortFilter}
+              selectedId={stateParams?.executionId}
+              onFilterChange={() => this.updateExecutionGroups(true)}
+              onSelect={(executionId) => {
+                if (!executionId) {
+                  stateService.go('.^');
+                } else {
+                  const child = stateService.current.name.endsWith('.execution');
+                  stateService.go(child ? '.' : '.execution', { executionId }, { inherit: true });
+                }
+              }}
+            />
           </div>
         );
       }
