@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestMethod
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.servlet.HandlerMapping
+import org.springframework.web.util.UriUtils
 
 import jakarta.servlet.http.HttpServletRequest
 
@@ -64,7 +65,7 @@ class BuildController {
   @RequestMapping(value = "/v2/builds/{buildMaster}/jobs/**", method = RequestMethod.GET)
   Map getJobConfig(@PathVariable("buildMaster") String buildMaster, HttpServletRequest request) {
     log.debug(DEPRECATION_NOTICE_MESSAGE)
-    def job = request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE).toString().split('/').drop(5).join('/')
+    def job = request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE).toString().split('/').drop(5).collect { UriUtils.decode(it, 'UTF-8') }.join('/')
     buildService.getJobConfig(buildMaster, job)
   }
 
@@ -72,7 +73,7 @@ class BuildController {
   @RequestMapping(value = "/v2/builds/{buildMaster}/builds/**", method = RequestMethod.GET)
   List getBuilds(@PathVariable("buildMaster") String buildMaster, HttpServletRequest request) {
     log.debug(DEPRECATION_NOTICE_MESSAGE)
-    def job = request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE).toString().split('/').drop(5).join('/')
+    def job = request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE).toString().split('/').drop(5).collect { UriUtils.decode(it, 'UTF-8') }.join('/')
     buildService.getBuilds(buildMaster, job)
   }
 
@@ -80,7 +81,7 @@ class BuildController {
   @RequestMapping(value = "/v2/builds/{buildMaster}/build/{number}/**", method = RequestMethod.GET)
   Map getBuild(@PathVariable("buildMaster") String buildMaster, @PathVariable("number") String number, HttpServletRequest request) {
     log.debug(DEPRECATION_NOTICE_MESSAGE)
-    def job = request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE).toString().split('/').drop(6).join('/')
+    def job = request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE).toString().split('/').drop(6).collect { UriUtils.decode(it, 'UTF-8') }.join('/')
     buildService.getBuild(buildMaster, job, number)
   }
 

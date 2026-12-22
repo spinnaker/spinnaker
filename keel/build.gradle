@@ -54,11 +54,6 @@ allprojects {
 
     resolutionStrategy {
       force(
-        "com.squareup.okhttp3:okhttp:$okHttpVersion",
-        "com.squareup.okhttp3:okhttp-urlconnection:$okHttpVersion",
-        "com.squareup.okhttp3:okhttp-sse:$okHttpVersion",
-        "com.squareup.okhttp3:mockwebserver:$okHttpVersion",
-        "com.squareup.okhttp3:logging-interceptor:$okHttpVersion",
         "de.huxhorn.sulky:de.huxhorn.sulky.ulid:8.2.0",
         "io.github.microutils:kotlin-logging:1.8.3",
         // needed due to incompatibility with dgs libs

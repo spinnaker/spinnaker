@@ -70,8 +70,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ContextConfiguration(classes = [PluginsAutoConfiguration, BuildController, GenericExceptionHandlers])
 @TestPropertySource(
   properties = [
-    "spring.application.name = igor",
-    "spring.mvc.pathmatch.matching-strategy = ANT_PATH_MATCHER"
+    "spring.application.name = igor"
   ])
 class BuildControllerSpec extends Specification {
 
