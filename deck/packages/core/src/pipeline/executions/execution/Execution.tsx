@@ -99,7 +99,7 @@ export class ExecutionComponent extends React.PureComponent<
       initialViewState.activeStageId = findChildIndex(props.descendantExecutionId, props.execution);
     }
 
-    const restartedStage = execution.stages.find((stage) => stage.context.restartDetails !== undefined);
+    const restartedStage = execution.stages.find((stage) => stage.context?.restartDetails !== undefined);
 
     this.state = {
       showingDetails: this.invalidateShowingDetails(props, true),
@@ -107,7 +107,7 @@ export class ExecutionComponent extends React.PureComponent<
       pipelinesUrl: [SETTINGS.gateUrl, 'pipelines/'].join('/'),
       viewState: initialViewState,
       sortFilter: ExecutionState.filterModel.asFilterModel.sortFilter,
-      restartDetails: restartedStage ? restartedStage.context.restartDetails : null,
+      restartDetails: restartedStage ? restartedStage.context?.restartDetails : null,
       runningTimeInMs: props.execution.runningTimeInMs,
     };
   }
