@@ -52,14 +52,16 @@ public class OAuth2Test {
   @Autowired private SpinnakerProviderTokenServices providerTokenServices;
 
   @Test
-  void shouldRedirectOnOauth2Authentication() throws Exception {
+  void shouldRejectBearerTokenTheProviderDoesNotAccept() throws Exception {
     MvcResult result =
         mockMvc
             .perform(get("/credentials").header(HttpHeaders.AUTHORIZATION, "Bearer access_token"))
             .andDo(print())
             .andReturn();
 
-    assertEquals(302, result.getResponse().getStatus());
+    // A bearer request is answered as an API call (401 with a WWW-Authenticate challenge), not
+    // redirected to the login page.
+    assertEquals(401, result.getResponse().getStatus());
     Assertions.assertThat(providerTokenServices).isNotNull();
   }
 
