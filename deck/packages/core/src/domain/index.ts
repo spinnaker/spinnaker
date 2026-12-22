@@ -15,6 +15,7 @@ export * from './ICredentials';
 export * from './IEntityTags';
 export * from './IExecution';
 export * from './IExecutionStage';
+export * from './IExecutionSummary';
 export * from './IExecutionTrigger';
 export * from './IExpectedArtifact';
 export * from './IFunction';
