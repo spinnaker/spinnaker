@@ -437,5 +437,73 @@ class ApiTokenServiceTest {
       assertThat(policy.isRestricted()).isTrue();
       assertThat(policy.allowedPipelines()).containsExactly("MultiEnvironmentPromote");
     }
+
+    @Test
+    @DisplayName("scopes are unioned across matching rules, and scope-only rules can mint")
+    void scopesUnionedAcrossMatchingRules() {
+      ApiTokenProperties.ScopedMintingRule reader = rule(List.of("engineering"), List.of());
+      reader.setAllowedScopes(List.of("read-only"));
+      ApiTokenProperties.ScopedMintingRule canary = rule(List.of("data"), List.of());
+      canary.setAllowedScopes(List.of("canary"));
+      properties.setScopedMintingRules(List.of(reader, canary));
+
+      when(permissionService.getRoles(PRINCIPAL)).thenReturn(java.util.Set.of(role("engineering")));
+      assertThat(service.mintingPolicyFor(PRINCIPAL))
+          .isEqualTo(MintingPolicy.restrictedTo(List.of(), List.of("read-only")));
+
+      when(permissionService.getRoles(PRINCIPAL))
+          .thenReturn(java.util.Set.of(role("engineering"), role("data")));
+      assertThat(service.mintingPolicyFor(PRINCIPAL).allowedScopes())
+          .containsExactly("read-only", "canary");
+    }
+  }
+
+  @Nested
+  @DisplayName("mintingPolicyForServiceAccount")
+  class MintingPolicyForServiceAccount {
+
+    private ApiTokenProperties.ServiceAccountMintingRule rule(
+        String account, List<String> pipelines, List<String> scopes) {
+      ApiTokenProperties.ServiceAccountMintingRule r =
+          new ApiTokenProperties.ServiceAccountMintingRule();
+      r.setServiceAccounts(List.of(account));
+      r.setAllowedPipelines(pipelines);
+      r.setAllowedScopes(scopes);
+      return r;
+    }
+
+    @Test
+    @DisplayName("an account no rule names is unrestricted")
+    void unnamedAccountIsUnrestricted() {
+      properties.setServiceAccountMintingRules(
+          List.of(rule("svc-ci", List.of(), List.of("read-only"))));
+
+      assertThat(service.mintingPolicyForServiceAccount("svc-other"))
+          .isEqualTo(MintingPolicy.UNRESTRICTED);
+    }
+
+    @Test
+    @DisplayName("matching rules are unioned and names ignore case")
+    void matchingRulesAreUnioned() {
+      properties.setServiceAccountMintingRules(
+          List.of(
+              rule("svc-ci", List.of("deployToStaging"), List.of()),
+              rule("SVC-CI", List.of(), List.of("read-only"))));
+
+      assertThat(service.mintingPolicyForServiceAccount("svc-ci"))
+          .isEqualTo(MintingPolicy.restrictedTo(List.of("deployToStaging"), List.of("read-only")));
+    }
+
+    @Test
+    @DisplayName("a rule with no limits permits nothing rather than everything")
+    void ruleWithoutLimitsFailsClosed() {
+      properties.setServiceAccountMintingRules(List.of(rule("svc-ci", List.of(), List.of())));
+
+      MintingPolicy policy = service.mintingPolicyForServiceAccount("svc-ci");
+
+      assertThat(policy.isRestricted()).isTrue();
+      assertThat(policy.allowedPipelines()).isEmpty();
+      assertThat(policy.allowedScopes()).isEmpty();
+    }
   }
 }

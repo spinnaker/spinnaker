@@ -19,19 +19,23 @@ package com.netflix.spinnaker.gate.security.apitoken;
 import java.util.List;
 
 /**
- * What a user may mint as a personal API token.
+ * What access a caller may give a token they mint, either for themselves or for a service account.
  *
- * @param canMint whether the user may mint personal tokens at all
- * @param allowedPipelines {@code null} when the user may mint tokens with any access; otherwise
- *     every token they mint must be scoped to a non-empty subset of these pipeline names
+ * <p>Both lists are {@code null} when any access is allowed. Otherwise neither is {@code null}, and
+ * every token must be limited to either one of {@code allowedScopes} or a non-empty subset of
+ * {@code allowedPipelines}. An empty list permits nothing of that kind.
+ *
+ * @param canMint whether a token may be minted at all
  */
-public record MintingPolicy(boolean canMint, List<String> allowedPipelines) {
+public record MintingPolicy(
+    boolean canMint, List<String> allowedPipelines, List<String> allowedScopes) {
 
-  public static final MintingPolicy NONE = new MintingPolicy(false, null);
-  public static final MintingPolicy UNRESTRICTED = new MintingPolicy(true, null);
+  public static final MintingPolicy NONE = new MintingPolicy(false, null, null);
+  public static final MintingPolicy UNRESTRICTED = new MintingPolicy(true, null, null);
 
-  public static MintingPolicy restrictedTo(List<String> allowedPipelines) {
-    return new MintingPolicy(true, List.copyOf(allowedPipelines));
+  public static MintingPolicy restrictedTo(
+      List<String> allowedPipelines, List<String> allowedScopes) {
+    return new MintingPolicy(true, List.copyOf(allowedPipelines), List.copyOf(allowedScopes));
   }
 
   public boolean isRestricted() {

@@ -34,10 +34,11 @@ export interface IApiTokensPageProps {
   /** From GET /auth/user. Always pass the server value — never hard-code a fallback. */
   maxServiceAccountTokenLifetimeDays: number;
   /**
-   * From GET /auth/user. When set, personal tokens must be restricted to a subset of these pipelines;
-   * absent means the user may mint tokens with any access.
+   * From GET /auth/user. When either is set, personal tokens must be limited to one of these scopes or
+   * a subset of these pipelines; both absent means the user may mint tokens with any access.
    */
   userTokenAllowedPipelines?: string[];
+  userTokenAllowedScopes?: string[];
 }
 
 interface INewTokenDisplay {
@@ -51,6 +52,7 @@ export function ApiTokensPage({
   maxUserTokenLifetimeDays,
   maxServiceAccountTokenLifetimeDays,
   userTokenAllowedPipelines,
+  userTokenAllowedScopes,
 }: IApiTokensPageProps) {
   const [tokens, setTokens] = useState<IApiToken[]>([]);
   const [loading, setLoading] = useState(true);
@@ -275,6 +277,7 @@ export function ApiTokensPage({
           }
           serviceAccounts={showCreate === 'serviceAccount' ? serviceAccounts : undefined}
           permittedPipelines={showCreate === 'user' ? userTokenAllowedPipelines : undefined}
+          permittedScopes={showCreate === 'user' ? userTokenAllowedScopes : undefined}
           scopes={scopes ?? undefined}
           existingTokenNames={showCreate === 'user' ? new Set(userTokens.map((t) => t.name)) : undefined}
           onClose={() => setShowCreate(null)}

@@ -51,7 +51,9 @@ public class ApiTokenConfig {
   public ApiTokenService apiTokenService(
       RedisApiTokenRepository redisApiTokenRepository,
       PermissionService permissionService,
-      ApiTokenProperties properties) {
+      ApiTokenProperties properties,
+      ApiTokenScopes apiTokenScopes) {
+    ApiTokenMintingRules.validate(properties, apiTokenScopes);
     return new ApiTokenService(redisApiTokenRepository, permissionService, properties);
   }
 

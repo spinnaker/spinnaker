@@ -53,6 +53,9 @@ export interface IApiTokenScope {
 export interface IApiTokenServiceAccount {
   name: string;
   memberOf?: string[];
+  /** When either limit is set, tokens for this account must be limited to one of these. */
+  apiTokenAllowedPipelines?: string[];
+  apiTokenAllowedScopes?: string[];
 }
 
 export const ApiTokenService = {

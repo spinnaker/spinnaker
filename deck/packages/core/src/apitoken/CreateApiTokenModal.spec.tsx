@@ -17,6 +17,7 @@ import { mount } from 'enzyme';
 import React from 'react';
 
 import { ApiTokenService } from './ApiTokenService';
+import type { ICreateApiTokenModalProps } from './CreateApiTokenModal';
 import { CreateApiTokenModal, parseAllowedPipelines } from './CreateApiTokenModal';
 
 describe('parseAllowedPipelines', () => {
@@ -198,5 +199,85 @@ describe('<CreateApiTokenModal/> with permittedPipelines', () => {
       'sandboxBundleDeploy',
       'SandboxBundleCleanup',
     ]);
+  });
+});
+
+describe('<CreateApiTokenModal/> with minting limits', () => {
+  let component: ReactWrapper;
+  const scopes = [
+    { name: 'app-reader', description: 'Read applications' },
+    { name: 'canary-runner', description: '' },
+  ];
+
+  const mountModal = (props: Partial<ICreateApiTokenModalProps>) => {
+    component = mount(
+      <CreateApiTokenModal
+        context="user"
+        maxLifetimeDays={90}
+        scopes={scopes}
+        onClose={() => {}}
+        onCreated={() => {}}
+        {...props}
+      />,
+    );
+    component.find('input#token-name').simulate('change', { target: { value: 'limited' } });
+  };
+
+  afterEach(() => component.unmount());
+
+  const accessValues = () => component.find('input[name="access-mode"]').map((i) => i.prop('value'));
+  const submitDisabled = () => component.find('button[type="submit"]').prop('disabled');
+  const submit = () => {
+    const createSpy = spyOn(ApiTokenService, 'createToken').and.returnValue(new Promise(() => {}));
+    component.find('form').simulate('submit');
+    return createSpy.calls.mostRecent().args[0];
+  };
+
+  it('preselects the only permitted scope', () => {
+    mountModal({ permittedPipelines: [], permittedScopes: ['app-reader'] });
+
+    expect(accessValues()).toEqual(['scope:app-reader']);
+    expect(submitDisabled()).toBe(false);
+    expect(submit().scope).toBe('app-reader');
+  });
+
+  it('requires a choice when several are permitted', () => {
+    mountModal({ permittedPipelines: ['deployToStaging'], permittedScopes: ['app-reader'] });
+
+    expect(submitDisabled()).toBe(true);
+    component.find('input[name="access-mode"][value="scope:app-reader"]').simulate('change');
+    expect(submitDisabled()).toBe(false);
+
+    const request = submit();
+    expect(request.scope).toBe('app-reader');
+    expect(request.allowedPipelines).toBeUndefined();
+  });
+
+  it('blocks submit when no permitted scope is available', () => {
+    mountModal({ permittedPipelines: [], permittedScopes: ['app-reader'], scopes: undefined });
+
+    expect(submitDisabled()).toBe(true);
+  });
+
+  it('applies the limits of the selected service account', () => {
+    mountModal({
+      context: 'serviceAccount',
+      serviceAccounts: [
+        { name: 'svc-open' },
+        { name: 'svc-ci', apiTokenAllowedPipelines: [], apiTokenAllowedScopes: ['app-reader'] },
+      ],
+    });
+    const selectAccount = (value: string) =>
+      component.find('select#token-sa').simulate('change', { target: { value } });
+
+    selectAccount('svc-open');
+    expect(accessValues().length).toBe(4);
+
+    selectAccount('svc-ci');
+    expect(accessValues()).toEqual(['scope:app-reader']);
+
+    const request = submit();
+    expect(request.principalId).toBe('svc-ci');
+    expect(request.scope).toBe('app-reader');
   });
 });

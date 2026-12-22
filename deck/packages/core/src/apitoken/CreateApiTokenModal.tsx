@@ -22,6 +22,8 @@ export type TokenContext = 'user' | 'serviceAccount';
 
 type AccessChoice = { kind: 'full' } | { kind: 'pipelines' } | { kind: 'scope'; scope: string };
 
+const accessChoiceKey = (choice: AccessChoice) => (choice.kind === 'scope' ? `scope:${choice.scope}` : choice.kind);
+
 const MAX_TOKEN_NAME_LENGTH = 64;
 /** Mirrors ApiTokenController.MAX_ALLOWED_PIPELINES. */
 const MAX_ALLOWED_PIPELINES = 50;
@@ -50,11 +52,13 @@ export interface ICreateApiTokenModalProps {
   /** Names already owned by the current principal — for client-side duplicate detection. */
   existingTokenNames?: Set<string>;
   /**
-   * When set, the token must be restricted to a subset of these pipelines (server minting policy),
-   * chosen from checkboxes instead of free text.
+   * Limits on personal tokens (server minting policy). When either is set, the token must use one of
+   * these scopes or a subset of these pipelines, chosen from checkboxes instead of free text. Limits
+   * on service account tokens come from the selected account.
    */
   permittedPipelines?: string[];
-  /** Scopes configured in Gate. Not offered when permittedPipelines is set. */
+  permittedScopes?: string[];
+  /** Scopes configured in Gate. */
   scopes?: IApiTokenScope[];
   onClose: () => void;
   onCreated: (token: IApiToken & { token: string }) => void;
@@ -65,7 +69,8 @@ export function CreateApiTokenModal({
   maxLifetimeDays,
   serviceAccounts: serviceAccountsProp,
   existingTokenNames,
-  permittedPipelines,
+  permittedPipelines: permittedPipelinesProp,
+  permittedScopes: permittedScopesProp,
   scopes,
   onClose,
   onCreated,
@@ -86,12 +91,26 @@ export function CreateApiTokenModal({
   maxDate.setDate(maxDate.getDate() + maxLifetimeDays);
   const maxDateStr = maxDate.toISOString().slice(0, 10);
 
-  const restrictToPipelines = !!permittedPipelines || accessChoice.kind === 'pipelines';
-  const offeredScopes = permittedPipelines ? [] : scopes ?? [];
-  const selectedScope =
-    !permittedPipelines && accessChoice.kind === 'scope'
-      ? offeredScopes.find((s) => s.name === accessChoice.scope)
-      : undefined;
+  const account = context === 'serviceAccount' ? serviceAccounts.find((sa) => sa.name === selectedSA) : undefined;
+  const pipelineLimit = context === 'serviceAccount' ? account?.apiTokenAllowedPipelines : permittedPipelinesProp;
+  const scopeLimit = context === 'serviceAccount' ? account?.apiTokenAllowedScopes : permittedScopesProp;
+  const isLimited = !!pipelineLimit || !!scopeLimit;
+  /** Undefined when any pipeline may be named. */
+  const permittedPipelines = isLimited ? pipelineLimit ?? [] : undefined;
+  const offeredScopes = (scopes ?? []).filter((s) => !isLimited || (scopeLimit ?? []).includes(s.name));
+
+  const choices: AccessChoice[] = [
+    ...(isLimited ? [] : [{ kind: 'full' } as const]),
+    ...(!permittedPipelines || permittedPipelines.length > 0 ? [{ kind: 'pipelines' } as const] : []),
+    ...offeredScopes.map((s) => ({ kind: 'scope', scope: s.name } as const)),
+  ];
+  // A limit can rule out the current choice, e.g. after picking a different service account. Fall back
+  // only when one choice is left; otherwise the user has to pick.
+  const choice =
+    choices.find((c) => accessChoiceKey(c) === accessChoiceKey(accessChoice)) ??
+    (choices.length === 1 ? choices[0] : undefined);
+  const restrictToPipelines = choice?.kind === 'pipelines';
+  const selectedScope = choice?.kind === 'scope' ? offeredScopes.find((s) => s.name === choice.scope) : undefined;
   const allowedPipelines = permittedPipelines
     ? permittedPipelines.filter((p) => checkedPipelines.has(p))
     : parseAllowedPipelines(allowedPipelinesText);
@@ -177,7 +196,7 @@ export function CreateApiTokenModal({
   const nameAlreadyTaken = !!existingTokenNames && nameTrimmed.length > 0 && existingTokenNames.has(nameTrimmed);
   const nameTooLong = nameTrimmed.length > MAX_TOKEN_NAME_LENGTH;
   const isSubmittable =
-    nameTrimmed && !nameAlreadyTaken && !nameTooLong && (useForever || !!customExpiry) && !pipelineError;
+    nameTrimmed && !nameAlreadyTaken && !nameTooLong && (useForever || !!customExpiry) && !!choice && !pipelineError;
 
   return (
     <Modal show onHide={onClose}>
@@ -284,28 +303,32 @@ export function CreateApiTokenModal({
 
           <div className={`form-group${restrictToPipelines && pipelineError ? ' has-error' : ''}`}>
             <label>Access</label>
-            {!permittedPipelines && (
+            {(!isLimited || offeredScopes.length > 0) && (
               <div>
-                <label style={{ fontWeight: 'normal', marginRight: 16 }}>
-                  <input
-                    type="radio"
-                    name="access-mode"
-                    style={{ marginRight: 6 }}
-                    checked={accessChoice.kind === 'full'}
-                    onChange={() => setAccessChoice({ kind: 'full' })}
-                  />
-                  Full access
-                </label>
-                <label style={{ fontWeight: 'normal' }}>
-                  <input
-                    type="radio"
-                    name="access-mode"
-                    style={{ marginRight: 6 }}
-                    checked={restrictToPipelines}
-                    onChange={() => setAccessChoice({ kind: 'pipelines' })}
-                  />
-                  Only trigger specific pipelines
-                </label>
+                {!isLimited && (
+                  <label style={{ fontWeight: 'normal', marginRight: 16 }}>
+                    <input
+                      type="radio"
+                      name="access-mode"
+                      style={{ marginRight: 6 }}
+                      checked={choice?.kind === 'full'}
+                      onChange={() => setAccessChoice({ kind: 'full' })}
+                    />
+                    Full access
+                  </label>
+                )}
+                {(!permittedPipelines || permittedPipelines.length > 0) && (
+                  <label style={{ fontWeight: 'normal' }}>
+                    <input
+                      type="radio"
+                      name="access-mode"
+                      style={{ marginRight: 6 }}
+                      checked={restrictToPipelines}
+                      onChange={() => setAccessChoice({ kind: 'pipelines' })}
+                    />
+                    Only trigger specific pipelines
+                  </label>
+                )}
                 {offeredScopes.map((s) => (
                   <div className="radio" key={s.name}>
                     <label>
@@ -324,8 +347,12 @@ export function CreateApiTokenModal({
               </div>
             )}
             <span className="help-block text-muted">
-              {permittedPipelines
-                ? 'Your role lets you create tokens that only trigger the pipelines below and check the status of executions.'
+              {choices.length === 0
+                ? 'No permitted access options are available. Reload the page or contact a Spinnaker administrator.'
+                : !choice
+                ? 'Choose what the token can do.'
+                : restrictToPipelines && permittedPipelines
+                ? 'The token can only trigger the pipelines selected below and check the status of executions.'
                 : restrictToPipelines
                 ? 'The token can only trigger these pipelines and check the status of executions. It still needs execute permission on each application.'
                 : selectedScope
@@ -334,7 +361,7 @@ export function CreateApiTokenModal({
                 ? 'The token can do anything the service account can.'
                 : 'The token can do anything you can.'}
             </span>
-            {permittedPipelines && (
+            {restrictToPipelines && permittedPipelines && (
               <>
                 {permittedPipelines.map((p) => (
                   <div className="checkbox" key={p}>

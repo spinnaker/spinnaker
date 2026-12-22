@@ -40,6 +40,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *   scoped-minting-rules:
  *     - roles: [engineering]
  *       allowed-pipelines: [deployToStaging]
+ *       allowed-scopes: [app-reader]
+ *   service-account-minting-rules:
+ *     - service-accounts: [ci-reader@example.com]
+ *       allowed-scopes: [app-reader]
  *   scopes:
  *     app-reader:
  *       description: Read application metadata and pipeline configs
@@ -102,14 +106,16 @@ public class ApiTokenProperties {
   private int maxServiceAccountTokenLifetimeDays = 365;
 
   /**
-   * Fiat roles permitted to mint personal tokens with any access, full or pipeline-scoped. Admins
-   * always bypass this check.
+   * Fiat roles permitted to mint personal tokens with any access, full or limited. Admins always
+   * bypass this check. To limit what a role can mint, list it in {@link #scopedMintingRules}
+   * instead.
    */
   private List<String> allowedMintingRoles = new ArrayList<>();
 
   /**
-   * Grants users outside {@link #allowedMintingRoles} the ability to mint personal tokens that are
-   * restricted to a subset of the pipelines from every rule matching one of their roles.
+   * Grants users outside {@link #allowedMintingRoles} the ability to mint personal tokens, each
+   * limited to either one scope or a subset of the pipelines from the rules matching their roles.
+   * See {@link ApiTokenMintingRules} for what is rejected at startup.
    */
   private List<ScopedMintingRule> scopedMintingRules = new ArrayList<>();
 
@@ -117,6 +123,28 @@ public class ApiTokenProperties {
   public static class ScopedMintingRule {
     private List<String> roles = new ArrayList<>();
     private List<String> allowedPipelines = new ArrayList<>();
+
+    /** Names from {@link #scopes}. */
+    private List<String> allowedScopes = new ArrayList<>();
+  }
+
+  /**
+   * Limits the tokens that can be minted for the named service accounts, including by admins. Each
+   * token must be limited to either one scope or a subset of the pipelines from the rules naming
+   * the account. Accounts no rule names can have tokens with any access. Checked only when a token
+   * is created, so existing tokens are unaffected.
+   */
+  private List<ServiceAccountMintingRule> serviceAccountMintingRules = new ArrayList<>();
+
+  @Data
+  public static class ServiceAccountMintingRule {
+    /** Service account names, matched case-insensitively. */
+    private List<String> serviceAccounts = new ArrayList<>();
+
+    private List<String> allowedPipelines = new ArrayList<>();
+
+    /** Names from {@link #scopes}. */
+    private List<String> allowedScopes = new ArrayList<>();
   }
 
   /**

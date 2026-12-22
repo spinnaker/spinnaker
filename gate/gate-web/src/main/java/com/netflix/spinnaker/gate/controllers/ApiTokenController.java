@@ -171,7 +171,7 @@ public class ApiTokenController {
       }
       effectivePrincipalId = request.principalId();
       validateServiceAccountPrincipal(effectivePrincipalId);
-      mintingPolicy = MintingPolicy.UNRESTRICTED;
+      mintingPolicy = apiTokenService.mintingPolicyForServiceAccount(effectivePrincipalId);
     } else {
       mintingPolicy = requireMintingRole(authentication);
       effectivePrincipalId = authentication.getName();
@@ -185,7 +185,7 @@ public class ApiTokenController {
     String resolvedExpiry = resolveExpiry(request.expiresAt(), principalType);
     String scope = validateScope(request.scope(), request.allowedPipelines());
     List<String> allowedPipelines = validateAllowedPipelines(request.allowedPipelines());
-    enforceMintingPolicy(mintingPolicy, allowedPipelines);
+    enforceMintingPolicy(mintingPolicy, scope, allowedPipelines);
 
     String plaintext = generateToken();
     String tokenHash = ApiTokenHashing.sha256Hex(plaintext);
@@ -289,7 +289,23 @@ public class ApiTokenController {
       throw new AccessDeniedException("Only admins may list token-eligible service accounts");
     }
     List<Map> result = Retrofit2SyncCall.execute(front50Service.getTokenEligibleServiceAccounts());
-    return result != null ? result : List.of();
+    if (result == null) {
+      return List.of();
+    }
+    return result.stream().map(this::withMintingLimits).collect(Collectors.toList());
+  }
+
+  /** Adds what a token for this account must be limited to, so the UI offers only valid choices. */
+  private Map withMintingLimits(Map<?, ?> serviceAccount) {
+    MintingPolicy policy =
+        apiTokenService.mintingPolicyForServiceAccount((String) serviceAccount.get("name"));
+    if (!policy.isRestricted()) {
+      return serviceAccount;
+    }
+    Map<Object, Object> limited = new HashMap<>(serviceAccount);
+    limited.put("apiTokenAllowedPipelines", policy.allowedPipelines());
+    limited.put("apiTokenAllowedScopes", policy.allowedScopes());
+    return limited;
   }
 
   // ---------------------------------------------------------------------------
@@ -315,13 +331,21 @@ public class ApiTokenController {
     throw new AccessDeniedException("User is not in any role permitted to mint API tokens");
   }
 
-  private void enforceMintingPolicy(MintingPolicy policy, List<String> allowedPipelines) {
+  private void enforceMintingPolicy(
+      MintingPolicy policy, String scope, List<String> allowedPipelines) {
     if (!policy.isRestricted()) {
+      return;
+    }
+    if (scope != null) {
+      if (!policy.allowedScopes().contains(scope)) {
+        throw new AccessDeniedException(
+            "This token may not use scope '" + scope + "'; " + describeLimits(policy));
+      }
       return;
     }
     if (allowedPipelines == null) {
       throw new AccessDeniedException(
-          "You may only create tokens restricted to these pipelines: " + policy.allowedPipelines());
+          "This token may not have full access; " + describeLimits(policy));
     }
     List<String> disallowed =
         allowedPipelines.stream()
@@ -329,11 +353,15 @@ public class ApiTokenController {
             .collect(Collectors.toList());
     if (!disallowed.isEmpty()) {
       throw new AccessDeniedException(
-          "You may not grant tokens access to "
-              + disallowed
-              + "; permitted pipelines: "
-              + policy.allowedPipelines());
+          "This token may not trigger " + disallowed + "; " + describeLimits(policy));
     }
+  }
+
+  private static String describeLimits(MintingPolicy policy) {
+    return "permitted scopes: "
+        + policy.allowedScopes()
+        + ", permitted pipelines: "
+        + policy.allowedPipelines();
   }
 
   /**

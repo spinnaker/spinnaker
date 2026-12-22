@@ -112,7 +112,7 @@ class AuthControllerSpec extends Specification {
   }
 
   @Unroll
-  def "user() reports apiTokenAllowedPipelines only for restricted minters (#description)"() {
+  def "user() reports minting limits only for restricted minters (#description)"() {
     given:
     def controller = new AuthController(null, null, Mock(SessionService))
     controller.permissionService = Stub(PermissionService) {
@@ -129,11 +129,13 @@ class AuthControllerSpec extends Specification {
     then:
     response.canMintApiTokens() == expectedCanMint
     response.apiTokenAllowedPipelines() == expectedPipelines
+    response.apiTokenAllowedScopes() == expectedScopes
 
     where:
-    description    | policy                                                || expectedCanMint | expectedPipelines
-    "restricted"   | MintingPolicy.restrictedTo(["sandboxBundleDeploy"])   || true            | ["sandboxBundleDeploy"]
-    "unrestricted" | MintingPolicy.UNRESTRICTED                            || true            | null
-    "none"         | MintingPolicy.NONE                                    || false           | null
+    description    | policy                                                              || expectedCanMint | expectedPipelines       | expectedScopes
+    "restricted"   | MintingPolicy.restrictedTo(["sandboxBundleDeploy"], ["app-reader"]) || true            | ["sandboxBundleDeploy"] | ["app-reader"]
+    "scope only"   | MintingPolicy.restrictedTo([], ["app-reader"])                      || true            | []                      | ["app-reader"]
+    "unrestricted" | MintingPolicy.UNRESTRICTED                                          || true            | null                    | null
+    "none"         | MintingPolicy.NONE                                                  || false           | null                    | null
   }
 }

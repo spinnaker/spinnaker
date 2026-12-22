@@ -17,6 +17,7 @@
 package com.netflix.spinnaker.gate.controllers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -99,7 +100,13 @@ class ApiTokenControllerTest {
     ApiTokenProperties.ScopeDefinition appReader = new ApiTokenProperties.ScopeDefinition();
     appReader.setDescription("Read applications");
     appReader.setAllow(List.of(rule));
-    ApiTokenScopes scopes = new ApiTokenScopes(Map.of("app-reader", appReader));
+    ApiTokenProperties.ScopeRule writeRule = new ApiTokenProperties.ScopeRule();
+    writeRule.setMethod("POST");
+    writeRule.setPath("/applications");
+    ApiTokenProperties.ScopeDefinition appWriter = new ApiTokenProperties.ScopeDefinition();
+    appWriter.setAllow(List.of(writeRule));
+    ApiTokenScopes scopes =
+        new ApiTokenScopes(Map.of("app-reader", appReader, "app-writer", appWriter));
     controller =
         new ApiTokenController(
             redisRepo, permissionService, properties, front50Service, apiTokenService, scopes);
@@ -155,9 +162,9 @@ class ApiTokenControllerTest {
     mockMvc
         .perform(get("/auth/apiTokens/scopes"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.length()").value(1))
-        .andExpect(jsonPath("$[0].name").value("app-reader"))
-        .andExpect(jsonPath("$[0].description").value("Read applications"))
+        .andExpect(jsonPath("$.length()").value(2))
+        .andExpect(jsonPath("$[*].name", containsInAnyOrder("app-reader", "app-writer")))
+        .andExpect(jsonPath("$[?(@.name == 'app-reader')].description").value("Read applications"))
         .andExpect(jsonPath("$[0].allow").doesNotExist());
   }
 
@@ -545,6 +552,99 @@ class ApiTokenControllerTest {
           .andExpect(status().isBadRequest());
 
       verify(redisRepo, never()).save(any(), any());
+    }
+
+    @Test
+    @DisplayName("a role limited to one scope can mint only that scope")
+    void scopeRuleUserMintsOnlyPermittedScope() throws Exception {
+      setCurrentScopedUser();
+      ApiTokenProperties.ScopedMintingRule rule = new ApiTokenProperties.ScopedMintingRule();
+      rule.setRoles(List.of("engineering"));
+      rule.setAllowedScopes(List.of("app-reader"));
+      properties.setScopedMintingRules(List.of(rule));
+
+      createWith(Map.of("name", "reader", "scope", "app-reader"))
+          .andExpect(status().isCreated())
+          .andExpect(jsonPath("$.scope").value("app-reader"));
+      createWith(Map.of("name", "full")).andExpect(status().isForbidden());
+      createWith(Map.of("name", "other", "scope", "app-writer")).andExpect(status().isForbidden());
+      createWith(Map.of("name", "deploy", "allowedPipelines", List.of("sandboxBundleDeploy")))
+          .andExpect(status().isForbidden());
+
+      verify(redisRepo, times(1)).save(any(), any());
+    }
+
+    private void setCurrentAdminWithLimitedServiceAccount() {
+      setCurrentUser(ADMIN_EMAIL);
+      when(permissionService.isAdmin(ADMIN_EMAIL)).thenReturn(true);
+      when(front50Service.getTokenEligibleServiceAccounts())
+          .thenAnswer(
+              i -> Calls.response(List.of(Map.of("name", "svc-ci"), Map.of("name", "svc-open"))));
+      ApiTokenProperties.ServiceAccountMintingRule rule =
+          new ApiTokenProperties.ServiceAccountMintingRule();
+      rule.setServiceAccounts(List.of("svc-ci"));
+      rule.setAllowedScopes(List.of("app-reader"));
+      rule.setAllowedPipelines(List.of("sandboxBundleDeploy"));
+      properties.setServiceAccountMintingRules(List.of(rule));
+    }
+
+    private Map<String, Object> serviceAccountToken(String account, Map<String, ?> access) {
+      Map<String, Object> body = new java.util.HashMap<>(access);
+      body.put("name", "ci");
+      body.put("principalType", "SERVICE_ACCOUNT");
+      body.put("principalId", account);
+      return body;
+    }
+
+    @Test
+    @DisplayName("an admin cannot exceed a service account's minting rule")
+    void adminIsBoundByServiceAccountRule() throws Exception {
+      setCurrentAdminWithLimitedServiceAccount();
+
+      createWith(serviceAccountToken("svc-ci", Map.of())).andExpect(status().isForbidden());
+      createWith(serviceAccountToken("svc-ci", Map.of("scope", "app-writer")))
+          .andExpect(status().isForbidden());
+      createWith(
+              serviceAccountToken(
+                  "svc-ci", Map.of("allowedPipelines", List.of("MultiEnvironmentPromote"))))
+          .andExpect(status().isForbidden());
+
+      verify(redisRepo, never()).save(any(), any());
+    }
+
+    @Test
+    @DisplayName("an admin can mint within a service account's minting rule")
+    void adminMintsWithinServiceAccountRule() throws Exception {
+      setCurrentAdminWithLimitedServiceAccount();
+
+      createWith(serviceAccountToken("svc-ci", Map.of("scope", "app-reader")))
+          .andExpect(status().isCreated());
+      createWith(
+              serviceAccountToken(
+                  "svc-ci", Map.of("allowedPipelines", List.of("sandboxBundleDeploy"))))
+          .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("a service account no rule names can still have a full-access token")
+    void unnamedServiceAccountIsUnrestricted() throws Exception {
+      setCurrentAdminWithLimitedServiceAccount();
+
+      createWith(serviceAccountToken("svc-open", Map.of())).andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("the service account list includes limits only for accounts with a rule")
+    void serviceAccountListIncludesLimits() throws Exception {
+      setCurrentAdminWithLimitedServiceAccount();
+
+      mockMvc
+          .perform(get("/auth/apiTokens/serviceAccounts"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$[0].apiTokenAllowedScopes[0]").value("app-reader"))
+          .andExpect(jsonPath("$[0].apiTokenAllowedPipelines[0]").value("sandboxBundleDeploy"))
+          .andExpect(jsonPath("$[1].name").value("svc-open"))
+          .andExpect(jsonPath("$[1].apiTokenAllowedScopes").doesNotExist());
     }
 
     @Test

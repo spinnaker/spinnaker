@@ -159,7 +159,7 @@ public class ApiTokenService {
    *   <li>Fiat admin → unrestricted.
    *   <li>Holds a role in {@code allowed-minting-roles} → unrestricted.
    *   <li>Holds a role in any {@code scoped-minting-rules} entry → restricted to the union of those
-   *       entries' pipelines.
+   *       entries' pipelines and scopes.
    *   <li>Otherwise → none.
    * </ol>
    */
@@ -185,14 +185,39 @@ public class ApiTokenService {
       return MintingPolicy.UNRESTRICTED;
     }
     Set<String> pipelines = new LinkedHashSet<>();
+    Set<String> scopes = new LinkedHashSet<>();
     for (ApiTokenProperties.ScopedMintingRule rule : scopedRules) {
       if (nullToEmpty(rule.getRoles()).stream().anyMatch(roleNames::contains)) {
         pipelines.addAll(nullToEmpty(rule.getAllowedPipelines()));
+        scopes.addAll(nullToEmpty(rule.getAllowedScopes()));
       }
     }
-    return pipelines.isEmpty()
+    return pipelines.isEmpty() && scopes.isEmpty()
         ? MintingPolicy.NONE
-        : MintingPolicy.restrictedTo(new ArrayList<>(pipelines));
+        : MintingPolicy.restrictedTo(new ArrayList<>(pipelines), new ArrayList<>(scopes));
+  }
+
+  /**
+   * What access a token minted for this service account may have: restricted to the union of the
+   * {@code service-account-minting-rules} entries naming it, or unrestricted if there are none. The
+   * caller must separately check that the user may mint service-account tokens.
+   */
+  public MintingPolicy mintingPolicyForServiceAccount(String serviceAccount) {
+    boolean matched = false;
+    Set<String> pipelines = new LinkedHashSet<>();
+    Set<String> scopes = new LinkedHashSet<>();
+    for (ApiTokenProperties.ServiceAccountMintingRule rule :
+        nullToEmpty(properties.getServiceAccountMintingRules())) {
+      if (nullToEmpty(rule.getServiceAccounts()).stream()
+          .anyMatch(name -> name.equalsIgnoreCase(serviceAccount))) {
+        matched = true;
+        pipelines.addAll(nullToEmpty(rule.getAllowedPipelines()));
+        scopes.addAll(nullToEmpty(rule.getAllowedScopes()));
+      }
+    }
+    return matched
+        ? MintingPolicy.restrictedTo(new ArrayList<>(pipelines), new ArrayList<>(scopes))
+        : MintingPolicy.UNRESTRICTED;
   }
 
   private static <T> List<T> nullToEmpty(List<T> list) {
