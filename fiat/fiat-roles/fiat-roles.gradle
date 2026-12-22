@@ -26,7 +26,7 @@ dependencies {
   implementation "org.springframework.boot:spring-boot-starter-aspectj"
   implementation "org.springframework.boot:spring-boot-starter-webmvc"
   implementation "org.springframework.boot:spring-boot-jackson2"
-  implementation "org.lz4:lz4-java:1.7.1"
+  implementation "at.yawk.lz4:lz4-java:1.11.4"
 
   implementation "io.spinnaker.kork:kork-jedis"
   implementation "io.spinnaker.kork:kork-retrofit"
