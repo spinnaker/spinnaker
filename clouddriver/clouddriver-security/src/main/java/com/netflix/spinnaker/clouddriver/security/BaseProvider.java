@@ -139,12 +139,10 @@ public abstract class BaseProvider extends AgentSchedulerAware implements Provid
     AgentScheduler agentScheduler = getAgentScheduler();
     if (agentScheduler instanceof CatsModuleAware) {
       CatsModule catsModule = ((CatsModuleAware) agentScheduler).getCatsModule();
-      agentsToSchedule.forEach(
-          agent ->
-              agentScheduler.schedule(
-                  agent,
-                  agent.getAgentExecution(catsModule.getProviderRegistry()),
-                  catsModule.getExecutionInstrumentation()));
+      agentScheduler.scheduleAll(
+          agentsToSchedule,
+          agent -> agent.getAgentExecution(catsModule.getProviderRegistry()),
+          catsModule.getExecutionInstrumentation());
     }
   }
 

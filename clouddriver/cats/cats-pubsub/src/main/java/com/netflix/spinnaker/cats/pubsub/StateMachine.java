@@ -7,6 +7,9 @@ import static org.jooq.impl.DSL.table;
 
 import com.netflix.spinnaker.cats.agent.Agent;
 import com.netflix.spinnaker.kork.annotations.Alpha;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,6 +21,7 @@ import lombok.Setter;
 import lombok.extern.log4j.Log4j2;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.InsertValuesStepN;
 import org.jooq.Record;
 import org.jooq.RecordMapper;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -189,6 +193,55 @@ public class StateMachine {
           "Failed to schedule agent {}.  THIS MAY still run... but there'll be no data in the schedule table to report it!",
           agentType,
           e);
+    }
+  }
+
+  // Rows per statement when registering agents in bulk; keeps the bind variable count well below
+  // database limits.
+  private static final int REGISTER_BATCH_SIZE = 250;
+
+  /**
+   * Bulk form of {@link #createOrUpdateAgent}: the same semantics, but a constant number of
+   * statements per {@value #REGISTER_BATCH_SIZE} agents instead of one or two per agent. A new
+   * account registers dozens of agents at once, so per-agent round trips dominate startup when
+   * there are thousands of accounts.
+   */
+  public void createOrUpdateAgents(Collection<String> agentTypes, State stateToSet) {
+    List<String> types = new ArrayList<>(new LinkedHashSet<>(agentTypes));
+    for (int from = 0; from < types.size(); from += REGISTER_BATCH_SIZE) {
+      List<String> chunk = types.subList(from, Math.min(types.size(), from + REGISTER_BATCH_SIZE));
+      try {
+        long now = System.currentTimeMillis();
+        InsertValuesStepN<Record> insert =
+            jooq.insertInto(
+                table(PUBSUB_AGENT_STATE),
+                List.of(
+                    field(AGENT_TYPE),
+                    field("current_state"),
+                    field("last_transition_time"),
+                    field("last_execution_time"),
+                    field("last_duration"),
+                    field("data_processed")));
+        for (String agentType : chunk) {
+          // see createOrUpdateAgent for the meaning of the values
+          insert =
+              insert.values(agentType, stateToSet.name(), now, 0L, (long) Integer.MAX_VALUE, 0L);
+        }
+        insert.onDuplicateKeyIgnore().execute();
+        // Rows that were just inserted already hold stateToSet, so including them is harmless.
+        jooq.update(table(PUBSUB_AGENT_STATE))
+            .set(field("current_state"), stateToSet.name())
+            .set(field("last_transition_time"), now)
+            .where(field(AGENT_TYPE).in(chunk))
+            .andNot(
+                field("current_state")
+                    .in(STATES_TO_IGNORE_ON_EXISTING.stream().map(State::name).toList()))
+            .execute();
+      } catch (Exception e) {
+        log.error(
+            "Failed to register {} agents in bulk, falling back to one at a time", chunk.size(), e);
+        chunk.forEach(agentType -> createOrUpdateAgent(agentType, stateToSet));
+      }
     }
   }
 

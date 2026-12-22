@@ -364,4 +364,34 @@ class StateMachineTest {
     assertEquals(3000L, agent.getLastDuration());
     assertEquals(50L, agent.getDataProcessed());
   }
+
+  @Test
+  void createOrUpdateAgents_registersManyAgentsInChunks() {
+    List<String> types = new java.util.ArrayList<>();
+    for (int i = 0; i < 600; i++) {
+      types.add("bulk-agent-" + i);
+    }
+
+    stateMachine.createOrUpdateAgents(types, NOT_STARTED);
+
+    assertEquals(600, stateMachine.countAgentsByState().get("NOT_STARTED"));
+    assertEquals(Integer.MAX_VALUE, stateMachine.getAgent("bulk-agent-599").getLastDuration());
+  }
+
+  @Test
+  void createOrUpdateAgents_leavesRunningAgentsAloneButResurrectsDeletedOnes() {
+    stateMachine.createOrUpdateAgent("running", NOT_STARTED);
+    stateMachine.tryTransition("running", Set.of(NOT_STARTED), RUNNING);
+    stateMachine.createOrUpdateAgent("deleted", NOT_STARTED);
+    stateMachine.changeStateUnlessMarkedForDeletion("deleted", DELETED);
+    stateMachine.createOrUpdateAgent("failed", FAILED);
+
+    stateMachine.createOrUpdateAgents(
+        List.of("running", "deleted", "failed", "fresh"), NOT_STARTED);
+
+    assertEquals("RUNNING", stateMachine.getAgent("running").getCurrentState());
+    assertEquals("NOT_STARTED", stateMachine.getAgent("deleted").getCurrentState());
+    assertEquals("NOT_STARTED", stateMachine.getAgent("failed").getCurrentState());
+    assertEquals("NOT_STARTED", stateMachine.getAgent("fresh").getCurrentState());
+  }
 }
