@@ -8,7 +8,9 @@ import type { ApplicationDataSource } from '../../application/service/applicatio
 import { PipelineConfigService } from '../config/services/PipelineConfigService';
 import { SETTINGS } from '../../config/settings';
 import type { IExecution, IExecutionStage, IExecutionStageSummary } from '../../domain';
+import type { IExecutionSummaryPage } from '../../domain/IExecutionSummary';
 import type { IPipeline } from '../../domain/IPipeline';
+import { summaryToExecution } from './executionSummary.adapter';
 import { ExecutionFilterService } from '../filter/executionFilter.service';
 import type { ISortFilter } from '../../filterModel';
 import { FilterModelService } from '../../filterModel';
@@ -24,6 +26,10 @@ export class ExecutionService {
     return ['RUNNING', 'SUSPENDED', 'PAUSED', 'NOT_STARTED'];
   }
   private runningLimit = SETTINGS.maxRunningExecutionsToRetrieve || 30;
+  // Orca re-reads the executions for every page, so the number of pages is bounded until paging is a UI concern
+  private static readonly SUMMARY_PAGE_SIZE = 100;
+  private static readonly MAX_SUMMARY_PAGES = 5;
+  private summariesUnavailable = false;
 
   private ignoredStringValFields = [
     'asg',
@@ -42,7 +48,56 @@ export class ExecutionService {
 
   constructor(private $state: StateService, private timeout: CancellableTimeout) {}
 
+  /** true when the summary API is enabled and has not answered 404 (not deployed or its flag is off) this session */
+  public get useSummaries(): boolean {
+    return !!SETTINGS.feature?.pipelineSummaries && !this.summariesUnavailable;
+  }
+
+  private getSummaries(
+    applicationName: string,
+    query: { limit?: number; statuses?: string; pipelineConfigIds?: string[]; ids?: string[] },
+  ): Promise<IExecution[]> {
+    const collected: IExecution[] = [];
+    const fetchPage = (cursor: string, page: number): Promise<IExecution[]> =>
+      REST('/applications')
+        .path(applicationName, 'pipelines', 'summary')
+        .query({
+          limit: query.limit,
+          statuses: query.statuses,
+          pipelineConfigIds: query.pipelineConfigIds?.join(','),
+          ids: query.ids?.join(','),
+          pageSize: ExecutionService.SUMMARY_PAGE_SIZE,
+          cursor,
+        })
+        .get()
+        .then((result: IExecutionSummaryPage) => {
+          (result?.items || []).forEach((item) => collected.push(summaryToExecution(item)));
+          if (result?.nextCursor && page + 1 < ExecutionService.MAX_SUMMARY_PAGES) {
+            return fetchPage(result.nextCursor, page + 1);
+          }
+          return collected;
+        });
+    return fetchPage(undefined, 0).catch((error: any) => {
+      if (error?.status === 404) {
+        // the endpoint is not there (older Gate/Orca, or its flag is off): use the full executions from now on
+        this.summariesUnavailable = true;
+        return null;
+      }
+      throw error;
+    });
+  }
+
   public getRunningExecutions(applicationName: string): Promise<IExecution[]> {
+    if (this.useSummaries) {
+      return this.getSummaries(applicationName, {
+        limit: this.runningLimit,
+        statuses: this.activeStatuses.join(','),
+      }).then((executions) =>
+        executions === null
+          ? this.getFilteredExecutions(applicationName, this.activeStatuses, this.runningLimit, null, true)
+          : executions,
+      );
+    }
     return this.getFilteredExecutions(applicationName, this.activeStatuses, this.runningLimit, null, true);
   }
 
@@ -54,6 +109,17 @@ export class ExecutionService {
     expand = false,
   ): Promise<IExecution[]> {
     const statusString = statuses.map((status) => status.toUpperCase()).join(',') || null;
+    if (this.useSummaries && !expand) {
+      return this.getSummaries(applicationName, {
+        limit,
+        statuses: statusString,
+        pipelineConfigIds: pipelineConfigIds || undefined,
+      }).then((executions) =>
+        executions === null
+          ? this.getFilteredExecutions(applicationName, statuses, limit, pipelineConfigIds, expand)
+          : executions,
+      );
+    }
     const call = pipelineConfigIds
       ? REST('/executions').query({ limit, pipelineConfigIds, statuses }).get()
       : REST('/applications')
@@ -415,13 +481,26 @@ export class ExecutionService {
         application.executions.data.push(re);
       }
     });
-    application.executions.data.forEach((execution: IExecution) => {
-      if (execution.isActive && application.runningExecutions.data.every((e: IExecution) => e.id !== execution.id)) {
+    const stale = application.executions.data.filter(
+      (execution: IExecution) =>
+        execution.isActive && application.runningExecutions.data.every((e: IExecution) => e.id !== execution.id),
+    );
+    // Rows that were opened (hydrated) are refreshed in full so they do not lose their detail; the rest are refreshed
+    // together with a single summary request instead of one full execution per row.
+    const summarizable = this.useSummaries ? stale.filter((execution: IExecution) => !execution.hydrated) : [];
+    stale
+      .filter((execution: IExecution) => !summarizable.includes(execution))
+      .forEach((execution: IExecution) => {
         this.getExecution(execution.id, application.pipelineConfigs?.data).then((updatedExecution) => {
           this.updateExecution(application, updatedExecution);
         });
-      }
-    });
+      });
+    for (let i = 0; i < summarizable.length; i += ExecutionService.SUMMARY_PAGE_SIZE) {
+      const ids = summarizable.slice(i, i + ExecutionService.SUMMARY_PAGE_SIZE).map((e: IExecution) => e.id);
+      this.getSummaries(application.name, { ids }).then((updatedExecutions) => {
+        (updatedExecutions || []).forEach((updated) => this.updateExecution(application, updated));
+      });
+    }
     if (updated && !application.executions.reloadingForFilters) {
       application.executions.dataUpdated();
     }
@@ -497,6 +576,13 @@ export class ExecutionService {
           s.tasks = hydratedStage.tasks;
         }
       });
+      // a summary carries none of these; a full execution has them all
+      unhydrated.trigger = hydrated.trigger;
+      unhydrated.authentication = hydrated.authentication;
+      unhydrated.context = hydrated.context;
+      unhydrated.deploymentTargets = hydrated.deploymentTargets;
+      unhydrated.buildInfo = hydrated.buildInfo;
+      unhydrated.fromSummary = false;
       unhydrated.hydrated = true;
       unhydrated.graphStatusHash = hydrated.graphStatusHash;
       unhydrated.stageSummaries = hydrated.stageSummaries;
