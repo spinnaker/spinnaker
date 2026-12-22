@@ -55,9 +55,12 @@ public class McpResourceUrls {
     return METADATA_PATH + mcpEndpoint;
   }
 
-  /** The protected-resource identifier: the absolute URL of the MCP endpoint. */
-  public String resource(HttpServletRequest request) {
-    return baseUrl(request) + mcpEndpoint;
+  /**
+   * The protected-resource identifier when {@code mcp.server.external-url} is set: the absolute URL
+   * of the MCP endpoint. {@code null} when it is derived from each request.
+   */
+  public String externalResource() {
+    return externalUrl == null ? null : externalUrl + mcpEndpoint;
   }
 
   /** Absolute URL of the protected-resource metadata document. */
