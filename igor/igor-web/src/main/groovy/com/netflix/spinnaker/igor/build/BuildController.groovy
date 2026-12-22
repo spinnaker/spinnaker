@@ -47,6 +47,7 @@ import org.springframework.web.bind.annotation.RequestMethod
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.servlet.HandlerMapping
+import org.springframework.web.util.UriUtils
 import retrofit2.Response
 import retrofit2.http.Query
 
@@ -104,7 +105,7 @@ class BuildController {
   GenericBuild getJobStatus(@PathVariable String master, @PathVariable
     Long buildNumber, HttpServletRequest request) {
     def job = ((String) request.getAttribute(
-      HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE)).split('/').drop(5).join('/')
+      HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE)).split('/').drop(5).collect { UriUtils.decode(it, 'UTF-8') }.join('/')
     def buildService = getBuildService(master)
     return jobStatus(buildService, master, job, buildNumber)
   }
@@ -124,7 +125,7 @@ class BuildController {
   List<Artifact> getBuildResults(@PathVariable String master, @PathVariable
     Long buildNumber, @Query("propertyFile") String propertyFile, HttpServletRequest request) {
     def job = ((String) request.getAttribute(
-      HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE)).split('/').drop(5).join('/')
+      HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE)).split('/').drop(5).collect { UriUtils.decode(it, 'UTF-8') }.join('/')
     def buildService = getBuildService(master)
     GenericBuild build = jobStatus(buildService, master, job, buildNumber)
     if (build && buildService instanceof BuildProperties && artifactExtractor != null) {
@@ -159,7 +160,7 @@ class BuildController {
   @PreAuthorize("hasPermission(#master, 'BUILD_SERVICE', 'READ')")
   List<Object> getBuilds(@PathVariable String master, HttpServletRequest request) {
     def job = ((String) request.getAttribute(
-      HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE)).split('/').drop(4).join('/')
+      HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE)).split('/').drop(4).collect { UriUtils.decode(it, 'UTF-8') }.join('/')
     def buildService = getBuildService(master)
     return buildService.getBuilds(job)
   }
@@ -214,19 +215,21 @@ class BuildController {
     }
   }
 
-  @RequestMapping(value = "/masters/{name}/jobs/**/update/{buildNumber}", method = RequestMethod.PATCH)
+  // PathPatternParser (the only MVC matcher as of Spring Framework 7) does not allow "**" in the middle of
+  // a pattern, so capture the remainder and split off the trailing "/update/{buildNumber}" here.
+  @RequestMapping(value = "/masters/{name}/jobs/{*jobPath}", method = RequestMethod.PATCH)
   @PreAuthorize("hasPermission(#master, 'BUILD_SERVICE', 'WRITE')")
   void update(
     @PathVariable("name") String master,
-    @PathVariable("buildNumber") Long buildNumber,
-    @RequestBody UpdatedBuild updatedBuild,
-    HttpServletRequest request
+    @PathVariable("jobPath") String jobPath,
+    @RequestBody UpdatedBuild updatedBuild
   ) {
-    def jobName = ((String) request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE))
-      .split('/')
-      .drop(4)
-      .dropRight(2)
-      .join('/')
+    def matcher = jobPath =~ /^\/(.+)\/update\/(\d+)$/
+    if (!matcher.matches()) {
+      throw new NotFoundException("No update endpoint for path '${jobPath}'")
+    }
+    String jobName = matcher.group(1)
+    Long buildNumber = Long.valueOf(matcher.group(2))
 
     def buildService = getBuildService(master)
     buildService.updateBuild(jobName, buildNumber, updatedBuild)
@@ -240,7 +243,7 @@ class BuildController {
     @RequestBody(required = false) String startTime,
     HttpServletRequest request) {
     def job = ((String) request.getAttribute(
-      HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE)).split('/').drop(4).join('/')
+      HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE)).split('/').drop(4).collect { UriUtils.decode(it, 'UTF-8') }.join('/')
 
     String pendingKey = computePendingBuildKey(master, job, requestParams, startTime)
     // Initializing buildNumber to null will get it silently casted to "null" down the line
@@ -330,7 +333,7 @@ class BuildController {
     @PathVariable Long buildNumber, @PathVariable
       String fileName, HttpServletRequest request) {
     def job = ((String) request.getAttribute(
-      HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE)).split('/').drop(6).join('/')
+      HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE)).split('/').drop(6).collect { UriUtils.decode(it, 'UTF-8') }.join('/')
     def buildService = getBuildService(master)
     if (buildService instanceof BuildProperties) {
       BuildProperties buildProperties = (BuildProperties) buildService
