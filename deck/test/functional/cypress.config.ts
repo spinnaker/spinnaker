@@ -10,6 +10,16 @@ module.exports = defineConfig({
     experimentalStudio: true,
     defaultCommandTimeout: 5000, // 5 seconds
     setupNodeEvents(on, config) {
+      // headless browsers default to a 1280x720 window, which crops and scales screenshots of a wide layout
+      on('before:browser:launch', (browser, launchOptions) => {
+        if (process.env.CYPRESS_WINDOW_SIZE) {
+          const size = process.env.CYPRESS_WINDOW_SIZE.replace('x', ',');
+          if (browser.family === 'chromium') {
+            launchOptions.args.push(`--window-size=${size}`, '--force-device-scale-factor=1');
+          }
+        }
+        return launchOptions;
+      });
       codeCoverageTask(on, config);
       return config;
     },
