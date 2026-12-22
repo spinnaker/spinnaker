@@ -60,6 +60,7 @@ class ApiTokenAuthenticationFilterTest {
   @Mock PermissionService permissionService;
   @Mock FiatPermissionEvaluator permissionEvaluator;
   @Mock AllowedAccountsSupport allowedAccountsSupport;
+  @Mock ApiTokenScopeEnforcer scopeEnforcer;
 
   ApiTokenProperties properties;
   ApiTokenAuthenticationFilter filter;
@@ -83,7 +84,8 @@ class ApiTokenAuthenticationFilterTest {
             apiTokenService,
             permissionService,
             permissionEvaluator,
-            allowedAccountsSupport);
+            allowedAccountsSupport,
+            scopeEnforcer);
     // Lenient stub: rejection-path tests never reach the User-building branch, so strict stubbing
     // would fail. Tests that care about allowed accounts override this.
     lenient()
@@ -416,6 +418,83 @@ class ApiTokenAuthenticationFilterTest {
         requestWithBearer(PLAINTEXT), new MockHttpServletResponse(), new MockFilterChain());
 
     assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pipeline-scoped tokens
+  // ---------------------------------------------------------------------------
+
+  @Test
+  @DisplayName("unscoped token (no allowedPipelines) — never consults the scope enforcer")
+  void unscopedTokenSkipsScopeEnforcer() throws Exception {
+    when(apiTokenService.resolveByHash(EXPECTED_HASH))
+        .thenReturn(Optional.of(record(TOKEN_ID, PRINCIPAL, "SERVICE_ACCOUNT", null)));
+    when(permissionService.isEnabled()).thenReturn(false);
+
+    MockHttpServletRequest request = requestWithBearer(PLAINTEXT);
+    FilterChain chain = spy(new MockFilterChain());
+    filter.doFilterInternal(request, new MockHttpServletResponse(), chain);
+
+    verify(chain).doFilter(eq(request), any());
+    verifyNoInteractions(scopeEnforcer);
+  }
+
+  @Test
+  @DisplayName("scoped token on a permitted request — authenticates and continues the chain")
+  void scopedTokenAllowedRequestContinues() throws Exception {
+    TokenRecord rec = record(TOKEN_ID, PRINCIPAL, "SERVICE_ACCOUNT", null);
+    rec.setAllowedPipelines(List.of("sandboxBundleDeploy"));
+    when(apiTokenService.resolveByHash(EXPECTED_HASH)).thenReturn(Optional.of(rec));
+    when(permissionService.isEnabled()).thenReturn(false);
+
+    MockHttpServletRequest request = requestWithBearer(PLAINTEXT);
+    when(scopeEnforcer.isAllowed(request, rec)).thenReturn(true);
+    FilterChain chain = spy(new MockFilterChain());
+    filter.doFilterInternal(request, new MockHttpServletResponse(), chain);
+
+    verify(chain).doFilter(eq(request), any());
+    assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+  }
+
+  @Test
+  @DisplayName(
+      "scoped token on a request outside its scope — 403, chain not invoked, security context"
+          + " cleared")
+  void scopedTokenDeniedRequestIsForbidden() throws Exception {
+    TokenRecord rec = record(TOKEN_ID, PRINCIPAL, "SERVICE_ACCOUNT", null);
+    rec.setAllowedPipelines(List.of("sandboxBundleDeploy"));
+    when(apiTokenService.resolveByHash(EXPECTED_HASH)).thenReturn(Optional.of(rec));
+    when(permissionService.isEnabled()).thenReturn(false);
+
+    MockHttpServletRequest request = requestWithBearer(PLAINTEXT);
+    when(scopeEnforcer.isAllowed(request, rec)).thenReturn(false);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    FilterChain chain = spy(new MockFilterChain());
+    filter.doFilterInternal(request, response, chain);
+
+    assertThat(response.getStatus()).isEqualTo(403);
+    verify(chain, never()).doFilter(any(), any());
+    assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+  }
+
+  @Test
+  @DisplayName("token with a scope outside its rules — consults the enforcer and returns 403")
+  void namedScopeTokenDeniedRequestIsForbidden() throws Exception {
+    TokenRecord rec = record(TOKEN_ID, PRINCIPAL, "SERVICE_ACCOUNT", null);
+    rec.setScope("app-reader");
+    when(apiTokenService.resolveByHash(EXPECTED_HASH)).thenReturn(Optional.of(rec));
+    when(permissionService.isEnabled()).thenReturn(false);
+
+    MockHttpServletRequest request = requestWithBearer(PLAINTEXT);
+    request.setMethod("POST");
+    when(scopeEnforcer.isAllowed(request, rec)).thenReturn(false);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    FilterChain chain = spy(new MockFilterChain());
+    filter.doFilterInternal(request, response, chain);
+
+    assertThat(response.getStatus()).isEqualTo(403);
+    verify(chain, never()).doFilter(any(), any());
+    assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
   }
 
   // ---------------------------------------------------------------------------

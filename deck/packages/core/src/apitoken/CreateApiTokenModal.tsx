@@ -14,13 +14,29 @@
 
 import React, { useEffect, useState } from 'react';
 
-import type { IApiToken, IApiTokenServiceAccount, ICreateApiTokenRequest } from './ApiTokenService';
+import type { IApiToken, IApiTokenScope, IApiTokenServiceAccount, ICreateApiTokenRequest } from './ApiTokenService';
 import { ApiTokenService } from './ApiTokenService';
 import { Modal } from '../presentation/modal';
 
 export type TokenContext = 'user' | 'serviceAccount';
 
+type AccessChoice = { kind: 'full' } | { kind: 'pipelines' } | { kind: 'scope'; scope: string };
+
 const MAX_TOKEN_NAME_LENGTH = 64;
+/** Mirrors ApiTokenController.MAX_ALLOWED_PIPELINES. */
+const MAX_ALLOWED_PIPELINES = 50;
+
+/** One pipeline name per line; trimmed, blank lines dropped, duplicates removed. */
+export function parseAllowedPipelines(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean),
+    ),
+  );
+}
 
 export interface ICreateApiTokenModalProps {
   context: TokenContext;
@@ -33,6 +49,13 @@ export interface ICreateApiTokenModalProps {
   serviceAccounts?: IApiTokenServiceAccount[];
   /** Names already owned by the current principal — for client-side duplicate detection. */
   existingTokenNames?: Set<string>;
+  /**
+   * When set, the token must be restricted to a subset of these pipelines (server minting policy),
+   * chosen from checkboxes instead of free text.
+   */
+  permittedPipelines?: string[];
+  /** Scopes configured in Gate. Not offered when permittedPipelines is set. */
+  scopes?: IApiTokenScope[];
   onClose: () => void;
   onCreated: (token: IApiToken & { token: string }) => void;
 }
@@ -42,6 +65,8 @@ export function CreateApiTokenModal({
   maxLifetimeDays,
   serviceAccounts: serviceAccountsProp,
   existingTokenNames,
+  permittedPipelines,
+  scopes,
   onClose,
   onCreated,
 }: ICreateApiTokenModalProps) {
@@ -49,6 +74,9 @@ export function CreateApiTokenModal({
   const [useForever, setUseForever] = useState(true);
   const [customExpiry, setCustomExpiry] = useState('');
   const [selectedSA, setSelectedSA] = useState('');
+  const [accessChoice, setAccessChoice] = useState<AccessChoice>({ kind: 'full' });
+  const [allowedPipelinesText, setAllowedPipelinesText] = useState('');
+  const [checkedPipelines, setCheckedPipelines] = useState<Set<string>>(new Set());
   const [serviceAccounts, setServiceAccounts] = useState<IApiTokenServiceAccount[]>(serviceAccountsProp ?? []);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +86,27 @@ export function CreateApiTokenModal({
   maxDate.setDate(maxDate.getDate() + maxLifetimeDays);
   const maxDateStr = maxDate.toISOString().slice(0, 10);
 
+  const restrictToPipelines = !!permittedPipelines || accessChoice.kind === 'pipelines';
+  const offeredScopes = permittedPipelines ? [] : scopes ?? [];
+  const selectedScope =
+    !permittedPipelines && accessChoice.kind === 'scope'
+      ? offeredScopes.find((s) => s.name === accessChoice.scope)
+      : undefined;
+  const allowedPipelines = permittedPipelines
+    ? permittedPipelines.filter((p) => checkedPipelines.has(p))
+    : parseAllowedPipelines(allowedPipelinesText);
+  const pipelineError = !restrictToPipelines
+    ? null
+    : allowedPipelines.length === 0
+    ? permittedPipelines
+      ? 'Select at least one pipeline.'
+      : 'Enter at least one pipeline name.'
+    : allowedPipelines.length > MAX_ALLOWED_PIPELINES
+    ? `At most ${MAX_ALLOWED_PIPELINES} pipelines are allowed.`
+    : allowedPipelines.some((p) => p.includes('/'))
+    ? "Pipeline names can't contain '/'."
+    : null;
+
   useEffect(() => {
     if (context === 'serviceAccount' && !serviceAccountsProp) {
       ApiTokenService.listApiTokenServiceAccounts()
@@ -65,6 +114,18 @@ export function CreateApiTokenModal({
         .catch(() => setError('Failed to load service accounts'));
     }
   }, [context, serviceAccountsProp]);
+
+  const toggleCheckedPipeline = (pipeline: string) => {
+    setCheckedPipelines((prev) => {
+      const next = new Set(prev);
+      if (next.has(pipeline)) {
+        next.delete(pipeline);
+      } else {
+        next.add(pipeline);
+      }
+      return next;
+    });
+  };
 
   const handleToggleForever = (forever: boolean) => {
     setUseForever(forever);
@@ -98,6 +159,12 @@ export function CreateApiTokenModal({
         request.expiresAt = new Date(customExpiry).toISOString();
       }
 
+      if (restrictToPipelines) {
+        request.allowedPipelines = allowedPipelines;
+      } else if (selectedScope) {
+        request.scope = selectedScope.name;
+      }
+
       const created = await ApiTokenService.createToken(request);
       onCreated(created);
     } catch (e: any) {
@@ -109,7 +176,8 @@ export function CreateApiTokenModal({
   const nameTrimmed = name.trim();
   const nameAlreadyTaken = !!existingTokenNames && nameTrimmed.length > 0 && existingTokenNames.has(nameTrimmed);
   const nameTooLong = nameTrimmed.length > MAX_TOKEN_NAME_LENGTH;
-  const isSubmittable = nameTrimmed && !nameAlreadyTaken && !nameTooLong && (useForever || !!customExpiry);
+  const isSubmittable =
+    nameTrimmed && !nameAlreadyTaken && !nameTooLong && (useForever || !!customExpiry) && !pipelineError;
 
   return (
     <Modal show onHide={onClose}>
@@ -211,6 +279,95 @@ export function CreateApiTokenModal({
                 onChange={(e) => setCustomExpiry(e.target.value)}
                 required
               />
+            )}
+          </div>
+
+          <div className={`form-group${restrictToPipelines && pipelineError ? ' has-error' : ''}`}>
+            <label>Access</label>
+            {!permittedPipelines && (
+              <div>
+                <label style={{ fontWeight: 'normal', marginRight: 16 }}>
+                  <input
+                    type="radio"
+                    name="access-mode"
+                    style={{ marginRight: 6 }}
+                    checked={accessChoice.kind === 'full'}
+                    onChange={() => setAccessChoice({ kind: 'full' })}
+                  />
+                  Full access
+                </label>
+                <label style={{ fontWeight: 'normal' }}>
+                  <input
+                    type="radio"
+                    name="access-mode"
+                    style={{ marginRight: 6 }}
+                    checked={restrictToPipelines}
+                    onChange={() => setAccessChoice({ kind: 'pipelines' })}
+                  />
+                  Only trigger specific pipelines
+                </label>
+                {offeredScopes.map((s) => (
+                  <div className="radio" key={s.name}>
+                    <label>
+                      <input
+                        type="radio"
+                        name="access-mode"
+                        value={`scope:${s.name}`}
+                        checked={selectedScope?.name === s.name}
+                        onChange={() => setAccessChoice({ kind: 'scope', scope: s.name })}
+                      />
+                      Limit to <code>{s.name}</code>
+                      {s.description && <span className="text-muted"> — {s.description}</span>}
+                    </label>
+                  </div>
+                ))}
+              </div>
+            )}
+            <span className="help-block text-muted">
+              {permittedPipelines
+                ? 'Your role lets you create tokens that only trigger the pipelines below and check the status of executions.'
+                : restrictToPipelines
+                ? 'The token can only trigger these pipelines and check the status of executions. It still needs execute permission on each application.'
+                : selectedScope
+                ? `The token can only make the requests the ${selectedScope.name} scope allows, and still needs the matching Spinnaker permissions.`
+                : context === 'serviceAccount'
+                ? 'The token can do anything the service account can.'
+                : 'The token can do anything you can.'}
+            </span>
+            {permittedPipelines && (
+              <>
+                {permittedPipelines.map((p) => (
+                  <div className="checkbox" key={p}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        name="permitted-pipeline"
+                        value={p}
+                        checked={checkedPipelines.has(p)}
+                        onChange={() => toggleCheckedPipeline(p)}
+                      />
+                      <code>{p}</code>
+                    </label>
+                  </div>
+                ))}
+                {pipelineError && <span className="help-block">{pipelineError}</span>}
+              </>
+            )}
+            {restrictToPipelines && !permittedPipelines && (
+              <>
+                <textarea
+                  id="token-allowed-pipelines"
+                  aria-label="Allowed pipelines"
+                  className="form-control"
+                  rows={3}
+                  placeholder={'One pipeline name per line, e.g.\ndeployToStaging'}
+                  value={allowedPipelinesText}
+                  onChange={(e) => setAllowedPipelinesText(e.target.value)}
+                />
+                <span className="help-block">
+                  {pipelineError ?? 'Names are case-sensitive and match that pipeline name in any application.'}
+                </span>
+              </>
             )}
           </div>
         </Modal.Body>

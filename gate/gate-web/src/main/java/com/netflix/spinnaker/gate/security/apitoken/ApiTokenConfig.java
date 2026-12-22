@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
 import com.netflix.spinnaker.gate.services.PermissionService;
+import com.netflix.spinnaker.gate.services.internal.Front50Service;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -54,6 +55,12 @@ public class ApiTokenConfig {
     return new ApiTokenService(redisApiTokenRepository, permissionService, properties);
   }
 
+  /** Throws on invalid {@code api-tokens.scopes} so a misconfigured Gate fails to start. */
+  @Bean
+  public ApiTokenScopes apiTokenScopes(ApiTokenProperties properties) {
+    return new ApiTokenScopes(properties.getScopes());
+  }
+
   /**
    * The authentication filter is only needed when this Gate accepts API tokens as a login
    * mechanism. In {@code api-tokens.mode=ui} it is skipped, so token management still works but
@@ -66,13 +73,16 @@ public class ApiTokenConfig {
       ApiTokenService apiTokenService,
       PermissionService permissionService,
       FiatPermissionEvaluator permissionEvaluator,
-      AllowedAccountsSupport allowedAccountsSupport) {
+      AllowedAccountsSupport allowedAccountsSupport,
+      Front50Service front50Service,
+      ApiTokenScopes apiTokenScopes) {
     return new ApiTokenAuthenticationFilter(
         properties,
         apiTokenService,
         permissionService,
         permissionEvaluator,
-        allowedAccountsSupport);
+        allowedAccountsSupport,
+        new ApiTokenScopeEnforcer(front50Service, apiTokenScopes));
   }
 
   /**

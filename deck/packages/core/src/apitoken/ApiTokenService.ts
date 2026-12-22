@@ -25,6 +25,10 @@ export interface IApiToken {
   lastUsedAt?: string;
   createdAt?: number;
   lastModified?: number;
+  /** Pipeline names this token may trigger. Absent for tokens with the principal's full access. */
+  allowedPipelines?: string[];
+  /** Name of the operator-defined scope this token is limited to. Absent for unscoped tokens. */
+  scope?: string;
   /** Only present immediately after creation. Never stored or returned again. */
   token?: string;
 }
@@ -34,6 +38,16 @@ export interface ICreateApiTokenRequest {
   principalType: 'USER' | 'SERVICE_ACCOUNT';
   principalId?: string;
   expiresAt?: string;
+  /** Omit for full access; when set, the token may only trigger these pipelines and read execution status. */
+  allowedPipelines?: string[];
+  /** Name of a configured scope. Cannot be combined with allowedPipelines. */
+  scope?: string;
+}
+
+/** An operator-defined request allowlist from Gate's api-tokens.scopes. */
+export interface IApiTokenScope {
+  name: string;
+  description: string;
 }
 
 export interface IApiTokenServiceAccount {
@@ -52,6 +66,10 @@ export const ApiTokenService = {
 
   revokeToken(id: string): Promise<void> {
     return REST('/auth/apiTokens').path(id).delete();
+  },
+
+  listScopes(): Promise<IApiTokenScope[]> {
+    return REST('/auth/apiTokens/scopes').get();
   },
 
   listApiTokenServiceAccounts(): Promise<IApiTokenServiceAccount[]> {

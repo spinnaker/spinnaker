@@ -19,6 +19,8 @@ package com.netflix.spinnaker.gate.controllers
 
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenMode
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties
+import com.netflix.spinnaker.gate.security.apitoken.ApiTokenService
+import com.netflix.spinnaker.gate.security.apitoken.MintingPolicy
 import com.netflix.spinnaker.gate.services.PermissionService
 import com.netflix.spinnaker.gate.services.SessionService
 import com.netflix.spinnaker.security.User
@@ -106,5 +108,32 @@ class AuthControllerSpec extends Specification {
     response.maxUserTokenLifetimeDays() == null
     response.maxServiceAccountTokenLifetimeDays() == null
     !response.canMintApiTokens()
+    response.apiTokenAllowedPipelines() == null
+  }
+
+  @Unroll
+  def "user() reports apiTokenAllowedPipelines only for restricted minters (#description)"() {
+    given:
+    def controller = new AuthController(null, null, Mock(SessionService))
+    controller.permissionService = Stub(PermissionService) {
+      getRoles(_) >> []
+      isAdmin(_) >> false
+    }
+    controller.apiTokenService = Stub(ApiTokenService) {
+      mintingPolicyFor(_) >> policy
+    }
+
+    when:
+    def response = controller.user(new User(username: "alice@example.com"))
+
+    then:
+    response.canMintApiTokens() == expectedCanMint
+    response.apiTokenAllowedPipelines() == expectedPipelines
+
+    where:
+    description    | policy                                                || expectedCanMint | expectedPipelines
+    "restricted"   | MintingPolicy.restrictedTo(["sandboxBundleDeploy"])   || true            | ["sandboxBundleDeploy"]
+    "unrestricted" | MintingPolicy.UNRESTRICTED                            || true            | null
+    "none"         | MintingPolicy.NONE                                    || false           | null
   }
 }

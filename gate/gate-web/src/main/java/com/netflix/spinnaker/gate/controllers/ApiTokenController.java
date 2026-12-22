@@ -19,7 +19,9 @@ package com.netflix.spinnaker.gate.controllers;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenHashing;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenMode;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties;
+import com.netflix.spinnaker.gate.security.apitoken.ApiTokenScopes;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenService;
+import com.netflix.spinnaker.gate.security.apitoken.MintingPolicy;
 import com.netflix.spinnaker.gate.security.apitoken.RedisApiTokenRepository;
 import com.netflix.spinnaker.gate.security.apitoken.RedisApiTokenRepository.DuplicateTokenNameException;
 import com.netflix.spinnaker.gate.security.apitoken.RedisApiTokenRepository.TokenOperationFailedException;
@@ -80,11 +82,27 @@ public class ApiTokenController {
   /** Hard cap on token name length. Mirrors the UI cap in CreateApiTokenModal.tsx. */
   static final int MAX_TOKEN_NAME_LENGTH = 64;
 
+  static final int MAX_ALLOWED_PIPELINES = 50;
+
   private final RedisApiTokenRepository redisRepo;
   private final PermissionService permissionService;
   private final ApiTokenProperties properties;
   private final Front50Service front50Service;
   private final ApiTokenService apiTokenService;
+  private final ApiTokenScopes apiTokenScopes;
+
+  // ---------------------------------------------------------------------------
+  // GET /auth/apiTokens/scopes
+  // ---------------------------------------------------------------------------
+
+  @Operation(summary = "List the scopes a token can be limited to")
+  @GetMapping("/scopes")
+  public List<Map<String, String>> listScopes(@Parameter(hidden = true) @SpinnakerUser User user) {
+    requireAuthenticated(user);
+    return apiTokenScopes.all().stream()
+        .map(scope -> Map.of("name", scope.name(), "description", scope.description()))
+        .collect(Collectors.toList());
+  }
 
   // ---------------------------------------------------------------------------
   // GET /auth/apiTokens
@@ -146,14 +164,16 @@ public class ApiTokenController {
     String principalType = request.principalType() == null ? "USER" : request.principalType();
 
     String effectivePrincipalId;
+    MintingPolicy mintingPolicy;
     if ("SERVICE_ACCOUNT".equalsIgnoreCase(principalType)) {
       if (!isAdmin) {
         throw new AccessDeniedException("Only admins may create service account tokens");
       }
       effectivePrincipalId = request.principalId();
       validateServiceAccountPrincipal(effectivePrincipalId);
+      mintingPolicy = MintingPolicy.UNRESTRICTED;
     } else {
-      requireMintingRole(authentication);
+      mintingPolicy = requireMintingRole(authentication);
       effectivePrincipalId = authentication.getName();
       principalType = "USER";
     }
@@ -163,6 +183,9 @@ public class ApiTokenController {
     rejectDuplicateName(tokenName, effectivePrincipalId, principalType);
 
     String resolvedExpiry = resolveExpiry(request.expiresAt(), principalType);
+    String scope = validateScope(request.scope(), request.allowedPipelines());
+    List<String> allowedPipelines = validateAllowedPipelines(request.allowedPipelines());
+    enforceMintingPolicy(mintingPolicy, allowedPipelines);
 
     String plaintext = generateToken();
     String tokenHash = ApiTokenHashing.sha256Hex(plaintext);
@@ -175,6 +198,8 @@ public class ApiTokenController {
     record.setCreatedByUserId(authentication.getName());
     record.setCreatedAt(Instant.now().toString());
     record.setExpiresAt(resolvedExpiry);
+    record.setAllowedPipelines(allowedPipelines);
+    record.setScope(scope);
 
     try {
       redisRepo.save(record, tokenHash);
@@ -184,11 +209,13 @@ public class ApiTokenController {
       throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage());
     }
     log.info(
-        "Created API token id={} name='{}' principal={}/{}",
+        "Created API token id={} name='{}' principal={}/{} allowedPipelines={} scope={}",
         record.getId(),
         tokenName,
         principalType,
-        effectivePrincipalId);
+        effectivePrincipalId,
+        allowedPipelines,
+        scope);
 
     Map<String, Object> response = toPublicMap(record);
     // Return plaintext once — it will never be recoverable again
@@ -275,16 +302,38 @@ public class ApiTokenController {
     }
   }
 
-  private void requireMintingRole(Authentication authentication) {
-    if (apiTokenService.canMintApiTokens(authentication.getName())) {
-      return;
+  private MintingPolicy requireMintingRole(Authentication authentication) {
+    MintingPolicy policy = apiTokenService.mintingPolicyFor(authentication.getName());
+    if (policy.canMint()) {
+      return policy;
     }
     // Distinguish "no roles configured" from "user not in any configured role" for a useful error.
-    if (properties.getAllowedMintingRoles().isEmpty()) {
+    if (properties.getAllowedMintingRoles().isEmpty()
+        && properties.getScopedMintingRules().isEmpty()) {
       throw new AccessDeniedException("API token minting is not configured for any role");
     }
-    throw new AccessDeniedException(
-        "User is not in any allowed minting role: " + properties.getAllowedMintingRoles());
+    throw new AccessDeniedException("User is not in any role permitted to mint API tokens");
+  }
+
+  private void enforceMintingPolicy(MintingPolicy policy, List<String> allowedPipelines) {
+    if (!policy.isRestricted()) {
+      return;
+    }
+    if (allowedPipelines == null) {
+      throw new AccessDeniedException(
+          "You may only create tokens restricted to these pipelines: " + policy.allowedPipelines());
+    }
+    List<String> disallowed =
+        allowedPipelines.stream()
+            .filter(p -> !policy.allowedPipelines().contains(p))
+            .collect(Collectors.toList());
+    if (!disallowed.isEmpty()) {
+      throw new AccessDeniedException(
+          "You may not grant tokens access to "
+              + disallowed
+              + "; permitted pipelines: "
+              + policy.allowedPipelines());
+    }
   }
 
   /**
@@ -310,6 +359,56 @@ public class ApiTokenController {
       }
     }
     return name;
+  }
+
+  /**
+   * Validates the optional pipeline scope. {@code null} means unrestricted; an explicit list must
+   * be non-empty since an empty scope would mint a token that can trigger nothing.
+   */
+  private String validateScope(String scope, List<String> allowedPipelines) {
+    if (scope == null) {
+      return null;
+    }
+    if (allowedPipelines != null) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "scope and allowedPipelines cannot be combined");
+    }
+    if (apiTokenScopes.find(scope).isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown scope: " + scope);
+    }
+    return scope;
+  }
+
+  private List<String> validateAllowedPipelines(List<String> rawPipelines) {
+    if (rawPipelines == null) {
+      return null;
+    }
+    if (rawPipelines.isEmpty()) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "allowedPipelines must not be empty; omit it for no restriction");
+    }
+    if (rawPipelines.size() > MAX_ALLOWED_PIPELINES) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST,
+          "allowedPipelines may contain at most " + MAX_ALLOWED_PIPELINES + " entries");
+    }
+    List<String> pipelines = new ArrayList<>();
+    for (String raw : rawPipelines) {
+      if (raw == null || raw.isBlank()) {
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST, "allowedPipelines entries must not be blank");
+      }
+      String pipeline = raw.trim();
+      if (pipeline.contains("/") || pipeline.chars().anyMatch(Character::isISOControl)) {
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "allowedPipelines entries must not contain '/' or control characters");
+      }
+      if (!pipelines.contains(pipeline)) {
+        pipelines.add(pipeline);
+      }
+    }
+    return pipelines;
   }
 
   private void rejectDuplicateName(String name, String principalId, String principalType) {
@@ -393,6 +492,12 @@ public class ApiTokenController {
     m.put("createdAt", record.getCreatedAt());
     if (record.getExpiresAt() != null) m.put("expiresAt", record.getExpiresAt());
     if (record.getLastUsedAt() != null) m.put("lastUsedAt", record.getLastUsedAt());
+    if (record.getAllowedPipelines() != null) {
+      m.put("allowedPipelines", record.getAllowedPipelines());
+    }
+    if (record.getScope() != null) {
+      m.put("scope", record.getScope());
+    }
     return m;
   }
 }

@@ -16,6 +16,8 @@
 
 package com.netflix.spinnaker.gate.controllers;
 
+import java.util.List;
+
 /**
  * Request body for {@code POST /auth/apiTokens}. Replaces the loose {@code Map<String,Object>} the
  * controller used to accept; all fields are nullable at the wire level and validated server-side.
@@ -28,7 +30,16 @@ package com.netflix.spinnaker.gate.controllers;
  *       (forced to the caller's username).
  *   <li>{@code expiresAt} — optional ISO-8601 instant; capped by {@code
  *       api-tokens.max-{user,service-account}-token-lifetime-days}.
+ *   <li>{@code allowedPipelines} — optional; when present the token may only trigger these pipeline
+ *       names and read execution status. Omit for an unrestricted token.
+ *   <li>{@code scope} — optional; the name of a configured scope the token is limited to. Omit for
+ *       an unrestricted token. Cannot be combined with {@code allowedPipelines}.
  * </ul>
  */
 public record CreateApiTokenRequest(
-    String name, String principalType, String principalId, String expiresAt) {}
+    String name,
+    String principalType,
+    String principalId,
+    String expiresAt,
+    List<String> allowedPipelines,
+    String scope) {}

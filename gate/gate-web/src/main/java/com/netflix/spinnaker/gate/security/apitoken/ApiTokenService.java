@@ -22,13 +22,16 @@ import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerHttpException;
 import com.netflix.spinnaker.security.AuthenticatedRequest;
 import jakarta.annotation.PreDestroy;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -140,34 +143,60 @@ public class ApiTokenService {
     }
   }
 
+  /** Whether this user may mint personal tokens at all. See {@link #mintingPolicyFor}. */
+  public boolean canMintApiTokens(String username) {
+    return mintingPolicyFor(username).canMint();
+  }
+
   /**
-   * Single source of truth for "may this user mint API tokens?" — used by both {@code
-   * AuthController.user} (UI flag) and {@code ApiTokenController} (POST enforcement) so the two
-   * views can't drift.
+   * Single source of truth for what a user may mint as a personal token — used by both {@code
+   * AuthController.user} (UI) and {@code ApiTokenController} (POST enforcement) so the two views
+   * can't drift.
    *
    * <ol>
-   *   <li>Subsystem disabled, or this Gate doesn't manage tokens ({@link ApiTokenMode#AUTH}) → no.
-   *   <li>Fiat admin → yes.
-   *   <li>No minting roles configured → no (for non-admins).
-   *   <li>Otherwise the user must hold at least one configured minting role.
+   *   <li>Subsystem disabled, or this Gate doesn't manage tokens ({@link ApiTokenMode#AUTH}) →
+   *       none.
+   *   <li>Fiat admin → unrestricted.
+   *   <li>Holds a role in {@code allowed-minting-roles} → unrestricted.
+   *   <li>Holds a role in any {@code scoped-minting-rules} entry → restricted to the union of those
+   *       entries' pipelines.
+   *   <li>Otherwise → none.
    * </ol>
    */
-  public boolean canMintApiTokens(String username) {
+  public MintingPolicy mintingPolicyFor(String username) {
     if (!properties.isEnabled() || !properties.getMode().isManagementEnabled()) {
-      return false;
+      return MintingPolicy.NONE;
     }
     if (permissionService.isAdmin(username)) {
-      return true;
+      return MintingPolicy.UNRESTRICTED;
     }
-    List<String> allowed = properties.getAllowedMintingRoles();
-    if (allowed == null || allowed.isEmpty()) {
-      return false;
+    List<String> unrestrictedRoles = nullToEmpty(properties.getAllowedMintingRoles());
+    List<ApiTokenProperties.ScopedMintingRule> scopedRules =
+        nullToEmpty(properties.getScopedMintingRules());
+    if (unrestrictedRoles.isEmpty() && scopedRules.isEmpty()) {
+      return MintingPolicy.NONE;
     }
     Collection<Role.View> userRoles = permissionService.getRoles(username);
     if (userRoles == null || userRoles.isEmpty()) {
-      return false;
+      return MintingPolicy.NONE;
     }
-    return userRoles.stream().map(Role.View::getName).anyMatch(allowed::contains);
+    Set<String> roleNames = userRoles.stream().map(Role.View::getName).collect(Collectors.toSet());
+    if (unrestrictedRoles.stream().anyMatch(roleNames::contains)) {
+      return MintingPolicy.UNRESTRICTED;
+    }
+    Set<String> pipelines = new LinkedHashSet<>();
+    for (ApiTokenProperties.ScopedMintingRule rule : scopedRules) {
+      if (nullToEmpty(rule.getRoles()).stream().anyMatch(roleNames::contains)) {
+        pipelines.addAll(nullToEmpty(rule.getAllowedPipelines()));
+      }
+    }
+    return pipelines.isEmpty()
+        ? MintingPolicy.NONE
+        : MintingPolicy.restrictedTo(new ArrayList<>(pipelines));
+  }
+
+  private static <T> List<T> nullToEmpty(List<T> list) {
+    return list == null ? List.of() : list;
   }
 
   /**

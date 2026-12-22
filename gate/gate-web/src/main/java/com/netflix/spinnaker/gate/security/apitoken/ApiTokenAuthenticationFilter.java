@@ -71,18 +71,21 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
   private final PermissionService permissionService;
   private final FiatPermissionEvaluator permissionEvaluator;
   private final AllowedAccountsSupport allowedAccountsSupport;
+  private final ApiTokenScopeEnforcer scopeEnforcer;
 
   public ApiTokenAuthenticationFilter(
       ApiTokenProperties properties,
       ApiTokenService apiTokenService,
       PermissionService permissionService,
       FiatPermissionEvaluator permissionEvaluator,
-      AllowedAccountsSupport allowedAccountsSupport) {
+      AllowedAccountsSupport allowedAccountsSupport,
+      ApiTokenScopeEnforcer scopeEnforcer) {
     this.properties = properties;
     this.apiTokenService = apiTokenService;
     this.permissionService = permissionService;
     this.permissionEvaluator = permissionEvaluator;
     this.allowedAccountsSupport = allowedAccountsSupport;
+    this.scopeEnforcer = scopeEnforcer;
   }
 
   public static final String HEADER_X_SPINNAKER_TOKEN = "X-Spinnaker-Token";
@@ -168,6 +171,19 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
     request.setAttribute(API_TOKEN_ID_ATTRIBUTE, record.getId());
 
     apiTokenService.touchLastUsedAsync(record.getId(), tokenHash);
+
+    boolean scoped = record.getScope() != null || record.getAllowedPipelines() != null;
+    if (scoped && !scopeEnforcer.isAllowed(request, record)) {
+      log.info(
+          "Scoped API token id={} denied {} {}",
+          record.getId(),
+          request.getMethod(),
+          request.getRequestURI());
+      SecurityContextHolder.clearContext();
+      response.sendError(
+          HttpServletResponse.SC_FORBIDDEN, "API token is not permitted to access this endpoint");
+      return;
+    }
 
     log.debug("Authenticated API token request as principal={}", principalId);
     chain.doFilter(request, response);

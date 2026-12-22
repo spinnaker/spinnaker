@@ -14,7 +14,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 
-import type { IApiToken, IApiTokenServiceAccount } from './ApiTokenService';
+import type { IApiToken, IApiTokenScope, IApiTokenServiceAccount } from './ApiTokenService';
 import { ApiTokenService } from './ApiTokenService';
 import { CreateApiTokenModal } from './CreateApiTokenModal';
 import { RevokeApiTokenButton } from './RevokeApiTokenButton';
@@ -33,6 +33,11 @@ export interface IApiTokensPageProps {
   maxUserTokenLifetimeDays: number;
   /** From GET /auth/user. Always pass the server value — never hard-code a fallback. */
   maxServiceAccountTokenLifetimeDays: number;
+  /**
+   * From GET /auth/user. When set, personal tokens must be restricted to a subset of these pipelines;
+   * absent means the user may mint tokens with any access.
+   */
+  userTokenAllowedPipelines?: string[];
 }
 
 interface INewTokenDisplay {
@@ -45,6 +50,7 @@ export function ApiTokensPage({
   canMintApiTokens,
   maxUserTokenLifetimeDays,
   maxServiceAccountTokenLifetimeDays,
+  userTokenAllowedPipelines,
 }: IApiTokensPageProps) {
   const [tokens, setTokens] = useState<IApiToken[]>([]);
   const [loading, setLoading] = useState(true);
@@ -55,6 +61,8 @@ export function ApiTokensPage({
   const [serviceAccounts, setServiceAccounts] = useState<IApiTokenServiceAccount[]>([]);
   const [allUserTokens, setAllUserTokens] = useState<IApiToken[]>([]);
   const [allUserTokensLoading, setAllUserTokensLoading] = useState(false);
+  /** Null until loaded, or if this Gate does not expose scopes. */
+  const [scopes, setScopes] = useState<IApiTokenScope[] | null>(null);
 
   const loadTokens = useCallback(() => {
     setLoading(true);
@@ -83,6 +91,12 @@ export function ApiTokensPage({
   useEffect(() => {
     loadTokens();
   }, [loadTokens]);
+
+  useEffect(() => {
+    ApiTokenService.listScopes()
+      .then(setScopes)
+      .catch(() => setScopes(null));
+  }, []);
 
   useEffect(() => {
     if (isAdmin) {
@@ -126,6 +140,37 @@ export function ApiTokensPage({
     );
   };
 
+  const formatAccess = ({ allowedPipelines, scope }: IApiToken) => {
+    if (scope) {
+      const configured = scopes?.find((s) => s.name === scope);
+      const missing = scopes !== null && !configured;
+      return (
+        <span
+          title={
+            missing
+              ? `The ${scope} scope is no longer configured, so this token is denied every request`
+              : configured?.description || `Limited to the ${scope} scope`
+          }
+        >
+          <code className="ApiTokensPage-pipeline">{scope}</code>
+          {missing && <span className="text-danger"> (not configured)</span>}
+        </span>
+      );
+    }
+    if (!allowedPipelines) {
+      return <span className="text-muted">Full</span>;
+    }
+    return (
+      <span title="Can only trigger these pipelines and check execution status">
+        {allowedPipelines.map((p) => (
+          <code key={p} className="ApiTokensPage-pipeline">
+            {p}
+          </code>
+        ))}
+      </span>
+    );
+  };
+
   const renderEmptyState = (context: 'user' | 'serviceAccount') => {
     const userBlurb = canMintApiTokens
       ? 'Create a personal API token to authenticate programmatic requests as yourself.'
@@ -156,6 +201,7 @@ export function ApiTokensPage({
               <th>Name</th>
               {context === 'serviceAccount' && <th>Service Account</th>}
               <th>Created By</th>
+              <th>Access</th>
               <th>Expires</th>
               <th>Last Used</th>
               <th className="ApiTokensPage-actions-column" />
@@ -171,6 +217,7 @@ export function ApiTokensPage({
                   </td>
                 )}
                 <td>{t.createdByUserId}</td>
+                <td>{formatAccess(t)}</td>
                 <td>{formatExpiry(t.expiresAt)}</td>
                 <td>
                   {t.lastUsedAt ? (
@@ -227,6 +274,8 @@ export function ApiTokensPage({
             showCreate === 'serviceAccount' ? maxServiceAccountTokenLifetimeDays : maxUserTokenLifetimeDays
           }
           serviceAccounts={showCreate === 'serviceAccount' ? serviceAccounts : undefined}
+          permittedPipelines={showCreate === 'user' ? userTokenAllowedPipelines : undefined}
+          scopes={scopes ?? undefined}
           existingTokenNames={showCreate === 'user' ? new Set(userTokens.map((t) => t.name)) : undefined}
           onClose={() => setShowCreate(null)}
           onCreated={handleCreated}
@@ -326,6 +375,7 @@ export function ApiTokensPage({
                         <tr>
                           <th>Name</th>
                           <th>User</th>
+                          <th>Access</th>
                           <th>Expires</th>
                           <th>Last Used</th>
                           <th className="ApiTokensPage-actions-column" />
@@ -336,6 +386,7 @@ export function ApiTokensPage({
                           <tr key={t.id}>
                             <td>{t.name}</td>
                             <td>{t.principalId}</td>
+                            <td>{formatAccess(t)}</td>
                             <td>{formatExpiry(t.expiresAt)}</td>
                             <td>
                               {t.lastUsedAt ? (

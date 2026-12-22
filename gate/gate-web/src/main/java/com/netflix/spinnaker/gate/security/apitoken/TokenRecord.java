@@ -17,6 +17,7 @@
 package com.netflix.spinnaker.gate.security.apitoken;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.List;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -63,4 +64,18 @@ public class TokenRecord {
    * the other fields so all Gate instances share the same throttle state.
    */
   private String lastFiatCheckAt;
+
+  /**
+   * Pipeline names this token may trigger, in any application the principal can execute. Absent
+   * means unrestricted; when present, {@link ApiTokenScopeEnforcer} limits the token to triggering
+   * these pipelines and reading execution status.
+   */
+  private List<String> allowedPipelines;
+
+  /**
+   * Name of an {@link ApiTokenProperties#getScopes() operator-defined scope}. Absent means
+   * unrestricted; when present, {@link ApiTokenScopeEnforcer} limits the token to that scope's
+   * rules as currently configured.
+   */
+  private String scope;
 }

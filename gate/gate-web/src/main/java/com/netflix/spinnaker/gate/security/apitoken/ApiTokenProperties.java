@@ -17,7 +17,9 @@
 package com.netflix.spinnaker.gate.security.apitoken;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -35,6 +37,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *   max-service-account-token-lifetime-days: 365
  *   allowed-minting-roles:
  *     - spinnaker-api-users
+ *   scoped-minting-rules:
+ *     - roles: [engineering]
+ *       allowed-pipelines: [deployToStaging]
+ *   scopes:
+ *     app-reader:
+ *       description: Read application metadata and pipeline configs
+ *       allow:
+ *         - { method: GET, path: "/applications" }
+ *         - { method: GET, path: "/applications/{application}/pipelineConfigs" }
  * </pre>
  */
 @Data
@@ -90,8 +101,52 @@ public class ApiTokenProperties {
   /** Maximum lifetime for service-account tokens (typically longer than user tokens). */
   private int maxServiceAccountTokenLifetimeDays = 365;
 
-  /** Fiat roles permitted to mint tokens. Admins always bypass this check. */
+  /**
+   * Fiat roles permitted to mint personal tokens with any access, full or pipeline-scoped. Admins
+   * always bypass this check.
+   */
   private List<String> allowedMintingRoles = new ArrayList<>();
+
+  /**
+   * Grants users outside {@link #allowedMintingRoles} the ability to mint personal tokens that are
+   * restricted to a subset of the pipelines from every rule matching one of their roles.
+   */
+  private List<ScopedMintingRule> scopedMintingRules = new ArrayList<>();
+
+  @Data
+  public static class ScopedMintingRule {
+    private List<String> roles = new ArrayList<>();
+    private List<String> allowedPipelines = new ArrayList<>();
+  }
+
+  /**
+   * Named request allowlists a token can be limited to at creation time. None are defined by
+   * default. A scoped token may only make requests matching one of its scope's rules; Fiat still
+   * applies to its principal. Rules are looked up by name on every request, so removing a scope
+   * from configuration denies every request from tokens that use it. See {@link ApiTokenScopes} for
+   * the accepted rule syntax.
+   */
+  private Map<String, ScopeDefinition> scopes = new LinkedHashMap<>();
+
+  @Data
+  public static class ScopeDefinition {
+    /** Shown to users choosing a scope when they create a token. */
+    private String description;
+
+    private List<ScopeRule> allow = new ArrayList<>();
+  }
+
+  @Data
+  public static class ScopeRule {
+    /** HTTP method, e.g. {@code GET}. */
+    private String method;
+
+    /**
+     * Full path within the servlet context, e.g. {@code /applications/{application}}. Each {@code
+     * {variable}} matches exactly one path segment.
+     */
+    private String path;
+  }
 
   /**
    * When {@code true} (and Fiat is enabled), reject tokens whose principal has been deprovisioned

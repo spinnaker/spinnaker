@@ -18,6 +18,7 @@ package com.netflix.spinnaker.gate.controllers
 
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenService
+import com.netflix.spinnaker.gate.security.apitoken.MintingPolicy
 import com.netflix.spinnaker.gate.services.PermissionService
 import com.netflix.spinnaker.gate.services.SessionService
 import com.netflix.spinnaker.security.AuthenticatedRequest
@@ -96,7 +97,7 @@ class AuthController {
     Collection<String> roles = fiatRoles ?: SpinnakerAuthorities.getRoleNames(authentication)
 
     boolean isAdmin = permissionService.isAdmin(username)
-    boolean canMintApiTokens = apiTokenService?.canMintApiTokens(username) ?: false
+    MintingPolicy mintingPolicy = apiTokenService?.mintingPolicyFor(username) ?: MintingPolicy.NONE
 
     // Lifetime caps describe minting policy, so they only mean something where tokens can be minted.
     // An AUTH-mode Gate honours tokens issued elsewhere and reports neither these nor canMintApiTokens.
@@ -108,9 +109,10 @@ class AuthController {
         authentication,
         roles,
         isAdmin,
-        canMintApiTokens,
+        mintingPolicy.canMint(),
         maxUserTokenLifetimeDays,
-        maxServiceAccountTokenLifetimeDays)
+        maxServiceAccountTokenLifetimeDays,
+        mintingPolicy.isRestricted() ? mintingPolicy.allowedPipelines() : null)
   }
 
   @Operation(summary = "Get service accounts", hidden=true)

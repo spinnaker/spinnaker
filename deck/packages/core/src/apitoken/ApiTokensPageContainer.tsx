@@ -22,6 +22,7 @@ interface IAuthUserResponse {
   canMintApiTokens?: boolean;
   maxUserTokenLifetimeDays?: number;
   maxServiceAccountTokenLifetimeDays?: number;
+  apiTokenAllowedPipelines?: string[];
 }
 
 export const ApiTokensPageContainer = () => {
@@ -80,6 +81,7 @@ export const ApiTokensPageContainer = () => {
       canMintApiTokens={canMintApiTokens}
       maxUserTokenLifetimeDays={authUser.maxUserTokenLifetimeDays ?? 0}
       maxServiceAccountTokenLifetimeDays={authUser.maxServiceAccountTokenLifetimeDays ?? 0}
+      userTokenAllowedPipelines={authUser.apiTokenAllowedPipelines}
     />
   );
 };
