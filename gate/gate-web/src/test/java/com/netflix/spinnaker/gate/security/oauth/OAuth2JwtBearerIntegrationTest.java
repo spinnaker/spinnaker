@@ -60,7 +60,7 @@ import org.springframework.web.client.RestTemplate;
 
 /**
  * Integration test for bearer tokens validated as JWTs
- * (security.oauth2.external-auth-token-filter.jwt.*), with the user-info fallback off.
+ * (spring.security.oauth2.resourceserver.jwt.*), with the user-info fallback off.
  *
  * <p>WireMock serves the issuer's signing keys and also a user-info endpoint that would accept any
  * token, so the tests show that only JWTs issued for this Gate get in.
@@ -73,12 +73,12 @@ import org.springframework.web.client.RestTemplate;
       "spring.security.oauth2.client.registration.github.scope=user,email",
       "spring.security.oauth2.client.registration.userInfoMapping.email=email",
       "spring.security.oauth2.client.registration.userInfoMapping.username=preferred_username",
-      "security.oauth2.external-auth-token-filter.jwt.issuer-uri="
+      "spring.security.oauth2.resourceserver.jwt.issuer-uri="
           + OAuth2JwtBearerIntegrationTest.ISSUER,
-      "security.oauth2.external-auth-token-filter.jwt.audiences="
+      "spring.security.oauth2.resourceserver.jwt.audiences="
           + OAuth2JwtBearerIntegrationTest.AUDIENCE,
-      "security.oauth2.external-auth-token-filter.jwt.required-scopes=access",
-      "security.oauth2.external-auth-token-filter.jwt.user-info-fallback=false"
+      "security.oauth2.resource-server.required-scopes=access",
+      "security.oauth2.resource-server.user-info-fallback=false"
     })
 @TestPropertySource(properties = {"spring.config.location=classpath:gate-test.yml"})
 @Import(OAuth2TestConfiguration.class)
@@ -126,8 +126,7 @@ class OAuth2JwtBearerIntegrationTest {
         () -> base + "/login/oauth/user");
     registry.add(
         "spring.security.oauth2.client.provider.github.user-name-attribute", () -> "login");
-    registry.add(
-        "security.oauth2.external-auth-token-filter.jwt.jwk-set-uri", () -> base + "/keys");
+    registry.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri", () -> base + "/keys");
   }
 
   @BeforeEach
@@ -153,6 +152,22 @@ class OAuth2JwtBearerIntegrationTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isEqualTo("authenticated");
     provider.verify(0, getRequestedFor(urlPathEqualTo("/login/oauth/user")));
+  }
+
+  @Test
+  void jwtAuthenticationSurvivesTheAsyncDispatch() throws Exception {
+    HttpHeaders headers = new HttpHeaders();
+    headers.setBearerAuth(token(AUDIENCE, "access"));
+
+    ResponseEntity<String> response =
+        noRedirects.exchange(
+            "http://localhost:" + appPort + "/testOAuth2AsyncApi",
+            HttpMethod.GET,
+            new HttpEntity<>(headers),
+            String.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getBody()).isEqualTo("authenticated-async");
   }
 
   @Test
