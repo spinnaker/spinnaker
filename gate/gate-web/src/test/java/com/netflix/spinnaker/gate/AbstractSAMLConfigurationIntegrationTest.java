@@ -158,8 +158,7 @@ abstract class AbstractSAMLConfigurationIntegrationTest {
                 .build(),
             HttpResponse.BodyHandlers.ofString());
     assertThat(response.headers().firstValue("Location").orElse(""))
-        .isEqualTo(
-            "http://localhost:" + port + "/saml2/authenticate?registrationId=" + REGISTRATION_ID);
+        .isEqualTo("/saml2/authenticate?registrationId=" + REGISTRATION_ID);
     assertThat(response.statusCode()).isEqualTo(302);
 
     HttpRequest request =

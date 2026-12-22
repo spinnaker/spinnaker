@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestMethod
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.servlet.HandlerMapping
+import org.springframework.web.util.UriUtils
 
 import jakarta.servlet.http.HttpServletRequest
 
@@ -126,7 +127,7 @@ class InfoController {
     @PreAuthorize("hasPermission(#master, 'BUILD_SERVICE', 'READ')")
     Object getJobConfig(@PathVariable(name="master") String master, HttpServletRequest request) {
         def job = (String) request.getAttribute(
-            HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE).split('/').drop(3).join('/')
+            HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE).split('/').drop(3).collect { UriUtils.decode(it, 'UTF-8') }.join('/')
         def service = buildServices.getService(master)
         if (service == null) {
             throw new NotFoundException("Master '${master}' does not exist")
