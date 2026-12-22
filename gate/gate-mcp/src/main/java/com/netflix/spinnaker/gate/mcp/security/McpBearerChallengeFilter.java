@@ -33,8 +33,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * Sits directly after {@code ExceptionTranslationFilter} in each security chain and, for requests
  * to the MCP endpoint only, turns an authorization failure of an unauthenticated caller into the
- * {@link McpBearerChallengeEntryPoint} challenge before {@code ExceptionTranslationFilter} can hand
- * it to the chain's browser entry point.
+ * bearer challenge before {@code ExceptionTranslationFilter} can hand it to the chain's browser
+ * entry point.
  *
  * <p>A filter rather than an {@code ExceptionHandlingConfigurer#defaultAuthenticationEntryPointFor}
  * mapping: the first mapping registered on a chain also becomes that chain's fallback entry point,
