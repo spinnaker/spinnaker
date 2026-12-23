@@ -53,6 +53,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.ImmutablePair;
@@ -507,6 +508,7 @@ public class PipelineController {
       throw new InvalidEntityException("A pipeline requires name and application fields");
     }
     pipeline.setName(pipeline.getName().trim());
+    validatePipelineNameCharacters(pipeline.getName());
 
     // Check if pipeline type is templated
     if (TYPE_TEMPLATED.equals(pipeline.getType())) {
@@ -620,6 +622,17 @@ public class PipelineController {
         && !sameApplication(existingPipeline.getApplication(), application)) {
       throw new InvalidRequestException(
           format("The pipeline id %s is already in use by a pipeline in another application", id));
+    }
+  }
+
+  // These characters break routing by path, such as GET pipelines/{application}/name/{name}, or
+  // object storage keys.
+  private static final Pattern INVALID_PIPELINE_NAME_CHARS = Pattern.compile("[\\\\/^?%#]");
+
+  @VisibleForTesting
+  void validatePipelineNameCharacters(String name) {
+    if (name != null && INVALID_PIPELINE_NAME_CHARS.matcher(name).find()) {
+      throw new InvalidEntityException("Pipeline name can't contain \\ / ^ ? % #");
     }
   }
 
