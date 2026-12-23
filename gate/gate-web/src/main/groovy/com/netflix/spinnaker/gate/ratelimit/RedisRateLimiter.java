@@ -87,6 +87,7 @@ public class RedisRateLimiter implements RateLimiter {
       rate.remaining = (int) Math.max(principal.getCapacity() - count, 0);
       rate.reset = System.currentTimeMillis() + ttlMillis;
       rate.throttled = count > principal.getCapacity();
+      rate.firstThrottled = count == principal.getCapacity() + 1L;
       return rate;
     } catch (JedisException e) {
       log.error("failed getting rate limit, disabling for request", e);

@@ -33,9 +33,24 @@ public class Rate {
   Integer remaining;
   Long reset;
   Boolean throttled;
+  boolean firstThrottled;
 
   public boolean isThrottled() {
     return throttled;
+  }
+
+  /**
+   * Whether this is the first request over capacity in its window. Callers can log each throttled
+   * window once instead of every rejected request.
+   */
+  public boolean isFirstThrottled() {
+    return firstThrottled;
+  }
+
+  /** Whole seconds until the window resets, at least 1. Suitable for {@code Retry-After}. */
+  public long getRetryAfterSeconds() {
+    long millis = reset - System.currentTimeMillis();
+    return Math.max(1, (millis + 999) / 1000);
   }
 
   Duration untilReset() {

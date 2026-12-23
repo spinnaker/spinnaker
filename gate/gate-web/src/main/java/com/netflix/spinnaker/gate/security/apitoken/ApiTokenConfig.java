@@ -17,7 +17,9 @@
 package com.netflix.spinnaker.gate.security.apitoken;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.netflix.spectator.api.Registry;
 import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator;
+import com.netflix.spinnaker.gate.ratelimit.RedisRateLimiter;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
 import com.netflix.spinnaker.gate.services.PermissionService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -75,14 +77,26 @@ public class ApiTokenConfig {
       PermissionService permissionService,
       FiatPermissionEvaluator permissionEvaluator,
       AllowedAccountsSupport allowedAccountsSupport,
-      ApiTokenScopes apiTokenScopes) {
+      ApiTokenScopes apiTokenScopes,
+      ApiTokenRateLimiter apiTokenRateLimiter) {
     return new ApiTokenAuthenticationFilter(
         properties,
         apiTokenService,
         permissionService,
         permissionEvaluator,
         allowedAccountsSupport,
-        new ApiTokenScopeEnforcer(apiTokenScopes));
+        new ApiTokenScopeEnforcer(apiTokenScopes),
+        apiTokenRateLimiter);
+  }
+
+  /** Throws on invalid {@code api-tokens.rate-limit} so a misconfigured Gate fails to start. */
+  @Bean
+  @ConditionalOnExpression(ApiTokenMode.AUTHENTICATION_ENABLED_EXPRESSION)
+  public ApiTokenRateLimiter apiTokenRateLimiter(
+      ApiTokenProperties properties, JedisPool jedisPool, Registry registry) {
+    // The inner limiter is deliberately not a bean: RateLimiterConfig injects RateLimiter by type.
+    return new ApiTokenRateLimiter(
+        properties.getRateLimit(), new RedisRateLimiter(jedisPool), registry);
   }
 
   /**
