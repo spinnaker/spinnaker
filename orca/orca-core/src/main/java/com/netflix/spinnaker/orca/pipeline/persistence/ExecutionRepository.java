@@ -25,6 +25,7 @@ import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution;
 import io.reactivex.rxjava3.core.Observable;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Function;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
@@ -91,6 +92,34 @@ public interface ExecutionRepository {
     }
     updateStatus(execution);
     return true;
+  }
+
+  /**
+   * Computes a new status from the latest stored state of an execution, including its stages, and
+   * stores it. Use this when the new status depends on more than the current status, so that the
+   * decision can't be based on a stale copy.
+   *
+   * <p>The default implementation is not atomic and has the same limitation as {@link
+   * #updateStatusIfExpected}. Implementations should override it to read and update the execution
+   * atomically.
+   *
+   * @param statusFunction returns the status to store, or {@code null} to leave the execution
+   *     unchanged. It may be called more than once and must not have side effects.
+   * @return the updated execution, or {@code null} if nothing was changed
+   */
+  @Nullable
+  default PipelineExecution computeStatus(
+      @Nonnull ExecutionType type,
+      @Nonnull String id,
+      @Nonnull Function<PipelineExecution, ExecutionStatus> statusFunction) {
+    PipelineExecution execution = retrieve(type, id, true);
+    ExecutionStatus status = statusFunction.apply(execution);
+    if (status == null) {
+      return null;
+    }
+    execution.updateStatus(status);
+    updateStatus(execution);
+    return execution;
   }
 
   void delete(@Nonnull ExecutionType type, @Nonnull String id);

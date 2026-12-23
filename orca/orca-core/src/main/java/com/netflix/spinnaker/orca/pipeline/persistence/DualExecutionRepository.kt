@@ -30,6 +30,7 @@ import org.springframework.context.ApplicationContext
 import org.springframework.context.annotation.Primary
 import org.springframework.stereotype.Component
 import io.reactivex.rxjava3.core.Observable
+import java.util.function.Function
 import javax.annotation.Nonnull
 
 /**
@@ -158,6 +159,14 @@ class DualExecutionRepository(
 
   override fun updateStatusIfExpected(execution: PipelineExecution, expectedStatus: ExecutionStatus): Boolean {
     return select(execution.type, execution.id).updateStatusIfExpected(execution, expectedStatus)
+  }
+
+  override fun computeStatus(
+    type: ExecutionType,
+    id: String,
+    statusFunction: Function<PipelineExecution, ExecutionStatus?>
+  ): PipelineExecution? {
+    return select(type, id).computeStatus(type, id, statusFunction)
   }
 
   override fun retrieve(type: ExecutionType, id: String): PipelineExecution {
