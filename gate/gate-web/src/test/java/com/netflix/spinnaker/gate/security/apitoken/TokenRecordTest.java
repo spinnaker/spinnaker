@@ -17,14 +17,13 @@
 package com.netflix.spinnaker.gate.security.apitoken;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.netflix.spinnaker.gate.services.internal.Front50Service;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.mock.web.MockHttpServletRequest;
 
@@ -41,26 +40,38 @@ class TokenRecordTest {
   void legacyRecordIsUnrestricted() throws Exception {
     TokenRecord record = objectMapper.readValue(LEGACY_RECORD, TokenRecord.class);
 
-    assertThat(record.getScope()).isNull();
-    assertThat(record.getAllowedPipelines()).isNull();
-
-    Front50Service front50Service = mock(Front50Service.class);
-    ApiTokenScopeEnforcer enforcer =
-        new ApiTokenScopeEnforcer(front50Service, ApiTokenScopeFixtures.scopes());
-    assertThat(enforcer.isAllowed(new MockHttpServletRequest("POST", "/tasks"), record)).isTrue();
-    verifyNoInteractions(front50Service);
+    assertThat(record.hasRestriction()).isFalse();
+    assertThat(isAllowed(record, "POST", "/tasks")).isTrue();
   }
 
   @Test
-  @DisplayName("scope round-trips, and is omitted from JSON when absent")
-  void scopeRoundTrips() throws Exception {
-    TokenRecord scoped = objectMapper.readValue(LEGACY_RECORD, TokenRecord.class);
-    scoped.setScope("read-only");
-    String json = objectMapper.writeValueAsString(scoped);
-    assertThat(objectMapper.readValue(json, TokenRecord.class).getScope()).isEqualTo("read-only");
+  @DisplayName("scopes round-trip, and are omitted from JSON when absent")
+  void scopesRoundTrip() throws Exception {
+    TokenRecord record = objectMapper.readValue(LEGACY_RECORD, TokenRecord.class);
+    assertThat(objectMapper.writeValueAsString(record)).doesNotContain("cope", "estriction");
 
-    TokenRecord pipelines = objectMapper.readValue(LEGACY_RECORD, TokenRecord.class);
-    pipelines.setAllowedPipelines(List.of("deployToStaging"));
-    assertThat(objectMapper.writeValueAsString(pipelines)).doesNotContain("\"scope\"");
+    record.setScopes(List.of("read-only", "canary-analysis"));
+    TokenRecord reread =
+        objectMapper.readValue(objectMapper.writeValueAsString(record), TokenRecord.class);
+    assertThat(reread.getScopes()).containsExactly("read-only", "canary-analysis");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"\"scope\":\"read-only\"", "\"allowedPipelines\":[\"deployToStaging\"]"})
+  @DisplayName("a pre-release restriction survives being rewritten and still denies everything")
+  void retiredRestrictionSurvivesRewrite(String field) throws Exception {
+    String json = LEGACY_RECORD.replace("}", "," + field + "}");
+    TokenRecord record = objectMapper.readValue(json, TokenRecord.class);
+    record.setLastUsedAt("2026-01-02T00:00:00Z");
+    TokenRecord reread =
+        objectMapper.readValue(objectMapper.writeValueAsString(record), TokenRecord.class);
+
+    assertThat(reread.hasRestriction()).isTrue();
+    assertThat(isAllowed(reread, "GET", "/auth/user")).isFalse();
+  }
+
+  private static boolean isAllowed(TokenRecord record, String method, String path) {
+    return new ApiTokenScopeEnforcer(ApiTokenScopeFixtures.scopes())
+        .isAllowed(new MockHttpServletRequest(method, path), record);
   }
 }

@@ -97,6 +97,7 @@ class ApiTokenScopesTest {
         "/auth",
         "/apiTokens",
         "/x/auth/apiTokens",
+        "/pipelines/v2/{application}/Deploy To Staging",
       })
   @DisplayName("valid paths are accepted")
   void validPaths(String path) {
@@ -134,6 +135,8 @@ class ApiTokenScopesTest {
         "/applications/{app}.json|segment",
         "/applications/a?c|segment",
         "/applications/%2F|segment",
+        "/applications/a%20b|segment",
+        "/applications/ a|segment",
         "/applications;x=y|segment",
         "/applications/{}|segment",
         "/applications/{1app}|segment",
@@ -190,6 +193,17 @@ class ApiTokenScopesTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("scope 'bad' allow[0] has invalid method 'FETCH'")
         .hasMessageContaining("scope 'bad' allow[1] path '/**' must not contain wildcards");
+  }
+
+  @Test
+  @DisplayName("a literal with spaces matches the encoded request path")
+  void literalWithSpacesMatchesEncodedPath() {
+    ApiTokenScopes.Scope scope =
+        single("POST", "/pipelines/v2/{application}/Deploy To Staging").find("s").orElseThrow();
+
+    assertThat(scope.allows("POST", "/pipelines/v2/deep-red/Deploy%20To%20Staging")).isTrue();
+    assertThat(scope.allows("POST", "/pipelines/v2/deep-red/Deploy%20To%20Prod")).isFalse();
+    assertThat(scope.allows("POST", "/pipelines/v2/deep-red/DeployToStaging")).isFalse();
   }
 
   @Test

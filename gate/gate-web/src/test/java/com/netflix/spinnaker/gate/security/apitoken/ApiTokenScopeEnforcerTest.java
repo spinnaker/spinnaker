@@ -17,248 +17,35 @@
 package com.netflix.spinnaker.gate.security.apitoken;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
 
-import com.netflix.spinnaker.gate.services.internal.Front50Service;
-import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerHttpException;
 import java.util.List;
 import java.util.Map;
-import okhttp3.MediaType;
-import okhttp3.ResponseBody;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
-import retrofit2.Response;
-import retrofit2.Retrofit;
-import retrofit2.converter.jackson.JacksonConverterFactory;
-import retrofit2.mock.Calls;
 
-@ExtendWith(MockitoExtension.class)
 class ApiTokenScopeEnforcerTest {
 
-  private static final List<String> SANDBOX_ONLY = List.of("sandboxBundleDeploy");
-
-  private static final TokenRecord PIPELINE_TOKEN = token(SANDBOX_ONLY, null);
-
-  private static TokenRecord token(List<String> allowedPipelines, String scope) {
+  private static TokenRecord token(String... scopes) {
     TokenRecord record = new TokenRecord();
     record.setId("token-id");
-    record.setAllowedPipelines(allowedPipelines);
-    record.setScope(scope);
+    record.setScopes(List.of(scopes));
     return record;
   }
-
-  @Mock Front50Service front50Service;
 
   ApiTokenScopeEnforcer enforcer;
 
   @BeforeEach
   void setUp() {
-    enforcer = new ApiTokenScopeEnforcer(front50Service, ApiTokenScopeFixtures.scopes());
+    enforcer = new ApiTokenScopeEnforcer(ApiTokenScopeFixtures.scopes());
   }
 
-  private static MockHttpServletRequest request(String method, String path) {
-    MockHttpServletRequest request = new MockHttpServletRequest(method, path);
-    request.setServletPath(path);
-    return request;
-  }
+  private static final TokenRecord READ_ONLY_TOKEN = token(ApiTokenScopeFixtures.READ_ONLY);
 
-  private void front50HasPipelines(String application, Map... pipelines) {
-    when(front50Service.getPipelineConfigsForApplication(application, null, true))
-        .thenReturn(Calls.response(List.of(pipelines)));
-  }
-
-  private static SpinnakerHttpException httpException(int status) {
-    Retrofit retrofit =
-        new Retrofit.Builder()
-            .baseUrl("https://front50.example/")
-            .addConverterFactory(JacksonConverterFactory.create())
-            .build();
-    return new SpinnakerHttpException(
-        Response.error(status, ResponseBody.create(MediaType.parse("application/json"), "{}")),
-        retrofit);
-  }
-
-  private void front50HasPipeline(String application, String name) {
-    front50HasPipelines(
-        application,
-        Map.of("id", "some-id", "name", name),
-        Map.of("id", "other-id", "name", "unrelated"));
-  }
-
-  @ParameterizedTest(name = "{0} {1}")
-  @CsvSource({
-    "GET, /auth/user",
-    "GET, /pipelines/01HXEXECUTIONID",
-    "GET, /pipelines/01HXEXECUTIONID/",
-  })
-  @DisplayName("permitted reads are allowed without consulting Front50")
-  void permittedReadsAllowed(String method, String path) {
-    assertThat(enforcer.isAllowed(request(method, path), PIPELINE_TOKEN)).isTrue();
-    verifyNoInteractions(front50Service);
-  }
-
-  @ParameterizedTest(name = "POST {0}")
-  @CsvSource({
-    "/pipelines/deep-red/sandboxBundleDeploy",
-    "/pipelines/v2/deep-red/sandboxBundleDeploy",
-    "/pipelines/v2/deep-red/sandboxBundleDeploy/",
-  })
-  @DisplayName("triggering an allowed pipeline that exists by name is allowed")
-  void allowedTriggerPermitted(String path) {
-    front50HasPipeline("deep-red", "sandboxBundleDeploy");
-
-    assertThat(enforcer.isAllowed(request("POST", path), PIPELINE_TOKEN)).isTrue();
-  }
-
-  @Test
-  @DisplayName("triggering a pipeline not in the allowlist is denied without consulting Front50")
-  void disallowedPipelineDenied() {
-    assertThat(
-            enforcer.isAllowed(
-                request("POST", "/pipelines/v2/deep-red/MultiEnvironmentPromote"), PIPELINE_TOKEN))
-        .isFalse();
-    verifyNoInteractions(front50Service);
-  }
-
-  @Test
-  @DisplayName(
-      "allowed name with no pipeline of that name in the application is denied, so Gate's"
-          + " application-blind id fallback can't resolve an unrelated pipeline")
-  void allowedNameMissingFromApplicationDenied() {
-    front50HasPipelines("other-app", Map.of("id", "x", "name", "somethingElse"));
-
-    assertThat(
-            enforcer.isAllowed(
-                request("POST", "/pipelines/other-app/sandboxBundleDeploy"), PIPELINE_TOKEN))
-        .isFalse();
-  }
-
-  @Test
-  @DisplayName("application unknown to Front50 (404) is denied")
-  void applicationNotFoundDenied() {
-    when(front50Service.getPipelineConfigsForApplication("no-such-app", null, true))
-        .thenThrow(httpException(404));
-
-    assertThat(
-            enforcer.isAllowed(
-                request("POST", "/pipelines/no-such-app/sandboxBundleDeploy"), PIPELINE_TOKEN))
-        .isFalse();
-  }
-
-  @ParameterizedTest(name = "POST {0}")
-  @CsvSource({
-    "/pipelines/deep-red/sandboxBundleDeploy",
-    "/pipelines/v2/deep-red/sandboxBundleDeploy",
-  })
-  @DisplayName(
-      "allowed name that is also another pipeline's id is denied, because the v2 path triggers"
-          + " every pipeline matching by name or id")
-  void allowedNameCollidingWithAnotherPipelineIdDenied(String path) {
-    front50HasPipelines(
-        "deep-red",
-        Map.of("id", "some-id", "name", "sandboxBundleDeploy"),
-        Map.of("id", "sandboxBundleDeploy", "name", "prodDeploy"));
-
-    assertThat(enforcer.isAllowed(request("POST", path), PIPELINE_TOKEN)).isFalse();
-  }
-
-  @Test
-  @DisplayName("allowed name that only matches a pipeline's id is denied")
-  void allowedNameMatchingOnlyAnIdDenied() {
-    front50HasPipelines("deep-red", Map.of("id", "sandboxBundleDeploy", "name", "prodDeploy"));
-
-    assertThat(
-            enforcer.isAllowed(
-                request("POST", "/pipelines/v2/deep-red/sandboxBundleDeploy"), PIPELINE_TOKEN))
-        .isFalse();
-  }
-
-  @Test
-  @DisplayName("Front50 being unreachable is reported as unavailable, not as a missing pipeline")
-  void front50UnreachableThrowsUnavailable() {
-    when(front50Service.getPipelineConfigsForApplication(any(), any(), anyBoolean()))
-        .thenReturn(Calls.failure(new java.io.IOException("connection refused")));
-
-    assertThatThrownBy(
-            () ->
-                enforcer.isAllowed(
-                    request("POST", "/pipelines/deep-red/sandboxBundleDeploy"), PIPELINE_TOKEN))
-        .isInstanceOf(ApiTokenScopeEnforcer.PipelineLookupUnavailableException.class);
-  }
-
-  @Test
-  @DisplayName("Front50 server error is reported as unavailable, not as a missing pipeline")
-  void front50ServerErrorThrowsUnavailable() {
-    when(front50Service.getPipelineConfigsForApplication(any(), any(), anyBoolean()))
-        .thenThrow(httpException(500));
-
-    assertThatThrownBy(
-            () ->
-                enforcer.isAllowed(
-                    request("POST", "/pipelines/deep-red/sandboxBundleDeploy"), PIPELINE_TOKEN))
-        .isInstanceOf(ApiTokenScopeEnforcer.PipelineLookupUnavailableException.class);
-  }
-
-  @Test
-  @DisplayName("pipeline name match is case-sensitive")
-  void caseMismatchDenied() {
-    assertThat(
-            enforcer.isAllowed(
-                request("POST", "/pipelines/deep-red/SandboxBundleDeploy"), PIPELINE_TOKEN))
-        .isFalse();
-    verifyNoInteractions(front50Service);
-  }
-
-  @ParameterizedTest(name = "{0} {1}")
-  @CsvSource({
-    // ad-hoc pipeline JSON could run anything
-    "POST, /pipelines/start",
-    // orchestrations (deploy, resize, createApplication, ...)
-    "POST, /tasks",
-    "POST, /applications/deep-red/tasks",
-    // pipeline config writes would let the token rewrite an allowed pipeline
-    "POST, /pipelines",
-    "POST, /pipelines/bulksave",
-    "PUT, /pipelines/abc123",
-    "DELETE, /pipelines/deep-red/sandboxBundleDeploy",
-    // execution control
-    "PUT, /pipelines/01HXEXECUTIONID/cancel",
-    "PATCH, /pipelines/01HXEXECUTIONID/stages/stage1",
-    "PUT, /pipelines/01HXEXECUTIONID/stages/stage1/restart",
-    "POST, /pipelines/01HXEXECUTIONID/evaluateExpression",
-    // webhook triggers and other reads outside the scope
-    "POST, /webhooks/webhook/sandboxBundleDeploy",
-    "GET, /applications",
-    "GET, /applications/deep-red/pipelineConfigs",
-    "GET, /credentials",
-    "GET, /pipelines/01HXEXECUTIONID/evaluateExpression",
-    // token management
-    "POST, /auth/apiTokens",
-    "GET, /auth/apiTokens",
-  })
-  @DisplayName("everything outside the scope is denied")
-  void outOfScopeDenied(String method, String path) {
-    assertThat(enforcer.isAllowed(request(method, path), PIPELINE_TOKEN)).isFalse();
-    verifyNoInteractions(front50Service);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Named scopes (fixtures in ApiTokenScopeFixtures)
-  // ---------------------------------------------------------------------------
-
-  private static final TokenRecord READ_ONLY_TOKEN = token(null, ApiTokenScopeFixtures.READ_ONLY);
-
-  private static final TokenRecord CANARY_TOKEN =
-      token(null, ApiTokenScopeFixtures.CANARY_ANALYSIS);
+  private static final TokenRecord CANARY_TOKEN = token(ApiTokenScopeFixtures.CANARY_ANALYSIS);
 
   private static final String CONTEXT_PATH = "/api/v1";
 
@@ -311,7 +98,6 @@ class ApiTokenScopeEnforcerTest {
   @DisplayName("read-only: allowed GETs pass")
   void readOnlyAllowedGets(String uri) {
     assertThat(readOnlyAllows("GET", uri)).isTrue();
-    verifyNoInteractions(front50Service);
   }
 
   @ParameterizedTest(name = "{0} {1}")
@@ -429,20 +215,56 @@ class ApiTokenScopeEnforcerTest {
   @CsvSource({
     "GET, /auth/user",
     "GET, /applications",
-    "GET, /pipelines/01HXEXECUTIONID",
     "POST, /pipelines/deep-red/sandboxBundleDeploy",
   })
-  @DisplayName("a record with both a scope and allowedPipelines fails closed")
-  void bothScopesFailClosed(String method, String uri) {
-    TokenRecord both = token(SANDBOX_ONLY, ApiTokenScopeFixtures.READ_ONLY);
-    assertThat(enforcer.isAllowed(gateRequest(method, uri), both)).isFalse();
-    verifyNoInteractions(front50Service);
+  @DisplayName("a restriction written by a pre-release build denies everything")
+  void retiredRestrictionsFailClosed(String method, String uri) {
+    TokenRecord singleScope = new TokenRecord();
+    singleScope.setScope(ApiTokenScopeFixtures.READ_ONLY);
+    TokenRecord pipelines = new TokenRecord();
+    pipelines.setAllowedPipelines(List.of("sandboxBundleDeploy"));
+    TokenRecord withScopes = token(ApiTokenScopeFixtures.READ_ONLY);
+    withScopes.setAllowedPipelines(List.of("sandboxBundleDeploy"));
+
+    for (TokenRecord record : List.of(singleScope, pipelines, withScopes)) {
+      assertThat(enforcer.isAllowed(gateRequest(method, uri), record)).isFalse();
+    }
+  }
+
+  @Test
+  @DisplayName("several scopes allow what any one of them allows, and nothing more")
+  void scopesAreUnioned() {
+    TokenRecord both =
+        token(ApiTokenScopeFixtures.READ_ONLY, ApiTokenScopeFixtures.CANARY_ANALYSIS);
+
+    // only in read-only
+    assertThat(enforcer.isAllowed(gateRequest("GET", "/credentials"), both)).isTrue();
+    // only in canary-analysis
+    assertThat(enforcer.isAllowed(gateRequest("POST", "/v2/canaries/canary"), both)).isTrue();
+    // each scope covers either the method or the path, but no single rule covers both
+    assertThat(enforcer.isAllowed(gateRequest("POST", "/credentials"), both)).isFalse();
+    assertThat(enforcer.isAllowed(gateRequest("POST", "/tasks"), both)).isFalse();
+  }
+
+  @Test
+  @DisplayName("a scope that is not configured allows nothing, and leaves the others working")
+  void unknownScopeDoesNotAffectOthers() {
+    TokenRecord mixed = token("no-such-scope", ApiTokenScopeFixtures.READ_ONLY);
+
+    assertThat(enforcer.isAllowed(gateRequest("GET", "/applications"), mixed)).isTrue();
+    assertThat(enforcer.isAllowed(gateRequest("POST", "/tasks"), mixed)).isFalse();
+  }
+
+  @Test
+  @DisplayName("an empty scope list denies everything")
+  void emptyScopesDenyEverything() {
+    assertThat(enforcer.isAllowed(gateRequest("GET", "/auth/user"), token())).isFalse();
   }
 
   @Test
   @DisplayName("an unscoped record is not restricted by the enforcer")
   void unscopedRecordAllowed() {
-    assertThat(enforcer.isAllowed(gateRequest("POST", "/tasks"), token(null, null))).isTrue();
+    assertThat(enforcer.isAllowed(gateRequest("POST", "/tasks"), new TokenRecord())).isTrue();
   }
 
   @Test
@@ -459,8 +281,7 @@ class ApiTokenScopeEnforcerTest {
   })
   @DisplayName("a scope name not in configuration denies everything")
   void unknownScopeDeniesEverything(String method, String uri) {
-    assertThat(enforcer.isAllowed(gateRequest(method, uri), token(null, "no-such-scope")))
-        .isFalse();
+    assertThat(enforcer.isAllowed(gateRequest(method, uri), token("no-such-scope"))).isFalse();
   }
 
   @Test
@@ -471,8 +292,7 @@ class ApiTokenScopeEnforcerTest {
 
     Map<String, ApiTokenProperties.ScopeDefinition> remaining = ApiTokenScopeFixtures.definitions();
     remaining.remove(ApiTokenScopeFixtures.READ_ONLY);
-    ApiTokenScopeEnforcer reconfigured =
-        new ApiTokenScopeEnforcer(front50Service, new ApiTokenScopes(remaining));
+    ApiTokenScopeEnforcer reconfigured = new ApiTokenScopeEnforcer(new ApiTokenScopes(remaining));
 
     assertThat(reconfigured.isAllowed(request, READ_ONLY_TOKEN)).isFalse();
     assertThat(reconfigured.isAllowed(gateRequest("GET", "/auth/user"), READ_ONLY_TOKEN)).isFalse();

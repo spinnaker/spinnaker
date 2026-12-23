@@ -39,17 +39,18 @@ import org.springframework.web.util.pattern.PatternParseException;
  * start rather than enforcing a rule it misread.
  *
  * <p>A rule path is a sequence of literal segments and {@code {variable}} segments, each variable
- * matching exactly one non-empty path segment. Matching is exact and case-sensitive: no optional
- * trailing slash, so {@code /a} and {@code /a/} are separate rules. Wildcards ({@code *}, {@code
- * **}, {@code {*var}}), {@code ?}, regex variables, partial-segment variables, dot segments and
- * empty segments are rejected, as is any rule that could match {@code /auth/apiTokens} or a path
- * beneath it.
+ * matching exactly one non-empty path segment. Literals are written decoded and may contain spaces,
+ * as pipeline names can. Matching is exact and case-sensitive: no optional trailing slash, so
+ * {@code /a} and {@code /a/} are separate rules. Wildcards ({@code *}, {@code **}, {@code {*var}}),
+ * {@code ?}, regex variables, partial-segment variables, dot segments and empty segments are
+ * rejected, as is any rule that could match {@code /auth/apiTokens} or a path beneath it.
  */
 public class ApiTokenScopes {
 
   private static final Pattern SCOPE_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
   private static final Pattern VARIABLE_SEGMENT = Pattern.compile("\\{[A-Za-z][A-Za-z0-9_]*}");
-  private static final Pattern LITERAL_SEGMENT = Pattern.compile("[A-Za-z0-9._~-]+");
+  private static final Pattern LITERAL_SEGMENT =
+      Pattern.compile("[A-Za-z0-9._~-]+( +[A-Za-z0-9._~-]+)*");
   private static final List<String> TOKEN_MANAGEMENT_SEGMENTS = List.of("auth", "apitokens");
 
   private final Map<String, Scope> scopes;

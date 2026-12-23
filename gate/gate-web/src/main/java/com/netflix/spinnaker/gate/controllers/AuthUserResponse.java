@@ -51,7 +51,6 @@ public record AuthUserResponse(
     @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxUserTokenLifetimeDays,
     @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxServiceAccountTokenLifetimeDays,
     // Present only when canMintApiTokens is true but personal tokens must be limited to these.
-    @JsonInclude(JsonInclude.Include.NON_NULL) List<String> apiTokenAllowedPipelines,
     @JsonInclude(JsonInclude.Include.NON_NULL) List<String> apiTokenAllowedScopes) {
 
   /**
@@ -66,7 +65,6 @@ public record AuthUserResponse(
       boolean canMintApiTokens,
       Integer maxUserTokenLifetimeDays,
       Integer maxServiceAccountTokenLifetimeDays,
-      List<String> apiTokenAllowedPipelines,
       List<String> apiTokenAllowedScopes) {
     Object principal = authentication.getPrincipal();
     Map<String, Object> attributes =
@@ -105,7 +103,6 @@ public record AuthUserResponse(
         canMintApiTokens,
         maxUserTokenLifetimeDays,
         maxServiceAccountTokenLifetimeDays,
-        apiTokenAllowedPipelines,
         apiTokenAllowedScopes);
   }
 

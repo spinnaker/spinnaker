@@ -108,7 +108,7 @@ class AuthControllerSpec extends Specification {
     response.maxUserTokenLifetimeDays() == null
     response.maxServiceAccountTokenLifetimeDays() == null
     !response.canMintApiTokens()
-    response.apiTokenAllowedPipelines() == null
+    response.apiTokenAllowedScopes() == null
   }
 
   @Unroll
@@ -128,14 +128,12 @@ class AuthControllerSpec extends Specification {
 
     then:
     response.canMintApiTokens() == expectedCanMint
-    response.apiTokenAllowedPipelines() == expectedPipelines
     response.apiTokenAllowedScopes() == expectedScopes
 
     where:
-    description    | policy                                                              || expectedCanMint | expectedPipelines       | expectedScopes
-    "restricted"   | MintingPolicy.restrictedTo(["sandboxBundleDeploy"], ["app-reader"]) || true            | ["sandboxBundleDeploy"] | ["app-reader"]
-    "scope only"   | MintingPolicy.restrictedTo([], ["app-reader"])                      || true            | []                      | ["app-reader"]
-    "unrestricted" | MintingPolicy.UNRESTRICTED                                          || true            | null                    | null
-    "none"         | MintingPolicy.NONE                                                  || false           | null                    | null
+    description    | policy                                     || expectedCanMint | expectedScopes
+    "restricted"   | MintingPolicy.restrictedTo(["app-reader"]) || true            | ["app-reader"]
+    "unrestricted" | MintingPolicy.UNRESTRICTED                 || true            | null
+    "none"         | MintingPolicy.NONE                         || false           | null
   }
 }

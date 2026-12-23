@@ -16,97 +16,63 @@
 
 package com.netflix.spinnaker.gate.security.apitoken;
 
-import com.netflix.spinnaker.gate.services.internal.Front50Service;
-import com.netflix.spinnaker.kork.retrofit.Retrofit2SyncCall;
-import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerHttpException;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import javax.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.util.UrlPathHelper;
 
 /**
- * Deny-by-default request allowlists for restricted API tokens. Paths are matched within the
- * servlet context, so a Gate deployed under {@code server.servlet.context-path: /api/v1} sees
- * {@code /applications}, not {@code /api/v1/applications}. Restrictions only narrow access; Fiat
- * still applies to the principal.
+ * Deny-by-default request allowlists for restricted API tokens. Restrictions only narrow access;
+ * Fiat still applies to the principal.
  *
- * <p>A token with a {@link TokenRecord#getScope() scope} may only make requests matching one of
- * that scope's {@link ApiTokenScopes rules}, resolved by name on every request. A scope no longer
- * in configuration denies everything. Requests whose raw URI contains path parameters, encoded
- * separators or dots, empty segments, or dot segments are denied rather than normalised.
+ * <p>A token with {@link TokenRecord#getScopes() scopes} may make a request if at least one of them
+ * has a {@link ApiTokenScopes rule} matching it. Scopes are resolved by name on every request, and
+ * one that is no longer configured allows nothing.
  *
- * <p>A token with {@link TokenRecord#getAllowedPipelines()} may only:
- *
- * <ul>
- *   <li>{@code GET /auth/user}
- *   <li>{@code GET /pipelines/{executionId}}
- *   <li>{@code POST /pipelines/{application}/{name}} and {@code POST
- *       /pipelines/v2/{application}/{name}} where {@code name} is an allowed pipeline name and, in
- *       Front50, exactly one pipeline in {@code application} has {@code name} as its name or id,
- *       and it matches by name
- * </ul>
- *
- * <p>The Front50 check is required because the trigger paths also resolve pipelines by <em>id</em>:
- * Gate falls back to an application-blind id lookup when no pipeline has that name, and the v2 path
- * (via Echo) triggers every pipeline in the application whose name <em>or</em> id equals it.
- * Front50 accepts client-supplied ids, so an allowed name alone could select a pipeline whose id
- * was set to equal it. Disabled pipelines are counted too.
- *
- * <p>A record carrying both a scope and allowed pipelines is invalid and denied everything.
+ * <p>Paths are matched within the servlet context, so a Gate deployed under {@code
+ * server.servlet.context-path: /api/v1} sees {@code /applications}, not {@code
+ * /api/v1/applications}. Requests whose raw URI contains path parameters, encoded separators or
+ * dots, empty segments, or dot segments are denied rather than normalised.
  */
 @Slf4j
 public class ApiTokenScopeEnforcer {
 
-  private static final Pattern EXECUTION_READ = Pattern.compile("^/pipelines/[^/]+/?$");
-
-  private static final Pattern TRIGGER =
-      Pattern.compile("^/pipelines/(?:v2/)?(?<application>[^/]+)/(?<name>[^/]+)/?$");
-
   private static final Pattern UNSAFE_RAW_URI =
       Pattern.compile("(?i).*(;|%2f|%5c|%2e|%25|\\\\|//|/\\.\\.?(/|$)).*");
 
-  private final Front50Service front50Service;
   private final ApiTokenScopes scopes;
-  private final UrlPathHelper urlPathHelper = new UrlPathHelper();
 
-  public ApiTokenScopeEnforcer(Front50Service front50Service, ApiTokenScopes scopes) {
-    this.front50Service = front50Service;
+  public ApiTokenScopeEnforcer(ApiTokenScopes scopes) {
     this.scopes = scopes;
   }
 
   public boolean isAllowed(HttpServletRequest request, TokenRecord record) {
-    String scope = record.getScope();
-    List<String> allowedPipelines = record.getAllowedPipelines();
-    if (scope != null && allowedPipelines != null) {
+    if (!record.hasRestriction()) {
+      return true;
+    }
+    if (record.hasRetiredRestriction()) {
       log.warn(
-          "API token id={} has both a scope and allowedPipelines; denying all requests",
+          "API token id={} has a restriction this version no longer supports; denying. Revoke it"
+              + " and create a new token with scopes",
           record.getId());
       return false;
     }
-    if (scope != null) {
-      return isAllowedByScope(request, record.getId(), scope);
-    }
-    if (allowedPipelines != null) {
-      return isAllowedForPipelines(request, allowedPipelines);
-    }
-    return true;
+    String path = rawPathWithinApplication(request);
+    return path != null && isAllowedByAny(record.getScopes(), request.getMethod(), path, record);
   }
 
-  private boolean isAllowedByScope(HttpServletRequest request, String tokenId, String scopeName) {
-    Optional<ApiTokenScopes.Scope> scope = scopes.find(scopeName);
-    if (scope.isEmpty()) {
-      log.warn(
-          "API token id={} uses scope '{}', which is not configured; denying", tokenId, scopeName);
-      return false;
+  private boolean isAllowedByAny(
+      List<String> scopeNames, String method, String path, TokenRecord record) {
+    for (String name : scopeNames) {
+      Optional<ApiTokenScopes.Scope> scope = scopes.find(name);
+      if (scope.isEmpty()) {
+        log.warn("API token id={} uses scope '{}', which is not configured", record.getId(), name);
+      } else if (scope.get().allows(method, path)) {
+        return true;
+      }
     }
-    String path = rawPathWithinApplication(request);
-    return path != null && scope.get().allows(request.getMethod(), path);
+    return false;
   }
 
   /** The still-encoded request path after the context path, or {@code null} if it is unsafe. */
@@ -121,71 +87,5 @@ public class ApiTokenScopeEnforcer {
     }
     String path = uri.substring(contextPath.length());
     return path.isEmpty() ? "/" : path;
-  }
-
-  private boolean isAllowedForPipelines(HttpServletRequest request, List<String> allowedPipelines) {
-    String method = request.getMethod();
-    String path = urlPathHelper.getPathWithinApplication(request);
-
-    if ("GET".equals(method)) {
-      return "/auth/user".equals(path) || EXECUTION_READ.matcher(path).matches();
-    }
-
-    if ("POST".equals(method)) {
-      Matcher trigger = TRIGGER.matcher(path);
-      if (trigger.matches()) {
-        String application = trigger.group("application");
-        String name = trigger.group("name");
-        return allowedPipelines.contains(name) && resolvesOnlyToPipelineNamed(application, name);
-      }
-    }
-
-    return false;
-  }
-
-  private boolean resolvesOnlyToPipelineNamed(String application, String name) {
-    try {
-      List<Map> configs =
-          Retrofit2SyncCall.execute(
-              front50Service.getPipelineConfigsForApplication(application, null, true));
-      List<Map> matches =
-          configs == null
-              ? List.of()
-              : configs.stream()
-                  .filter(c -> name.equals(c.get("name")) || name.equals(c.get("id")))
-                  .collect(Collectors.toList());
-      if (matches.size() == 1 && name.equals(matches.get(0).get("name"))) {
-        return true;
-      }
-      log.info(
-          "Denying scoped API token trigger: '{}' in application '{}' matches {} pipeline(s) by"
-              + " name or id; exactly one, by name, is required",
-          name,
-          application,
-          matches.size());
-      return false;
-    } catch (SpinnakerHttpException e) {
-      if (e.getResponseCode() == HttpStatus.NOT_FOUND.value()) {
-        log.info(
-            "Denying scoped API token trigger: Front50 found no pipelines for '{}' in application"
-                + " '{}'",
-            name,
-            application);
-        return false;
-      }
-      throw new PipelineLookupUnavailableException(application, name, e);
-    } catch (Exception e) {
-      throw new PipelineLookupUnavailableException(application, name, e);
-    }
-  }
-
-  /** Front50 could not confirm whether a pipeline exists; the request must still be denied. */
-  public static class PipelineLookupUnavailableException extends RuntimeException {
-    PipelineLookupUnavailableException(String application, String name, Throwable cause) {
-      super(
-          String.format(
-              "Could not look up pipeline '%s' in application '%s' in Front50", name, application),
-          cause);
-    }
   }
 }

@@ -172,25 +172,7 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
 
     apiTokenService.touchLastUsedAsync(record.getId(), tokenHash);
 
-    boolean scoped = record.getScope() != null || record.getAllowedPipelines() != null;
-    boolean allowed;
-    try {
-      allowed = !scoped || scopeEnforcer.isAllowed(request, record);
-    } catch (ApiTokenScopeEnforcer.PipelineLookupUnavailableException e) {
-      log.warn(
-          "Scoped API token id={} denied {} {}: {}",
-          record.getId(),
-          request.getMethod(),
-          request.getRequestURI(),
-          e.getMessage(),
-          e);
-      SecurityContextHolder.clearContext();
-      response.sendError(
-          HttpServletResponse.SC_SERVICE_UNAVAILABLE,
-          "Could not verify that this API token may access this endpoint");
-      return;
-    }
-    if (!allowed) {
+    if (record.hasRestriction() && !scopeEnforcer.isAllowed(request, record)) {
       log.info(
           "Scoped API token id={} denied {} {}",
           record.getId(),

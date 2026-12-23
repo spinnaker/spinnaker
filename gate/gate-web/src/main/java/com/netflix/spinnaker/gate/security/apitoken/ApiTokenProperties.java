@@ -39,7 +39,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     - spinnaker-api-users
  *   scoped-minting-rules:
  *     - roles: [engineering]
- *       allowed-pipelines: [deployToStaging]
  *       allowed-scopes: [app-reader]
  *   require-service-account-minting-rule: true
  *   service-account-minting-rules:
@@ -48,6 +47,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     - service-accounts: [deployer@example.com]
  *       match-user-permissions: true
  *   scopes:
+ *     staging-deploy:
+ *       description: Trigger deployToStaging and check its status
+ *       allow:
+ *         - { method: GET, path: "/pipelines/{executionId}" }
+ *         - { method: POST, path: "/pipelines/v2/{application}/deployToStaging" }
  *     app-reader:
  *       description: Read application metadata and pipeline configs
  *       allow:
@@ -117,26 +121,24 @@ public class ApiTokenProperties {
 
   /**
    * Grants users outside {@link #allowedMintingRoles} the ability to mint personal tokens, each
-   * limited to either one scope or a subset of the pipelines from the rules matching their roles.
-   * See {@link ApiTokenMintingRules} for what is rejected at startup.
+   * limited to one or more of the scopes from the rules matching their roles. See {@link
+   * ApiTokenMintingRules} for what is rejected at startup.
    */
   private List<ScopedMintingRule> scopedMintingRules = new ArrayList<>();
 
   @Data
   public static class ScopedMintingRule {
     private List<String> roles = new ArrayList<>();
-    private List<String> allowedPipelines = new ArrayList<>();
-
     /** Names from {@link #scopes}. */
     private List<String> allowedScopes = new ArrayList<>();
   }
 
   /**
    * Limits the tokens that can be minted for the named service accounts, including by admins. Each
-   * token must be limited to either one scope or a subset of the pipelines from the rules naming
-   * the account, unless the rule sets {@code match-user-permissions}. {@link
-   * #requireServiceAccountMintingRule} decides what happens to accounts no rule names. Checked only
-   * when a token is created, so existing tokens are unaffected.
+   * token must be limited to one or more of the scopes from the rules naming the account, unless
+   * the rule sets {@code match-user-permissions}. {@link #requireServiceAccountMintingRule} decides
+   * what happens to accounts no rule names. Checked only when a token is created, so existing
+   * tokens are unaffected.
    */
   private List<ServiceAccountMintingRule> serviceAccountMintingRules = new ArrayList<>();
 
@@ -158,18 +160,16 @@ public class ApiTokenProperties {
      */
     private boolean matchUserPermissions = false;
 
-    private List<String> allowedPipelines = new ArrayList<>();
-
     /** Names from {@link #scopes}. */
     private List<String> allowedScopes = new ArrayList<>();
   }
 
   /**
    * Named request allowlists a token can be limited to at creation time. None are defined by
-   * default. A scoped token may only make requests matching one of its scope's rules; Fiat still
-   * applies to its principal. Rules are looked up by name on every request, so removing a scope
-   * from configuration denies every request from tokens that use it. See {@link ApiTokenScopes} for
-   * the accepted rule syntax.
+   * default. A scoped token may only make requests matching a rule in at least one of its scopes;
+   * Fiat still applies to its principal. Rules are looked up by name on every request, so a scope
+   * removed from configuration no longer allows anything. See {@link ApiTokenScopes} for the
+   * accepted rule syntax.
    */
   private Map<String, ScopeDefinition> scopes = new LinkedHashMap<>();
 

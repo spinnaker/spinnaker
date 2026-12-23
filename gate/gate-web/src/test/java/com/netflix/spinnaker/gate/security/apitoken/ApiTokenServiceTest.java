@@ -367,10 +367,10 @@ class ApiTokenServiceTest {
       return v;
     }
 
-    private ApiTokenProperties.ScopedMintingRule rule(List<String> roles, List<String> pipelines) {
+    private ApiTokenProperties.ScopedMintingRule rule(List<String> roles, List<String> scopes) {
       ApiTokenProperties.ScopedMintingRule r = new ApiTokenProperties.ScopedMintingRule();
       r.setRoles(roles);
-      r.setAllowedPipelines(pipelines);
+      r.setAllowedScopes(scopes);
       return r;
     }
 
@@ -379,9 +379,9 @@ class ApiTokenServiceTest {
       properties.setAllowedMintingRoles(List.of("api-minters"));
       properties.setScopedMintingRules(
           List.of(
-              rule(List.of("engineering"), List.of("sandboxBundleDeploy")),
-              rule(List.of("engineering", "data"), List.of("SandboxDeploy", "sandboxBundleDeploy")),
-              rule(List.of("release"), List.of("MultiEnvironmentPromote"))));
+              rule(List.of("engineering"), List.of("sandbox-deploy")),
+              rule(List.of("engineering", "data"), List.of("read-only", "sandbox-deploy")),
+              rule(List.of("release"), List.of("promote"))));
       lenient().when(permissionService.isAdmin(PRINCIPAL)).thenReturn(false);
     }
 
@@ -394,7 +394,7 @@ class ApiTokenServiceTest {
 
       assertThat(policy.canMint()).isTrue();
       assertThat(policy.isRestricted()).isTrue();
-      assertThat(policy.allowedPipelines()).containsExactly("sandboxBundleDeploy", "SandboxDeploy");
+      assertThat(policy.allowedScopes()).containsExactly("sandbox-deploy", "read-only");
     }
 
     @Test
@@ -435,26 +435,7 @@ class ApiTokenServiceTest {
       MintingPolicy policy = service.mintingPolicyFor(PRINCIPAL);
 
       assertThat(policy.isRestricted()).isTrue();
-      assertThat(policy.allowedPipelines()).containsExactly("MultiEnvironmentPromote");
-    }
-
-    @Test
-    @DisplayName("scopes are unioned across matching rules, and scope-only rules can mint")
-    void scopesUnionedAcrossMatchingRules() {
-      ApiTokenProperties.ScopedMintingRule reader = rule(List.of("engineering"), List.of());
-      reader.setAllowedScopes(List.of("read-only"));
-      ApiTokenProperties.ScopedMintingRule canary = rule(List.of("data"), List.of());
-      canary.setAllowedScopes(List.of("canary"));
-      properties.setScopedMintingRules(List.of(reader, canary));
-
-      when(permissionService.getRoles(PRINCIPAL)).thenReturn(java.util.Set.of(role("engineering")));
-      assertThat(service.mintingPolicyFor(PRINCIPAL))
-          .isEqualTo(MintingPolicy.restrictedTo(List.of(), List.of("read-only")));
-
-      when(permissionService.getRoles(PRINCIPAL))
-          .thenReturn(java.util.Set.of(role("engineering"), role("data")));
-      assertThat(service.mintingPolicyFor(PRINCIPAL).allowedScopes())
-          .containsExactly("read-only", "canary");
+      assertThat(policy.allowedScopes()).containsExactly("promote");
     }
   }
 
@@ -462,12 +443,10 @@ class ApiTokenServiceTest {
   @DisplayName("mintingPolicyForServiceAccount")
   class MintingPolicyForServiceAccount {
 
-    private ApiTokenProperties.ServiceAccountMintingRule rule(
-        String account, List<String> pipelines, List<String> scopes) {
+    private ApiTokenProperties.ServiceAccountMintingRule rule(String account, List<String> scopes) {
       ApiTokenProperties.ServiceAccountMintingRule r =
           new ApiTokenProperties.ServiceAccountMintingRule();
       r.setServiceAccounts(List.of(account));
-      r.setAllowedPipelines(pipelines);
       r.setAllowedScopes(scopes);
       return r;
     }
@@ -475,8 +454,7 @@ class ApiTokenServiceTest {
     @Test
     @DisplayName("an account no rule names is unrestricted")
     void unnamedAccountIsUnrestricted() {
-      properties.setServiceAccountMintingRules(
-          List.of(rule("svc-ci", List.of(), List.of("read-only"))));
+      properties.setServiceAccountMintingRules(List.of(rule("svc-ci", List.of("read-only"))));
 
       assertThat(service.mintingPolicyForServiceAccount("svc-other"))
           .isEqualTo(MintingPolicy.UNRESTRICTED);
@@ -486,19 +464,18 @@ class ApiTokenServiceTest {
     @DisplayName("an account no rule names gets nothing when a rule is required")
     void unnamedAccountGetsNothingWhenRuleRequired() {
       properties.setRequireServiceAccountMintingRule(true);
-      properties.setServiceAccountMintingRules(
-          List.of(rule("svc-ci", List.of(), List.of("read-only"))));
+      properties.setServiceAccountMintingRules(List.of(rule("svc-ci", List.of("read-only"))));
 
       assertThat(service.mintingPolicyForServiceAccount("svc-other")).isEqualTo(MintingPolicy.NONE);
       assertThat(service.mintingPolicyForServiceAccount("svc-ci"))
-          .isEqualTo(MintingPolicy.restrictedTo(List.of(), List.of("read-only")));
+          .isEqualTo(MintingPolicy.restrictedTo(List.of("read-only")));
     }
 
     @Test
     @DisplayName("match-user-permissions is unrestricted, even when a rule is required")
     void matchUserPermissionsIsUnrestricted() {
       properties.setRequireServiceAccountMintingRule(true);
-      ApiTokenProperties.ServiceAccountMintingRule matching = rule("svc-cd", List.of(), List.of());
+      ApiTokenProperties.ServiceAccountMintingRule matching = rule("svc-cd", List.of());
       matching.setMatchUserPermissions(true);
       properties.setServiceAccountMintingRules(List.of(matching));
 
@@ -510,23 +487,20 @@ class ApiTokenServiceTest {
     @DisplayName("matching rules are unioned and names ignore case")
     void matchingRulesAreUnioned() {
       properties.setServiceAccountMintingRules(
-          List.of(
-              rule("svc-ci", List.of("deployToStaging"), List.of()),
-              rule("SVC-CI", List.of(), List.of("read-only"))));
+          List.of(rule("svc-ci", List.of("staging-deploy")), rule("SVC-CI", List.of("read-only"))));
 
       assertThat(service.mintingPolicyForServiceAccount("svc-ci"))
-          .isEqualTo(MintingPolicy.restrictedTo(List.of("deployToStaging"), List.of("read-only")));
+          .isEqualTo(MintingPolicy.restrictedTo(List.of("staging-deploy", "read-only")));
     }
 
     @Test
     @DisplayName("a rule with no limits permits nothing rather than everything")
     void ruleWithoutLimitsFailsClosed() {
-      properties.setServiceAccountMintingRules(List.of(rule("svc-ci", List.of(), List.of())));
+      properties.setServiceAccountMintingRules(List.of(rule("svc-ci", List.of())));
 
       MintingPolicy policy = service.mintingPolicyForServiceAccount("svc-ci");
 
       assertThat(policy.isRestricted()).isTrue();
-      assertThat(policy.allowedPipelines()).isEmpty();
       assertThat(policy.allowedScopes()).isEmpty();
     }
   }

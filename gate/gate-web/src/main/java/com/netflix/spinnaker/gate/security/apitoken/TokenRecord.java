@@ -33,10 +33,10 @@ import lombok.NoArgsConstructor;
  *   {prefix}:principal:{TYPE}:{id} → SET of token UUIDs
  * </pre>
  *
- * <p>Gate versions that predate {@link #allowedPipelines} and {@link #scope} ignore them and
- * rewrite the record without them when updating {@link #lastUsedAt}. A restricted token used
- * through such a Gate becomes permanently unrestricted. Mint restricted tokens only once every Gate
- * runs a version that knows these fields, and do not roll back past it while any exist.
+ * <p>Gate versions that predate {@link #scopes} ignore it and rewrite the record without it when
+ * updating {@link #lastUsedAt}. A restricted token used through such a Gate becomes permanently
+ * unrestricted. Mint restricted tokens only once every Gate runs a version that knows this field,
+ * and do not roll back past it while any exist.
  */
 @Data
 @NoArgsConstructor
@@ -71,16 +71,28 @@ public class TokenRecord {
   private String lastFiatCheckAt;
 
   /**
-   * Pipeline names this token may trigger, in any application the principal can execute. Absent
-   * means unrestricted; when present, {@link ApiTokenScopeEnforcer} limits the token to triggering
-   * these pipelines and reading execution status.
+   * Names of the {@link ApiTokenProperties#getScopes() operator-defined scopes} this token is
+   * limited to. Absent means unrestricted; when present, {@link ApiTokenScopeEnforcer} allows only
+   * requests that at least one of these scopes allows, as currently configured.
    */
-  private List<String> allowedPipelines;
+  private List<String> scopes;
 
   /**
-   * Name of an {@link ApiTokenProperties#getScopes() operator-defined scope}. Absent means
-   * unrestricted; when present, {@link ApiTokenScopeEnforcer} limits the token to that scope's
-   * rules as currently configured.
+   * Restrictions written by pre-release builds, replaced by {@link #scopes}. Never set by this
+   * version. They are kept so that such a token is denied rather than treated as unrestricted.
    */
-  private String scope;
+  private Object scope;
+
+  /** See {@link #scope}. */
+  private Object allowedPipelines;
+
+  /** Whether the token carries a restriction the current version no longer supports. */
+  public boolean hasRetiredRestriction() {
+    return scope != null || allowedPipelines != null;
+  }
+
+  /** Whether the token is limited to less than its principal's permissions. */
+  public boolean hasRestriction() {
+    return scopes != null || hasRetiredRestriction();
+  }
 }

@@ -39,7 +39,7 @@ final class ApiTokenMintingRules {
       ApiTokenProperties.ScopedMintingRule rule = roleRules.get(i);
       String where = "scoped-minting-rules[" + i + "]";
       checkNames(where + ".roles", rule.getRoles(), errors);
-      checkLimits(where, rule.getAllowedPipelines(), rule.getAllowedScopes(), scopes, errors);
+      checkScopes(where, rule.getAllowedScopes(), scopes, errors);
     }
 
     List<ApiTokenProperties.ServiceAccountMintingRule> accountRules =
@@ -49,12 +49,9 @@ final class ApiTokenMintingRules {
       String where = "service-account-minting-rules[" + i + "]";
       checkNames(where + ".service-accounts", rule.getServiceAccounts(), errors);
       if (!rule.isMatchUserPermissions()) {
-        checkLimits(where, rule.getAllowedPipelines(), rule.getAllowedScopes(), scopes, errors);
-      } else if (!isEmpty(rule.getAllowedPipelines()) || !isEmpty(rule.getAllowedScopes())) {
-        errors.add(
-            where
-                + " must not combine match-user-permissions with allowed-pipelines or"
-                + " allowed-scopes");
+        checkScopes(where, rule.getAllowedScopes(), scopes, errors);
+      } else if (!isEmpty(rule.getAllowedScopes())) {
+        errors.add(where + " must not combine match-user-permissions with allowed-scopes");
       }
     }
     checkNotBothMatchedAndLimited(accountRules, errors);
@@ -103,26 +100,15 @@ final class ApiTokenMintingRules {
     }
   }
 
-  private static void checkLimits(
-      String where,
-      List<String> pipelines,
-      List<String> scopeNames,
-      ApiTokenScopes scopes,
-      List<String> errors) {
-    boolean noPipelines = isEmpty(pipelines);
-    boolean noScopes = isEmpty(scopeNames);
-    if (noPipelines && noScopes) {
-      errors.add(where + " must set allowed-pipelines or allowed-scopes");
+  private static void checkScopes(
+      String where, List<String> scopeNames, ApiTokenScopes scopes, List<String> errors) {
+    if (isEmpty(scopeNames)) {
+      errors.add(where + " must set allowed-scopes");
       return;
     }
-    if (!noPipelines && pipelines.stream().anyMatch(ApiTokenMintingRules::isBlank)) {
-      errors.add(where + ".allowed-pipelines must not contain blank entries");
-    }
-    if (!noScopes) {
-      for (String scope : scopeNames) {
-        if (scopes.find(scope).isEmpty()) {
-          errors.add(where + ".allowed-scopes has unknown scope '" + scope + "'");
-        }
+    for (String scope : scopeNames) {
+      if (scopes.find(scope).isEmpty()) {
+        errors.add(where + ".allowed-scopes has unknown scope '" + scope + "'");
       }
     }
   }

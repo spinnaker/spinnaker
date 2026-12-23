@@ -350,75 +350,10 @@ class ApiTokenControllerTest {
       verify(redisRepo, never()).save(any(), any());
     }
 
-    @Test
-    @DisplayName("allowedPipelines is trimmed, de-duplicated, persisted, and returned")
-    void allowedPipelinesPersisted() throws Exception {
-      setCurrentUser(ADMIN_EMAIL);
-      when(permissionService.isAdmin(ADMIN_EMAIL)).thenReturn(true);
-      when(redisRepo.findByPrincipal("USER", ADMIN_EMAIL)).thenReturn(List.of());
-
-      mockMvc
-          .perform(
-              post("/auth/apiTokens")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      objectMapper.writeValueAsString(
-                          Map.of(
-                              "name",
-                              "sandbox-token",
-                              "allowedPipelines",
-                              List.of(" sandboxBundleDeploy ", "sandboxBundleDeploy")))))
-          .andExpect(status().isCreated())
-          .andExpect(jsonPath("$.allowedPipelines.length()").value(1))
-          .andExpect(jsonPath("$.allowedPipelines[0]").value("sandboxBundleDeploy"));
-
-      ArgumentCaptor<TokenRecord> saved = ArgumentCaptor.forClass(TokenRecord.class);
-      verify(redisRepo).save(saved.capture(), anyString());
-      assertThat(saved.getValue().getAllowedPipelines()).containsExactly("sandboxBundleDeploy");
-    }
-
-    @Test
-    @DisplayName("omitting allowedPipelines mints an unrestricted token")
-    void omittedAllowedPipelinesIsUnrestricted() throws Exception {
-      setCurrentUser(ADMIN_EMAIL);
-      when(permissionService.isAdmin(ADMIN_EMAIL)).thenReturn(true);
-      when(redisRepo.findByPrincipal("USER", ADMIN_EMAIL)).thenReturn(List.of());
-
-      mockMvc
-          .perform(
-              post("/auth/apiTokens")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(objectMapper.writeValueAsString(Map.of("name", "open-token"))))
-          .andExpect(status().isCreated())
-          .andExpect(jsonPath("$.allowedPipelines").doesNotExist());
-
-      ArgumentCaptor<TokenRecord> saved = ArgumentCaptor.forClass(TokenRecord.class);
-      verify(redisRepo).save(saved.capture(), anyString());
-      assertThat(saved.getValue().getAllowedPipelines()).isNull();
-    }
-
-    @Test
-    @DisplayName("empty allowedPipelines is rejected — 400")
-    void emptyAllowedPipelinesIsBadRequest() throws Exception {
-      assertAllowedPipelinesRejected(List.of());
-    }
-
-    @Test
-    @DisplayName("blank allowedPipelines entry is rejected — 400")
-    void blankAllowedPipelineIsBadRequest() throws Exception {
-      assertAllowedPipelinesRejected(List.of("sandboxBundleDeploy", " "));
-    }
-
-    @Test
-    @DisplayName("allowedPipelines entry containing '/' is rejected — 400")
-    void slashInAllowedPipelineIsBadRequest() throws Exception {
-      assertAllowedPipelinesRejected(List.of("app/sandboxBundleDeploy"));
-    }
-
     private void setCurrentScopedUser() {
       ApiTokenProperties.ScopedMintingRule rule = new ApiTokenProperties.ScopedMintingRule();
       rule.setRoles(List.of("engineering"));
-      rule.setAllowedPipelines(List.of("sandboxBundleDeploy", "SandboxBundleCleanup"));
+      rule.setAllowedScopes(List.of("app-reader"));
       properties.setScopedMintingRules(List.of(rule));
 
       setCurrentUser(USER_EMAIL);
@@ -438,55 +373,20 @@ class ApiTokenControllerTest {
     }
 
     @Test
-    @DisplayName("scoped-rule user may mint a token limited to their permitted pipelines")
-    void scopedUserMintsPermittedPipelines() throws Exception {
+    @DisplayName("a role limited to some scopes can mint only within them")
+    void scopedUserMintsOnlyPermittedScopes() throws Exception {
       setCurrentScopedUser();
 
-      createWith(Map.of("name", "sandbox", "allowedPipelines", List.of("sandboxBundleDeploy")))
+      createWith(Map.of("name", "reader", "scopes", List.of("app-reader")))
           .andExpect(status().isCreated())
-          .andExpect(jsonPath("$.allowedPipelines[0]").value("sandboxBundleDeploy"));
-
-      verify(redisRepo).save(any(TokenRecord.class), anyString());
-    }
-
-    @Test
-    @DisplayName("scoped-rule user may not mint an unrestricted token — 403")
-    void scopedUserCannotMintFullAccess() throws Exception {
-      setCurrentScopedUser();
-
-      createWith(Map.of("name", "full")).andExpect(status().isForbidden());
-
-      verify(redisRepo, never()).save(any(), any());
-    }
-
-    @Test
-    @DisplayName("scoped-rule user may not add a pipeline outside their rules — 403")
-    void scopedUserCannotAddOtherPipelines() throws Exception {
-      setCurrentScopedUser();
-
-      createWith(
-              Map.of(
-                  "name",
-                  "sneaky",
-                  "allowedPipelines",
-                  List.of("sandboxBundleDeploy", "MultiEnvironmentPromote")))
+          .andExpect(jsonPath("$.scopes[0]").value("app-reader"));
+      createWith(Map.of("name", "open")).andExpect(status().isForbidden());
+      createWith(Map.of("name", "other", "scopes", List.of("app-writer")))
+          .andExpect(status().isForbidden());
+      createWith(Map.of("name", "sneaky", "scopes", List.of("app-reader", "app-writer")))
           .andExpect(status().isForbidden());
 
-      verify(redisRepo, never()).save(any(), any());
-    }
-
-    @Test
-    @DisplayName("user in allowed-minting-roles may scope a token to any pipeline")
-    void unrestrictedUserMayScopeAnyPipeline() throws Exception {
-      setCurrentUser(USER_EMAIL);
-      when(permissionService.isAdmin(USER_EMAIL)).thenReturn(false);
-      View roleView = new View();
-      roleView.setName("api-minters");
-      when(permissionService.getRoles(USER_EMAIL)).thenReturn(java.util.Set.of(roleView));
-      when(redisRepo.findByPrincipal("USER", USER_EMAIL)).thenReturn(List.of());
-
-      createWith(Map.of("name", "promote", "allowedPipelines", List.of("MultiEnvironmentPromote")))
-          .andExpect(status().isCreated());
+      verify(redisRepo, times(1)).save(any(), any());
     }
 
     private void setCurrentAdmin() {
@@ -496,33 +396,34 @@ class ApiTokenControllerTest {
     }
 
     @Test
-    @DisplayName("a configured scope is persisted and returned")
-    void configuredScopeIsPersisted() throws Exception {
+    @DisplayName("configured scopes are de-duplicated, persisted and returned")
+    void configuredScopesArePersisted() throws Exception {
       setCurrentAdmin();
 
-      createWith(Map.of("name", "reader", "scope", "app-reader"))
+      createWith(
+              Map.of("name", "both", "scopes", List.of("app-writer", "app-reader", "app-writer")))
           .andExpect(status().isCreated())
-          .andExpect(jsonPath("$.scope").value("app-reader"))
-          .andExpect(jsonPath("$.allowedPipelines").doesNotExist());
+          .andExpect(jsonPath("$.scopes.length()").value(2))
+          .andExpect(jsonPath("$.scopes[0]").value("app-writer"))
+          .andExpect(jsonPath("$.scopes[1]").value("app-reader"));
 
       ArgumentCaptor<TokenRecord> saved = ArgumentCaptor.forClass(TokenRecord.class);
       verify(redisRepo).save(saved.capture(), anyString());
-      assertThat(saved.getValue().getScope()).isEqualTo("app-reader");
-      assertThat(saved.getValue().getAllowedPipelines()).isNull();
+      assertThat(saved.getValue().getScopes()).containsExactly("app-writer", "app-reader");
     }
 
     @Test
-    @DisplayName("omitting scope leaves it out of the record and response")
-    void omittedScopeIsAbsent() throws Exception {
+    @DisplayName("omitting scopes mints an unrestricted token")
+    void omittedScopesIsUnrestricted() throws Exception {
       setCurrentAdmin();
 
       createWith(Map.of("name", "open"))
           .andExpect(status().isCreated())
-          .andExpect(jsonPath("$.scope").doesNotExist());
+          .andExpect(jsonPath("$.scopes").doesNotExist());
 
       ArgumentCaptor<TokenRecord> saved = ArgumentCaptor.forClass(TokenRecord.class);
       verify(redisRepo).save(saved.capture(), anyString());
-      assertThat(saved.getValue().getScope()).isNull();
+      assertThat(saved.getValue().hasRestriction()).isFalse();
     }
 
     @ParameterizedTest(name = "scope=\"{0}\"")
@@ -531,47 +432,34 @@ class ApiTokenControllerTest {
     void unknownScopeIsBadRequest(String scope) throws Exception {
       setCurrentAdmin();
 
-      createWith(Map.of("name", "reader", "scope", scope)).andExpect(status().isBadRequest());
-
-      verify(redisRepo, never()).save(any(), any());
-    }
-
-    @Test
-    @DisplayName("scope combined with allowedPipelines is rejected — 400")
-    void scopeWithAllowedPipelinesIsBadRequest() throws Exception {
-      setCurrentAdmin();
-
-      createWith(
-              Map.of(
-                  "name",
-                  "both",
-                  "scope",
-                  "app-reader",
-                  "allowedPipelines",
-                  List.of("deployToStaging")))
+      createWith(Map.of("name", "reader", "scopes", List.of("app-reader", scope)))
           .andExpect(status().isBadRequest());
 
       verify(redisRepo, never()).save(any(), any());
     }
 
     @Test
-    @DisplayName("a role limited to one scope can mint only that scope")
-    void scopeRuleUserMintsOnlyPermittedScope() throws Exception {
-      setCurrentScopedUser();
-      ApiTokenProperties.ScopedMintingRule rule = new ApiTokenProperties.ScopedMintingRule();
-      rule.setRoles(List.of("engineering"));
-      rule.setAllowedScopes(List.of("app-reader"));
-      properties.setScopedMintingRules(List.of(rule));
+    @DisplayName("empty or null-containing scopes are rejected — 400")
+    void emptyScopesIsBadRequest() throws Exception {
+      setCurrentAdmin();
 
-      createWith(Map.of("name", "reader", "scope", "app-reader"))
-          .andExpect(status().isCreated())
-          .andExpect(jsonPath("$.scope").value("app-reader"));
-      createWith(Map.of("name", "full")).andExpect(status().isForbidden());
-      createWith(Map.of("name", "other", "scope", "app-writer")).andExpect(status().isForbidden());
-      createWith(Map.of("name", "deploy", "allowedPipelines", List.of("sandboxBundleDeploy")))
-          .andExpect(status().isForbidden());
+      createWith(Map.of("name", "none", "scopes", List.of())).andExpect(status().isBadRequest());
+      createWith(Map.of("name", "null", "scopes", java.util.Collections.singletonList(null)))
+          .andExpect(status().isBadRequest());
 
-      verify(redisRepo, times(1)).save(any(), any());
+      verify(redisRepo, never()).save(any(), any());
+    }
+
+    @Test
+    @DisplayName("scope and allowedPipelines are rejected, not ignored — 400")
+    void unsupportedRestrictionsAreBadRequest() throws Exception {
+      setCurrentAdmin();
+
+      createWith(Map.of("name", "one", "scope", "app-reader")).andExpect(status().isBadRequest());
+      createWith(Map.of("name", "two", "allowedPipelines", List.of("deployToStaging")))
+          .andExpect(status().isBadRequest());
+
+      verify(redisRepo, never()).save(any(), any());
     }
 
     private void setCurrentAdminWithLimitedServiceAccount() {
@@ -584,7 +472,6 @@ class ApiTokenControllerTest {
           new ApiTokenProperties.ServiceAccountMintingRule();
       rule.setServiceAccounts(List.of("svc-ci"));
       rule.setAllowedScopes(List.of("app-reader"));
-      rule.setAllowedPipelines(List.of("sandboxBundleDeploy"));
       properties.setServiceAccountMintingRules(List.of(rule));
     }
 
@@ -602,11 +489,7 @@ class ApiTokenControllerTest {
       setCurrentAdminWithLimitedServiceAccount();
 
       createWith(serviceAccountToken("svc-ci", Map.of())).andExpect(status().isForbidden());
-      createWith(serviceAccountToken("svc-ci", Map.of("scope", "app-writer")))
-          .andExpect(status().isForbidden());
-      createWith(
-              serviceAccountToken(
-                  "svc-ci", Map.of("allowedPipelines", List.of("MultiEnvironmentPromote"))))
+      createWith(serviceAccountToken("svc-ci", Map.of("scopes", List.of("app-writer"))))
           .andExpect(status().isForbidden());
 
       verify(redisRepo, never()).save(any(), any());
@@ -617,11 +500,7 @@ class ApiTokenControllerTest {
     void adminMintsWithinServiceAccountRule() throws Exception {
       setCurrentAdminWithLimitedServiceAccount();
 
-      createWith(serviceAccountToken("svc-ci", Map.of("scope", "app-reader")))
-          .andExpect(status().isCreated());
-      createWith(
-              serviceAccountToken(
-                  "svc-ci", Map.of("allowedPipelines", List.of("sandboxBundleDeploy"))))
+      createWith(serviceAccountToken("svc-ci", Map.of("scopes", List.of("app-reader"))))
           .andExpect(status().isCreated());
     }
 
@@ -642,7 +521,6 @@ class ApiTokenControllerTest {
           .perform(get("/auth/apiTokens/serviceAccounts"))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$[0].apiTokenAllowedScopes[0]").value("app-reader"))
-          .andExpect(jsonPath("$[0].apiTokenAllowedPipelines[0]").value("sandboxBundleDeploy"))
           .andExpect(jsonPath("$[1].name").value("svc-open"))
           .andExpect(jsonPath("$[1].apiTokenAllowedScopes").doesNotExist());
     }
@@ -654,7 +532,7 @@ class ApiTokenControllerTest {
       properties.setRequireServiceAccountMintingRule(true);
 
       createWith(serviceAccountToken("svc-open", Map.of())).andExpect(status().isForbidden());
-      createWith(serviceAccountToken("svc-open", Map.of("scope", "app-reader")))
+      createWith(serviceAccountToken("svc-open", Map.of("scopes", List.of("app-reader"))))
           .andExpect(status().isForbidden());
       mockMvc
           .perform(get("/auth/apiTokens/serviceAccounts"))
@@ -677,33 +555,6 @@ class ApiTokenControllerTest {
       properties.setRequireServiceAccountMintingRule(true);
 
       createWith(serviceAccountToken("svc-open", Map.of())).andExpect(status().isCreated());
-    }
-
-    @Test
-    @DisplayName("scoped-rule user may not mint a scope token — 403")
-    void scopedMinterCannotUseScope() throws Exception {
-      setCurrentScopedUser();
-
-      createWith(Map.of("name", "reader", "scope", "app-reader")).andExpect(status().isForbidden());
-
-      verify(redisRepo, never()).save(any(), any());
-    }
-
-    private void assertAllowedPipelinesRejected(List<String> allowedPipelines) throws Exception {
-      setCurrentUser(ADMIN_EMAIL);
-      when(permissionService.isAdmin(ADMIN_EMAIL)).thenReturn(true);
-      lenient().when(redisRepo.findByPrincipal("USER", ADMIN_EMAIL)).thenReturn(List.of());
-
-      mockMvc
-          .perform(
-              post("/auth/apiTokens")
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      objectMapper.writeValueAsString(
-                          Map.of("name", "scoped", "allowedPipelines", allowedPipelines))))
-          .andExpect(status().isBadRequest());
-
-      verify(redisRepo, never()).save(any(), any());
     }
 
     @Test

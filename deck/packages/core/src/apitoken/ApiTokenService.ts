@@ -25,10 +25,11 @@ export interface IApiToken {
   lastUsedAt?: string;
   createdAt?: number;
   lastModified?: number;
-  /** Pipeline names this token may trigger. Absent if not limited to specific pipelines. */
-  allowedPipelines?: string[];
-  /** Name of the operator-defined scope this token is limited to. Absent for unscoped tokens. */
-  scope?: string;
+  /**
+   * Names of the operator-defined scopes this token is limited to; a request must be allowed by at least
+   * one of them. Absent if the token isn't limited. Empty if the token is denied every request.
+   */
+  scopes?: string[];
   /** Only present immediately after creation. Never stored or returned again. */
   token?: string;
 }
@@ -38,10 +39,8 @@ export interface ICreateApiTokenRequest {
   principalType: 'USER' | 'SERVICE_ACCOUNT';
   principalId?: string;
   expiresAt?: string;
-  /** When set, the token may only trigger these pipelines and read execution status. */
-  allowedPipelines?: string[];
-  /** Name of a configured scope. Cannot be combined with allowedPipelines. */
-  scope?: string;
+  /** Names of configured scopes. Omit for a token with all of its principal's permissions. */
+  scopes?: string[];
 }
 
 /** An operator-defined request allowlist from Gate's api-tokens.scopes. */
@@ -53,8 +52,7 @@ export interface IApiTokenScope {
 export interface IApiTokenServiceAccount {
   name: string;
   memberOf?: string[];
-  /** When either limit is set, tokens for this account must be limited to one of these. */
-  apiTokenAllowedPipelines?: string[];
+  /** When set, tokens for this account must be limited to one or more of these scopes. */
   apiTokenAllowedScopes?: string[];
 }
 

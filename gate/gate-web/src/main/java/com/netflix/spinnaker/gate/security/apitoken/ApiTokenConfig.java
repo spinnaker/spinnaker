@@ -20,7 +20,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
 import com.netflix.spinnaker.gate.services.PermissionService;
-import com.netflix.spinnaker.gate.services.internal.Front50Service;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -76,7 +75,6 @@ public class ApiTokenConfig {
       PermissionService permissionService,
       FiatPermissionEvaluator permissionEvaluator,
       AllowedAccountsSupport allowedAccountsSupport,
-      Front50Service front50Service,
       ApiTokenScopes apiTokenScopes) {
     return new ApiTokenAuthenticationFilter(
         properties,
@@ -84,7 +82,7 @@ public class ApiTokenConfig {
         permissionService,
         permissionEvaluator,
         allowedAccountsSupport,
-        new ApiTokenScopeEnforcer(front50Service, apiTokenScopes));
+        new ApiTokenScopeEnforcer(apiTokenScopes));
   }
 
   /**

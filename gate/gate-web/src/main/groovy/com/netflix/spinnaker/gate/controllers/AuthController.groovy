@@ -112,8 +112,7 @@ class AuthController {
         mintingPolicy.canMint(),
         maxUserTokenLifetimeDays,
         maxServiceAccountTokenLifetimeDays,
-        mintingPolicy.isRestricted() ? mintingPolicy.allowedPipelines() : null,
-        mintingPolicy.isRestricted() ? mintingPolicy.allowedScopes() : null)
+        mintingPolicy.allowedScopes())
   }
 
   @Operation(summary = "Get service accounts", hidden=true)

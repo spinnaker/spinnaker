@@ -13,6 +13,8 @@
 // limitations under the License.
 
 import React, { useEffect, useState } from 'react';
+import type { Option } from 'react-select';
+import Select from 'react-select';
 
 import type { IApiToken, IApiTokenScope, IApiTokenServiceAccount, ICreateApiTokenRequest } from './ApiTokenService';
 import { ApiTokenService } from './ApiTokenService';
@@ -20,25 +22,16 @@ import { Modal } from '../presentation/modal';
 
 export type TokenContext = 'user' | 'serviceAccount';
 
-type AccessChoice = { kind: 'unrestricted' } | { kind: 'pipelines' } | { kind: 'scope'; scope: string };
+/** Option for a token without scopes. Gate doesn't allow ':' in scope names, so this can't clash with one. */
+export const NO_SCOPE_LIMIT = ':no-scope-limit';
 
-const accessChoiceKey = (choice: AccessChoice) => (choice.kind === 'scope' ? `scope:${choice.scope}` : choice.kind);
+interface IScopeOption extends Option<string> {
+  value: string;
+  /** Shown on its own once selected; the menu also shows the description. */
+  name: string;
+}
 
 const MAX_TOKEN_NAME_LENGTH = 64;
-/** Mirrors ApiTokenController.MAX_ALLOWED_PIPELINES. */
-const MAX_ALLOWED_PIPELINES = 50;
-
-/** One pipeline name per line; trimmed, blank lines dropped, duplicates removed. */
-export function parseAllowedPipelines(raw: string): string[] {
-  return Array.from(
-    new Set(
-      raw
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean),
-    ),
-  );
-}
 
 export interface ICreateApiTokenModalProps {
   context: TokenContext;
@@ -52,11 +45,9 @@ export interface ICreateApiTokenModalProps {
   /** Names already owned by the current principal — for client-side duplicate detection. */
   existingTokenNames?: Set<string>;
   /**
-   * Limits on personal tokens (server minting policy). When either is set, the token must use one of
-   * these scopes or a subset of these pipelines, chosen from checkboxes instead of free text. Limits
-   * on service account tokens come from the selected account.
+   * Limit on personal tokens (server minting policy). When set, the token must use one or more of these
+   * scopes. The limit on service account tokens comes from the selected account.
    */
-  permittedPipelines?: string[];
   permittedScopes?: string[];
   /** Scopes configured in Gate. */
   scopes?: IApiTokenScope[];
@@ -69,7 +60,6 @@ export function CreateApiTokenModal({
   maxLifetimeDays,
   serviceAccounts: serviceAccountsProp,
   existingTokenNames,
-  permittedPipelines: permittedPipelinesProp,
   permittedScopes: permittedScopesProp,
   scopes,
   onClose,
@@ -79,9 +69,7 @@ export function CreateApiTokenModal({
   const [useForever, setUseForever] = useState(true);
   const [customExpiry, setCustomExpiry] = useState('');
   const [selectedSA, setSelectedSA] = useState('');
-  const [accessChoice, setAccessChoice] = useState<AccessChoice>({ kind: 'unrestricted' });
-  const [allowedPipelinesText, setAllowedPipelinesText] = useState('');
-  const [checkedPipelines, setCheckedPipelines] = useState<Set<string>>(new Set());
+  const [selectedValues, setSelectedValues] = useState<string[]>([NO_SCOPE_LIMIT]);
   const [serviceAccounts, setServiceAccounts] = useState<IApiTokenServiceAccount[]>(serviceAccountsProp ?? []);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,43 +80,28 @@ export function CreateApiTokenModal({
   const maxDateStr = maxDate.toISOString().slice(0, 10);
 
   const account = context === 'serviceAccount' ? serviceAccounts.find((sa) => sa.name === selectedSA) : undefined;
-  const pipelineLimit = context === 'serviceAccount' ? account?.apiTokenAllowedPipelines : permittedPipelinesProp;
   const scopeLimit = context === 'serviceAccount' ? account?.apiTokenAllowedScopes : permittedScopesProp;
-  const isLimited = !!pipelineLimit || !!scopeLimit;
-  /** Undefined when any pipeline may be named. */
-  const permittedPipelines = isLimited ? pipelineLimit ?? [] : undefined;
-  const offeredScopes = (scopes ?? []).filter((s) => !isLimited || (scopeLimit ?? []).includes(s.name));
 
   /** Limits depend on the service account, so nothing can be offered until one is selected. */
   const needsAccount = context === 'serviceAccount' && !account;
-  const choices: AccessChoice[] = needsAccount
+  const unlimitedLabel = context === 'serviceAccount' ? 'Match service account permissions' : 'Match my permissions';
+  const options: IScopeOption[] = needsAccount
     ? []
     : [
-        ...(isLimited ? [] : [{ kind: 'unrestricted' } as const]),
-        ...(!permittedPipelines || permittedPipelines.length > 0 ? [{ kind: 'pipelines' } as const] : []),
-        ...offeredScopes.map((s) => ({ kind: 'scope', scope: s.name } as const)),
+        ...(scopeLimit ? [] : [{ value: NO_SCOPE_LIMIT, name: unlimitedLabel, label: unlimitedLabel }]),
+        ...(scopes ?? [])
+          .filter((s) => !scopeLimit || scopeLimit.includes(s.name))
+          .map((s) => ({
+            value: s.name,
+            name: s.name,
+            label: s.description ? `${s.name} — ${s.description}` : s.name,
+          })),
       ];
-  // A limit can rule out the current choice, e.g. after picking a different service account. Fall back
-  // only when one choice is left; otherwise the user has to pick.
-  const choice =
-    choices.find((c) => accessChoiceKey(c) === accessChoiceKey(accessChoice)) ??
-    (choices.length === 1 ? choices[0] : undefined);
-  const restrictToPipelines = choice?.kind === 'pipelines';
-  const selectedScope = choice?.kind === 'scope' ? offeredScopes.find((s) => s.name === choice.scope) : undefined;
-  const allowedPipelines = permittedPipelines
-    ? permittedPipelines.filter((p) => checkedPipelines.has(p))
-    : parseAllowedPipelines(allowedPipelinesText);
-  const pipelineError = !restrictToPipelines
-    ? null
-    : allowedPipelines.length === 0
-    ? permittedPipelines
-      ? 'Select at least one pipeline.'
-      : 'Enter at least one pipeline name.'
-    : allowedPipelines.length > MAX_ALLOWED_PIPELINES
-    ? `At most ${MAX_ALLOWED_PIPELINES} pipelines are allowed.`
-    : allowedPipelines.some((p) => p.includes('/'))
-    ? "Pipeline names can't contain '/'."
-    : null;
+  // A limit can rule out what was selected, e.g. after picking a different service account. Fall back
+  // only when there is a single option; otherwise the user has to pick.
+  const stillOffered = selectedValues.filter((v) => options.some((o) => o.value === v));
+  const selected = stillOffered.length === 0 && options.length === 1 ? [options[0].value] : stillOffered;
+  const isUnlimited = selected.includes(NO_SCOPE_LIMIT);
 
   useEffect(() => {
     if (context === 'serviceAccount' && !serviceAccountsProp) {
@@ -138,32 +111,11 @@ export function CreateApiTokenModal({
     }
   }, [context, serviceAccountsProp]);
 
-  const choiceLabel = (c: AccessChoice) => {
-    if (c.kind === 'unrestricted') {
-      return context === 'serviceAccount' ? 'Match service account permissions' : 'Match my permissions';
-    }
-    if (c.kind === 'pipelines') return 'Only trigger specific pipelines';
-    const description = offeredScopes.find((s) => s.name === c.scope)?.description;
-    return description ? `${c.scope} — ${description}` : c.scope;
-  };
-
-  const handleScopeChange = (key: string) => {
-    const next = choices.find((c) => accessChoiceKey(c) === key);
-    if (next) {
-      setAccessChoice(next);
-    }
-  };
-
-  const toggleCheckedPipeline = (pipeline: string) => {
-    setCheckedPipelines((prev) => {
-      const next = new Set(prev);
-      if (next.has(pipeline)) {
-        next.delete(pipeline);
-      } else {
-        next.add(pipeline);
-      }
-      return next;
-    });
+  /** Matching the principal's permissions and picking scopes are alternatives, so the latest pick wins. */
+  const handleScopesChange = (picked: IScopeOption[] | null) => {
+    const values = (picked ?? []).map((o) => o.value);
+    const latest = values[values.length - 1];
+    setSelectedValues(latest === NO_SCOPE_LIMIT ? [NO_SCOPE_LIMIT] : values.filter((v) => v !== NO_SCOPE_LIMIT));
   };
 
   const handleToggleForever = (forever: boolean) => {
@@ -198,10 +150,9 @@ export function CreateApiTokenModal({
         request.expiresAt = new Date(customExpiry).toISOString();
       }
 
-      if (restrictToPipelines) {
-        request.allowedPipelines = allowedPipelines;
-      } else if (selectedScope) {
-        request.scope = selectedScope.name;
+      // Omitting scopes means no limit, so only do that when it was explicitly selected.
+      if (!isUnlimited) {
+        request.scopes = selected;
       }
 
       const created = await ApiTokenService.createToken(request);
@@ -216,7 +167,7 @@ export function CreateApiTokenModal({
   const nameAlreadyTaken = !!existingTokenNames && nameTrimmed.length > 0 && existingTokenNames.has(nameTrimmed);
   const nameTooLong = nameTrimmed.length > MAX_TOKEN_NAME_LENGTH;
   const isSubmittable =
-    nameTrimmed && !nameAlreadyTaken && !nameTooLong && (useForever || !!customExpiry) && !!choice && !pipelineError;
+    nameTrimmed && !nameAlreadyTaken && !nameTooLong && (useForever || !!customExpiry) && selected.length > 0;
 
   return (
     <Modal show onHide={onClose}>
@@ -276,75 +227,32 @@ export function CreateApiTokenModal({
             </div>
           )}
 
-          <div className={`form-group${restrictToPipelines && pipelineError ? ' has-error' : ''}`}>
+          <div className="form-group">
             <label htmlFor="token-scope">Scope</label>
-            <select
-              id="token-scope"
-              className="form-control"
-              value={choice ? accessChoiceKey(choice) : ''}
-              onChange={(e) => handleScopeChange(e.target.value)}
-              disabled={choices.length === 0}
-              required
-            >
-              {!choice && <option value="">— select a scope —</option>}
-              {choices.map((c) => (
-                <option key={accessChoiceKey(c)} value={accessChoiceKey(c)}>
-                  {choiceLabel(c)}
-                </option>
-              ))}
-            </select>
+            <Select
+              inputProps={{ id: 'token-scope' }}
+              multi
+              clearable={false}
+              options={options}
+              value={options.filter((o) => selected.includes(o.value))}
+              valueRenderer={(o: IScopeOption) => <>{o.name}</>}
+              onChange={handleScopesChange as any}
+              disabled={options.length === 0}
+              placeholder="Select one or more scopes"
+            />
             <span className="help-block text-muted">
               {needsAccount
                 ? 'Select a service account to see its scopes.'
-                : choices.length === 0
+                : options.length === 0
                 ? 'No permitted scopes are available. Reload the page or contact a Spinnaker administrator.'
-                : !choice
+                : selected.length === 0
                 ? 'Choose what the token can do.'
-                : restrictToPipelines && permittedPipelines
-                ? 'The token can only trigger the pipelines selected below and check the status of executions.'
-                : restrictToPipelines
-                ? 'The token can only trigger these pipelines and check the status of executions. It still needs execute permission on each application.'
-                : selectedScope
-                ? `The token can only make the requests the ${selectedScope.name} scope allows, and still needs the matching Spinnaker permissions.`
+                : !isUnlimited
+                ? 'The token can only make requests that at least one of these scopes allows, and still needs the matching Spinnaker permissions.'
                 : context === 'serviceAccount'
                 ? "The token has the service account's Spinnaker permissions, with no further limits."
                 : 'The token has your Spinnaker permissions, with no further limits.'}
             </span>
-            {restrictToPipelines && permittedPipelines && (
-              <>
-                {permittedPipelines.map((p) => (
-                  <div className="checkbox" key={p}>
-                    <label>
-                      <input
-                        type="checkbox"
-                        name="permitted-pipeline"
-                        value={p}
-                        checked={checkedPipelines.has(p)}
-                        onChange={() => toggleCheckedPipeline(p)}
-                      />
-                      <code>{p}</code>
-                    </label>
-                  </div>
-                ))}
-                {pipelineError && <span className="help-block">{pipelineError}</span>}
-              </>
-            )}
-            {restrictToPipelines && !permittedPipelines && (
-              <>
-                <textarea
-                  id="token-allowed-pipelines"
-                  aria-label="Allowed pipelines"
-                  className="form-control"
-                  rows={3}
-                  placeholder={'One pipeline name per line, e.g.\ndeployToStaging'}
-                  value={allowedPipelinesText}
-                  onChange={(e) => setAllowedPipelinesText(e.target.value)}
-                />
-                <span className="help-block">
-                  {pipelineError ?? 'Names are case-sensitive and match that pipeline name in any application.'}
-                </span>
-              </>
-            )}
           </div>
 
           <div className="form-group">

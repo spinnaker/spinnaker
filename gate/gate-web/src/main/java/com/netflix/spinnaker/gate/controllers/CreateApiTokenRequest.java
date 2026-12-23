@@ -30,10 +30,10 @@ import java.util.List;
  *       (forced to the caller's username).
  *   <li>{@code expiresAt} — optional ISO-8601 instant; capped by {@code
  *       api-tokens.max-{user,service-account}-token-lifetime-days}.
- *   <li>{@code allowedPipelines} — optional; when present the token may only trigger these pipeline
- *       names and read execution status. Omit for an unrestricted token.
- *   <li>{@code scope} — optional; the name of a configured scope the token is limited to. Omit for
- *       an unrestricted token. Cannot be combined with {@code allowedPipelines}.
+ *   <li>{@code scopes} — optional; names of configured scopes the token is limited to. The token
+ *       may make any request at least one of them allows. Omit for an unrestricted token.
+ *   <li>{@code scope}, {@code allowedPipelines} — not supported. Unknown fields are ignored, so
+ *       these are declared in order to reject them instead of minting an unrestricted token.
  * </ul>
  */
 public record CreateApiTokenRequest(
@@ -41,5 +41,6 @@ public record CreateApiTokenRequest(
     String principalType,
     String principalId,
     String expiresAt,
-    List<String> allowedPipelines,
-    String scope) {}
+    List<String> scopes,
+    Object scope,
+    Object allowedPipelines) {}

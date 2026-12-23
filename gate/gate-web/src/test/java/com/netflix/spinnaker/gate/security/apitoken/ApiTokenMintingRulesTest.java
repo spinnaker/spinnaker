@@ -43,11 +43,9 @@ class ApiTokenMintingRulesTest {
     ApiTokenMintingRules.validate(properties, new ApiTokenScopes(Map.of("read-only", reader)));
   }
 
-  private static ScopedMintingRule roleRule(
-      List<String> roles, List<String> pipelines, List<String> scopes) {
+  private static ScopedMintingRule roleRule(List<String> roles, List<String> scopes) {
     ScopedMintingRule rule = new ScopedMintingRule();
     rule.setRoles(roles);
-    rule.setAllowedPipelines(pipelines);
     rule.setAllowedScopes(scopes);
     return rule;
   }
@@ -66,8 +64,8 @@ class ApiTokenMintingRulesTest {
                         "api-tokens.scoped-minting-rules[0].roles[0]", "eng",
                         "api-tokens.scoped-minting-rules[0].allowed-scopes[0]", "read-only",
                         "api-tokens.service-account-minting-rules[0].service-accounts[0]", "svc-ci",
-                        "api-tokens.service-account-minting-rules[0].allowed-pipelines[0]",
-                            "deployToStaging")))
+                        "api-tokens.service-account-minting-rules[0].allowed-scopes[0]",
+                            "read-only")))
             .bind("api-tokens", ApiTokenProperties.class)
             .get();
     properties.setScopedMintingRules(bound.getScopedMintingRules());
@@ -75,7 +73,7 @@ class ApiTokenMintingRulesTest {
 
     assertThatCode(this::validate).doesNotThrowAnyException();
     assertThat(properties.getScopedMintingRules())
-        .containsExactly(roleRule(List.of("eng"), List.of(), List.of("read-only")));
+        .containsExactly(roleRule(List.of("eng"), List.of("read-only")));
   }
 
   private static ServiceAccountMintingRule accountRule(
@@ -131,19 +129,15 @@ class ApiTokenMintingRulesTest {
     noLimits.setServiceAccounts(List.of("svc-ci"));
     properties.setServiceAccountMintingRules(List.of(noAccounts, noLimits));
     properties.setScopedMintingRules(
-        List.of(
-            roleRule(List.of("eng"), List.of(), List.of("read-onyl")),
-            roleRule(List.of(" "), List.of(" "), null)));
+        List.of(roleRule(List.of("eng"), List.of("read-onyl")), roleRule(List.of(" "), null)));
 
     assertThatThrownBy(this::validate)
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining(
             "scoped-minting-rules[0].allowed-scopes has unknown scope 'read-onyl'")
         .hasMessageContaining("scoped-minting-rules[1].roles must not contain blank entries")
-        .hasMessageContaining(
-            "scoped-minting-rules[1].allowed-pipelines must not contain blank entries")
+        .hasMessageContaining("scoped-minting-rules[1] must set allowed-scopes")
         .hasMessageContaining("service-account-minting-rules[0].service-accounts must not be empty")
-        .hasMessageContaining(
-            "service-account-minting-rules[1] must set allowed-pipelines or allowed-scopes");
+        .hasMessageContaining("service-account-minting-rules[1] must set allowed-scopes");
   }
 }

@@ -21,24 +21,20 @@ import java.util.List;
 /**
  * What access a caller may give a token they mint, either for themselves or for a service account.
  *
- * <p>Both lists are {@code null} when any access is allowed. Otherwise neither is {@code null}, and
- * every token must be limited to either one of {@code allowedScopes} or a non-empty subset of
- * {@code allowedPipelines}. An empty list permits nothing of that kind.
- *
  * @param canMint whether a token may be minted at all
+ * @param allowedScopes {@code null} when any access is allowed. Otherwise every token must be
+ *     limited to one or more of these scopes, and an empty list permits nothing.
  */
-public record MintingPolicy(
-    boolean canMint, List<String> allowedPipelines, List<String> allowedScopes) {
+public record MintingPolicy(boolean canMint, List<String> allowedScopes) {
 
-  public static final MintingPolicy NONE = new MintingPolicy(false, null, null);
-  public static final MintingPolicy UNRESTRICTED = new MintingPolicy(true, null, null);
+  public static final MintingPolicy NONE = new MintingPolicy(false, null);
+  public static final MintingPolicy UNRESTRICTED = new MintingPolicy(true, null);
 
-  public static MintingPolicy restrictedTo(
-      List<String> allowedPipelines, List<String> allowedScopes) {
-    return new MintingPolicy(true, List.copyOf(allowedPipelines), List.copyOf(allowedScopes));
+  public static MintingPolicy restrictedTo(List<String> allowedScopes) {
+    return new MintingPolicy(true, List.copyOf(allowedScopes));
   }
 
   public boolean isRestricted() {
-    return canMint && allowedPipelines != null;
+    return canMint && allowedScopes != null;
   }
 }

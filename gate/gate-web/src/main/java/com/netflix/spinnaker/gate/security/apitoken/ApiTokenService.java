@@ -159,7 +159,7 @@ public class ApiTokenService {
    *   <li>Fiat admin → unrestricted.
    *   <li>Holds a role in {@code allowed-minting-roles} → unrestricted.
    *   <li>Holds a role in any {@code scoped-minting-rules} entry → restricted to the union of those
-   *       entries' pipelines and scopes.
+   *       entries' scopes.
    *   <li>Otherwise → none.
    * </ol>
    */
@@ -184,17 +184,15 @@ public class ApiTokenService {
     if (unrestrictedRoles.stream().anyMatch(roleNames::contains)) {
       return MintingPolicy.UNRESTRICTED;
     }
-    Set<String> pipelines = new LinkedHashSet<>();
     Set<String> scopes = new LinkedHashSet<>();
     for (ApiTokenProperties.ScopedMintingRule rule : scopedRules) {
       if (nullToEmpty(rule.getRoles()).stream().anyMatch(roleNames::contains)) {
-        pipelines.addAll(nullToEmpty(rule.getAllowedPipelines()));
         scopes.addAll(nullToEmpty(rule.getAllowedScopes()));
       }
     }
-    return pipelines.isEmpty() && scopes.isEmpty()
+    return scopes.isEmpty()
         ? MintingPolicy.NONE
-        : MintingPolicy.restrictedTo(new ArrayList<>(pipelines), new ArrayList<>(scopes));
+        : MintingPolicy.restrictedTo(new ArrayList<>(scopes));
   }
 
   /**
@@ -204,14 +202,13 @@ public class ApiTokenService {
    * <ol>
    *   <li>Named in a {@code match-user-permissions} rule → unrestricted.
    *   <li>Named in any other {@code service-account-minting-rules} entry → restricted to the union
-   *       of those entries' pipelines and scopes.
+   *       of those entries' scopes.
    *   <li>Not named → none if {@code require-service-account-minting-rule} is set, otherwise
    *       unrestricted.
    * </ol>
    */
   public MintingPolicy mintingPolicyForServiceAccount(String serviceAccount) {
     boolean matched = false;
-    Set<String> pipelines = new LinkedHashSet<>();
     Set<String> scopes = new LinkedHashSet<>();
     for (ApiTokenProperties.ServiceAccountMintingRule rule :
         nullToEmpty(properties.getServiceAccountMintingRules())) {
@@ -221,12 +218,11 @@ public class ApiTokenService {
           return MintingPolicy.UNRESTRICTED;
         }
         matched = true;
-        pipelines.addAll(nullToEmpty(rule.getAllowedPipelines()));
         scopes.addAll(nullToEmpty(rule.getAllowedScopes()));
       }
     }
     if (matched) {
-      return MintingPolicy.restrictedTo(new ArrayList<>(pipelines), new ArrayList<>(scopes));
+      return MintingPolicy.restrictedTo(new ArrayList<>(scopes));
     }
     return properties.isRequireServiceAccountMintingRule()
         ? MintingPolicy.NONE

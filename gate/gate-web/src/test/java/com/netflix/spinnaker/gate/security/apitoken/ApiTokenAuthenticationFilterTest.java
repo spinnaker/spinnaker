@@ -421,11 +421,11 @@ class ApiTokenAuthenticationFilterTest {
   }
 
   // ---------------------------------------------------------------------------
-  // Pipeline-scoped tokens
+  // Scoped tokens
   // ---------------------------------------------------------------------------
 
   @Test
-  @DisplayName("unscoped token (no allowedPipelines) — never consults the scope enforcer")
+  @DisplayName("unscoped token — never consults the scope enforcer")
   void unscopedTokenSkipsScopeEnforcer() throws Exception {
     when(apiTokenService.resolveByHash(EXPECTED_HASH))
         .thenReturn(Optional.of(record(TOKEN_ID, PRINCIPAL, "SERVICE_ACCOUNT", null)));
@@ -443,7 +443,7 @@ class ApiTokenAuthenticationFilterTest {
   @DisplayName("scoped token on a permitted request — authenticates and continues the chain")
   void scopedTokenAllowedRequestContinues() throws Exception {
     TokenRecord rec = record(TOKEN_ID, PRINCIPAL, "SERVICE_ACCOUNT", null);
-    rec.setAllowedPipelines(List.of("sandboxBundleDeploy"));
+    rec.setScopes(List.of("app-reader"));
     when(apiTokenService.resolveByHash(EXPECTED_HASH)).thenReturn(Optional.of(rec));
     when(permissionService.isEnabled()).thenReturn(false);
 
@@ -457,12 +457,28 @@ class ApiTokenAuthenticationFilterTest {
   }
 
   @Test
+  @DisplayName("token with only a retired restriction — still consults the enforcer")
+  void retiredRestrictionConsultsScopeEnforcer() throws Exception {
+    TokenRecord rec = record(TOKEN_ID, PRINCIPAL, "SERVICE_ACCOUNT", null);
+    rec.setAllowedPipelines(List.of("sandboxBundleDeploy"));
+    when(apiTokenService.resolveByHash(EXPECTED_HASH)).thenReturn(Optional.of(rec));
+    when(permissionService.isEnabled()).thenReturn(false);
+
+    MockHttpServletRequest request = requestWithBearer(PLAINTEXT);
+    when(scopeEnforcer.isAllowed(request, rec)).thenReturn(false);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    filter.doFilterInternal(request, response, new MockFilterChain());
+
+    assertThat(response.getStatus()).isEqualTo(403);
+  }
+
+  @Test
   @DisplayName(
       "scoped token on a request outside its scope — 403, chain not invoked, security context"
           + " cleared")
   void scopedTokenDeniedRequestIsForbidden() throws Exception {
     TokenRecord rec = record(TOKEN_ID, PRINCIPAL, "SERVICE_ACCOUNT", null);
-    rec.setAllowedPipelines(List.of("sandboxBundleDeploy"));
+    rec.setScopes(List.of("app-reader"));
     when(apiTokenService.resolveByHash(EXPECTED_HASH)).thenReturn(Optional.of(rec));
     when(permissionService.isEnabled()).thenReturn(false);
 
@@ -473,50 +489,6 @@ class ApiTokenAuthenticationFilterTest {
     filter.doFilterInternal(request, response, chain);
 
     assertThat(response.getStatus()).isEqualTo(403);
-    verify(chain, never()).doFilter(any(), any());
-    assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
-  }
-
-  @Test
-  @DisplayName("token with a scope outside its rules — consults the enforcer and returns 403")
-  void namedScopeTokenDeniedRequestIsForbidden() throws Exception {
-    TokenRecord rec = record(TOKEN_ID, PRINCIPAL, "SERVICE_ACCOUNT", null);
-    rec.setScope("app-reader");
-    when(apiTokenService.resolveByHash(EXPECTED_HASH)).thenReturn(Optional.of(rec));
-    when(permissionService.isEnabled()).thenReturn(false);
-
-    MockHttpServletRequest request = requestWithBearer(PLAINTEXT);
-    request.setMethod("POST");
-    when(scopeEnforcer.isAllowed(request, rec)).thenReturn(false);
-    MockHttpServletResponse response = new MockHttpServletResponse();
-    FilterChain chain = spy(new MockFilterChain());
-    filter.doFilterInternal(request, response, chain);
-
-    assertThat(response.getStatus()).isEqualTo(403);
-    verify(chain, never()).doFilter(any(), any());
-    assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
-  }
-
-  @Test
-  @DisplayName(
-      "scoped token whose pipeline lookup fails — 503, chain not invoked, security context"
-          + " cleared")
-  void scopedTokenLookupUnavailableIsServiceUnavailable() throws Exception {
-    TokenRecord rec = record(TOKEN_ID, PRINCIPAL, "SERVICE_ACCOUNT", null);
-    rec.setAllowedPipelines(List.of("sandboxBundleDeploy"));
-    when(apiTokenService.resolveByHash(EXPECTED_HASH)).thenReturn(Optional.of(rec));
-    when(permissionService.isEnabled()).thenReturn(false);
-
-    MockHttpServletRequest request = requestWithBearer(PLAINTEXT);
-    when(scopeEnforcer.isAllowed(request, rec))
-        .thenThrow(
-            new ApiTokenScopeEnforcer.PipelineLookupUnavailableException(
-                "deep-red", "sandboxBundleDeploy", new java.io.IOException("connection refused")));
-    MockHttpServletResponse response = new MockHttpServletResponse();
-    FilterChain chain = spy(new MockFilterChain());
-    filter.doFilterInternal(request, response, chain);
-
-    assertThat(response.getStatus()).isEqualTo(503);
     verify(chain, never()).doFilter(any(), any());
     assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
   }

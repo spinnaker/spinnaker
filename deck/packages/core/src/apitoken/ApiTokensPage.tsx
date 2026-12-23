@@ -34,10 +34,9 @@ export interface IApiTokensPageProps {
   /** From GET /auth/user. Always pass the server value — never hard-code a fallback. */
   maxServiceAccountTokenLifetimeDays: number;
   /**
-   * From GET /auth/user. When either is set, personal tokens must be limited to one of these scopes or
-   * a subset of these pipelines; both absent means the user may mint tokens with any access.
+   * From GET /auth/user. When set, personal tokens must be limited to one or more of these scopes;
+   * absent means the user may mint tokens without a scope.
    */
-  userTokenAllowedPipelines?: string[];
   userTokenAllowedScopes?: string[];
 }
 
@@ -51,7 +50,6 @@ export function ApiTokensPage({
   canMintApiTokens,
   maxUserTokenLifetimeDays,
   maxServiceAccountTokenLifetimeDays,
-  userTokenAllowedPipelines,
   userTokenAllowedScopes,
 }: IApiTokensPageProps) {
   const [tokens, setTokens] = useState<IApiToken[]>([]);
@@ -142,38 +140,45 @@ export function ApiTokensPage({
     );
   };
 
-  const formatScope = ({ allowedPipelines, principalType, scope }: IApiToken) => {
-    if (scope) {
-      const configured = scopes?.find((s) => s.name === scope);
-      const missing = scopes !== null && !configured;
-      return (
-        <span
-          title={
-            missing
-              ? `The ${scope} scope is no longer configured, so this token is denied every request`
-              : configured?.description || `Limited to the ${scope} scope`
-          }
-        >
-          <code className="ApiTokensPage-pipeline">{scope}</code>
-          {missing && <span className="text-danger"> (not configured)</span>}
-        </span>
-      );
-    }
-    if (!allowedPipelines) {
+  const formatScope = ({ principalType, scopes: tokenScopes }: IApiToken) => {
+    if (!tokenScopes) {
       return (
         <span className="text-muted">
           {principalType === 'SERVICE_ACCOUNT' ? 'Matches service account permissions' : 'Matches user permissions'}
         </span>
       );
     }
+    if (tokenScopes.length === 0) {
+      return (
+        <span
+          className="text-danger"
+          title="This token's limits are no longer supported. Revoke it and create a new one."
+        >
+          Denied every request
+        </span>
+      );
+    }
     return (
-      <span title="Can only trigger these pipelines and check execution status">
-        {allowedPipelines.map((p) => (
-          <code key={p} className="ApiTokensPage-pipeline">
-            {p}
-          </code>
-        ))}
-      </span>
+      <>
+        {tokenScopes.map((name) => {
+          const configured = scopes?.find((s) => s.name === name);
+          const missing = scopes !== null && !configured;
+          return (
+            <span
+              key={name}
+              className="ApiTokensPage-scope"
+              title={
+                missing
+                  ? `The ${name} scope is no longer configured, so it doesn't allow any requests`
+                  : configured?.description || `Allows the requests in the ${name} scope`
+              }
+            >
+              <code>{name}</code>
+              {missing && <span className="text-danger"> (not configured)</span>}
+            </span>
+          );
+        })}
+      </>
     );
   };
 
@@ -280,7 +285,6 @@ export function ApiTokensPage({
             showCreate === 'serviceAccount' ? maxServiceAccountTokenLifetimeDays : maxUserTokenLifetimeDays
           }
           serviceAccounts={showCreate === 'serviceAccount' ? serviceAccounts : undefined}
-          permittedPipelines={showCreate === 'user' ? userTokenAllowedPipelines : undefined}
           permittedScopes={showCreate === 'user' ? userTokenAllowedScopes : undefined}
           scopes={scopes ?? undefined}
           existingTokenNames={showCreate === 'user' ? new Set(userTokens.map((t) => t.name)) : undefined}
