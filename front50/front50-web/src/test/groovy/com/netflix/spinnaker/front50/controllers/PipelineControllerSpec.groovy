@@ -547,6 +547,102 @@ class PipelineControllerSpec extends Specification {
     "getTriggeredPipelines"| [String, String, boolean, boolean]
   }
 
+  @Unroll
+  def "validatePipelineNameCharacters rejects name containing '#invalidChar'"() {
+    given:
+    def pipelineController = new PipelineController(
+      Stub(PipelineDAO), new ObjectMapper(), Optional.empty(), [], Optional.empty(),
+      pipelineControllerConfig, fiatPermissionEvaluator, authorizationSupport)
+
+    when:
+    pipelineController.validatePipelineNameCharacters("my${invalidChar}pipeline")
+
+    then:
+    def ex = thrown(com.netflix.spinnaker.front50.exceptions.InvalidEntityException)
+    ex.message == "Pipeline name can't contain \\ / ^ ? % #"
+
+    where:
+    invalidChar << ["\\", "/", "^", "?", "%", "#"]
+  }
+
+  @Unroll
+  def "validatePipelineNameCharacters accepts valid name '#name'"() {
+    given:
+    def pipelineController = new PipelineController(
+      Stub(PipelineDAO), new ObjectMapper(), Optional.empty(), [], Optional.empty(),
+      pipelineControllerConfig, fiatPermissionEvaluator, authorizationSupport)
+
+    when:
+    pipelineController.validatePipelineNameCharacters(name)
+
+    then:
+    noExceptionThrown()
+
+    where:
+    name << ["my pipeline", "deploy-to-prod", "release_v1.2.3", "name (with parens)", "name-with-backtick-`", null]
+  }
+
+  @Unroll
+  def "should fail to save via HTTP if pipeline name contains an invalid character"() {
+    given:
+    Map pipelineData = [
+      name       : invalidName,
+      application: "some-application"
+    ]
+
+    when:
+    HttpServletResponse response = mockMvc
+      .perform(
+        post("/pipelines")
+          .contentType(MediaType.APPLICATION_JSON)
+          .content(new ObjectMapper().writeValueAsString(pipelineData))
+      )
+      .andReturn()
+      .response
+
+    then:
+    response.status == HttpStatus.UNPROCESSABLE_ENTITY.value()
+
+    where:
+    invalidName << [
+      "bad\\name",
+      "bad/name",
+      "bad^name",
+      "bad?name",
+      "bad%name",
+      "bad#name"
+    ]
+  }
+
+  def "should save successfully when pipeline name has no invalid characters"() {
+    given:
+    def pipelineDAO = new InMemoryPipelineDAO()
+    def mockMvcWithController = MockMvcBuilders.standaloneSetup(new PipelineController(
+      pipelineDAO, new ObjectMapper(), Optional.empty(), [], Optional.empty(), pipelineControllerConfig,
+      fiatPermissionEvaluator, authorizationSupport
+    )).build()
+
+    Map pipelineData = [
+      id         : "1",
+      name       : "a perfectly valid pipeline name",
+      application: "some-application"
+    ]
+
+    when:
+    HttpServletResponse response = mockMvcWithController
+      .perform(
+        post("/pipelines")
+          .contentType(MediaType.APPLICATION_JSON)
+          .content(new ObjectMapper().writeValueAsString(pipelineData))
+      )
+      .andReturn()
+      .response
+
+    then:
+    response.status == HttpStatus.OK.value()
+    pipelineDAO.all().size() == 1
+  }
+
   @Configuration
   private static class TestConfiguration {
     DetachedMockFactory detachedMockFactory = new DetachedMockFactory()
