@@ -90,6 +90,16 @@ class RunJobStageTest {
   }
 
   @Test
+  void prepareStageForRestartClearsCaptureRetryCounter() {
+    StageExecutionImpl stage = runJobStage("kubernetes", "Failed");
+    stage.getContext().put("propertyFileCaptureRetries", Map.of("job", "job my-job-abc12"));
+
+    runJobStage.prepareStageForRestart(stage);
+
+    assertThat(stage.getContext()).doesNotContainKey("propertyFileCaptureRetries");
+  }
+
+  @Test
   void cancelKeepsFinishedKubernetesJob() {
     StageExecutionImpl stage = runJobStage("kubernetes", "Failed");
 
