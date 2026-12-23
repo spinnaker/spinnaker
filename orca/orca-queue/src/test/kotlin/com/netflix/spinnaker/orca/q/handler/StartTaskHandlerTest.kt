@@ -22,6 +22,7 @@ import com.netflix.spinnaker.orca.TaskResolver
 import com.netflix.spinnaker.orca.api.pipeline.SkippableTask
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.RUNNING
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SKIPPED
+import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SUCCEEDED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType.PIPELINE
 import com.netflix.spinnaker.orca.api.test.pipeline
 import com.netflix.spinnaker.orca.api.test.stage
@@ -40,13 +41,16 @@ import com.netflix.spinnaker.orca.q.buildTasks
 import com.netflix.spinnaker.orca.q.singleTaskStage
 import com.netflix.spinnaker.q.Queue
 import com.netflix.spinnaker.time.fixedClock
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.check
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.reset
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.assertj.core.api.Assertions.assertThat
 import org.jetbrains.spek.api.dsl.describe
@@ -56,6 +60,7 @@ import org.jetbrains.spek.subject.SubjectSpek
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.core.env.Environment
+import java.time.Duration
 
 object StartTaskHandlerTest : SubjectSpek<StartTaskHandler>({
   val queue: Queue = mock()
@@ -186,6 +191,75 @@ object StartTaskHandlerTest : SubjectSpek<StartTaskHandler>({
 //          assertThat(task.id).isEqualTo(message.taskId)
         }
       }
+    }
+  }
+
+  describe("when a duplicate message arrives for a running task") {
+    val pipeline = pipeline {
+      application = "foo"
+      stage {
+        type = singleTaskStage.type
+        singleTaskStage.buildTasks(this, NoOpTaskImplementationResolver())
+        tasks.first().status = RUNNING
+      }
+    }
+    val message = StartTask(pipeline.type, pipeline.id, "foo", pipeline.stages.first().id, "1")
+
+    beforeGroup {
+      whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+    }
+
+    afterGroup(::resetMocks)
+
+    action("the handler receives a message") {
+      subject.handle(message)
+    }
+
+    it("does not start the task again") {
+      verify(repository, never()).storeStage(any())
+      verifyNoMoreInteractions(publisher)
+    }
+
+    it("only runs the task if it is not already queued") {
+      verify(queue).ensure(
+        RunTask(
+          message.executionType,
+          message.executionId,
+          "foo",
+          message.stageId,
+          message.taskId,
+          DummyTask::class.java
+        ),
+        Duration.ZERO
+      )
+      verifyNoMoreInteractions(queue)
+    }
+  }
+
+  describe("when a duplicate message arrives for a completed task") {
+    val pipeline = pipeline {
+      application = "foo"
+      stage {
+        type = singleTaskStage.type
+        singleTaskStage.buildTasks(this, NoOpTaskImplementationResolver())
+        tasks.first().status = SUCCEEDED
+      }
+    }
+    val message = StartTask(pipeline.type, pipeline.id, "foo", pipeline.stages.first().id, "1")
+
+    beforeGroup {
+      whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+    }
+
+    afterGroup(::resetMocks)
+
+    action("the handler receives a message") {
+      subject.handle(message)
+    }
+
+    it("ignores the message") {
+      verify(repository, never()).storeStage(any())
+      verifyNoMoreInteractions(queue, publisher)
     }
   }
 
