@@ -36,6 +36,8 @@ public class GlobalResourcePropertyRegistry implements ResourcePropertyRegistry 
   private final ImmutableMap<KubernetesKind, KubernetesResourceProperties> globalProperties;
   private ImmutableMap<KubernetesKind, KubernetesResourceProperties> crdProperties =
       ImmutableMap.of();
+  private ImmutableMap<KubernetesKind, KubernetesResourceProperties> apiResourceProperties =
+      ImmutableMap.of();
   private KubernetesResourceProperties defaultProperties;
 
   @Autowired
@@ -67,15 +69,37 @@ public class GlobalResourcePropertyRegistry implements ResourcePropertyRegistry 
                     h -> new KubernetesResourceProperties(h, h.versioned())));
   }
 
+  /**
+   * Updates the registry with handlers for API resources discovered via kubectl api-resources.
+   * These are registered separately from CRDs to allow for different caching strategies.
+   *
+   * @param handlers List of handlers for auto-discovered API resources
+   */
+  public void updateApiResourceProperties(List<KubernetesHandler> handlers) {
+    this.apiResourceProperties =
+        handlers.stream()
+            .collect(
+                toImmutableMap(
+                    KubernetesHandler::kind,
+                    h -> new KubernetesResourceProperties(h, h.versioned())));
+  }
+
   @Override
   @Nonnull
   public KubernetesResourceProperties get(KubernetesKind kind) {
+    // Priority order: globalProperties (built-in) > crdProperties (CRD discovery) >
+    // apiResourceProperties (kubectl api-resources) > defaultProperties (fallback)
     KubernetesResourceProperties result = globalProperties.get(kind);
     if (result != null) {
       return result;
     }
 
     result = crdProperties.get(kind);
+    if (result != null) {
+      return result;
+    }
+
+    result = apiResourceProperties.get(kind);
     if (result != null) {
       return result;
     }
@@ -87,5 +111,15 @@ public class GlobalResourcePropertyRegistry implements ResourcePropertyRegistry 
   @Nonnull
   public ImmutableCollection<KubernetesResourceProperties> values() {
     return globalProperties.values();
+  }
+
+  /**
+   * Checks if a kind has a built-in handler registered in globalProperties.
+   *
+   * @param kind The KubernetesKind to check
+   * @return true if the kind has a built-in handler, false otherwise
+   */
+  public boolean hasGlobalHandler(KubernetesKind kind) {
+    return globalProperties.containsKey(kind);
   }
 }
