@@ -21,6 +21,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import com.netflix.spinnaker.config.FiatSystemTest
 import com.netflix.spinnaker.config.TestUserRoleProviderConfig
+import com.netflix.spinnaker.fiat.config.FiatAdminConfig
 import com.netflix.spinnaker.fiat.config.FiatServerConfigurationProperties
 import com.netflix.spinnaker.fiat.model.Authorization
 import com.netflix.spinnaker.fiat.model.UserPermission
@@ -31,6 +32,7 @@ import com.netflix.spinnaker.fiat.model.resources.Resource
 import com.netflix.spinnaker.fiat.permissions.PermissionsRepository
 import com.netflix.spinnaker.fiat.permissions.PermissionsResolver
 import com.netflix.spinnaker.fiat.providers.ResourcePermissionProvider
+import com.netflix.spinnaker.fiat.providers.ResourceProvider
 import com.netflix.spinnaker.kork.web.exceptions.NotFoundException
 import org.jooq.Configuration
 import org.jooq.DSLContext
@@ -83,6 +85,12 @@ class AuthorizeControllerSpec extends Specification {
 
   @Autowired
   ResourcePermissionProvider<Application> applicationResourcePermissionProvider;
+
+  @Autowired
+  FiatAdminConfig fiatAdminConfig
+
+  @Autowired
+  ResourceProvider<Application> applicationProvider
 
   @Autowired
   List<Resource> resources;
@@ -190,6 +198,8 @@ class AuthorizeControllerSpec extends Specification {
             repository,
             permissionsResolver,
             fiatServerConfigurationProperties,
+            fiatAdminConfig,
+            applicationProvider,
             applicationResourcePermissionProvider,
             resources,
             objectMapper
@@ -220,6 +230,8 @@ class AuthorizeControllerSpec extends Specification {
             repository,
             permissionsResolver,
             fiatServerConfigurationProperties,
+            fiatAdminConfig,
+            applicationProvider,
             applicationResourcePermissionProvider,
             resources,
             objectMapper
@@ -304,6 +316,8 @@ class AuthorizeControllerSpec extends Specification {
             permissionsRepository,
             resolver,
             new FiatServerConfigurationProperties(allowPermissionResolverFallback: allowPermissionResolverFallback),
+            fiatAdminConfig,
+            applicationProvider,
             applicationResourcePermissionProvider,
             resources,
             objectMapper
@@ -345,6 +359,8 @@ class AuthorizeControllerSpec extends Specification {
         permissionsRepository,
         permissionsResolver,
         new FiatServerConfigurationProperties(defaultToUnrestrictedUser: defaultToUnrestrictedUser),
+        fiatAdminConfig,
+        applicationProvider,
         applicationResourcePermissionProvider,
         resources,
         objectMapper
@@ -380,6 +396,8 @@ class AuthorizeControllerSpec extends Specification {
             permissionsRepository,
             permissionsResolver,
             new FiatServerConfigurationProperties(restrictApplicationCreation: false),
+            fiatAdminConfig,
+            applicationProvider,
             applicationResourcePermissionProvider,
             resources,
             objectMapper
@@ -409,6 +427,8 @@ class AuthorizeControllerSpec extends Specification {
             permissionsRepository,
             permissionsResolver,
             new FiatServerConfigurationProperties(restrictApplicationCreation: true),
+            fiatAdminConfig,
+            applicationProvider,
             applicationResourcePermissionProvider,
             resources,
             objectMapper

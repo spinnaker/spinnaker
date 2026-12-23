@@ -17,6 +17,7 @@
 package com.netflix.spinnaker.fiat.permissions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -29,6 +30,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.fiat.config.AccountManagerConfig;
 import com.netflix.spinnaker.fiat.config.FiatAdminConfig;
 import com.netflix.spinnaker.fiat.model.UserPermission;
+import com.netflix.spinnaker.fiat.model.resources.Account;
 import com.netflix.spinnaker.fiat.model.resources.Application;
 import com.netflix.spinnaker.fiat.model.resources.Resource;
 import com.netflix.spinnaker.fiat.model.resources.Role;
@@ -90,5 +92,81 @@ class DefaultPermissionsResolverTest {
           perm.getApplications().stream().anyMatch(a -> a.getName().equals("app-" + userId)),
           "User " + userId + " should have app-" + userId);
     }
+  }
+
+  private static final Role ADMIN_ROLE = new Role("admins");
+  private static final Role USER_ROLE = new Role("users");
+
+  private static DefaultPermissionsResolver compactViewResolver(boolean compactView) {
+    @SuppressWarnings("unchecked")
+    ResourceProvider<Application> applicationProvider = mock(ResourceProvider.class);
+    when(applicationProvider.getAllRestricted(any(), anySet(), anyBoolean()))
+        .thenReturn(Set.of(new Application().setName("app1"), new Application().setName("app2")));
+
+    @SuppressWarnings("unchecked")
+    ResourceProvider<Account> accountProvider = mock(ResourceProvider.class);
+    when(accountProvider.getAllRestricted(any(), anySet(), anyBoolean()))
+        .thenReturn(Set.of(new Account().setName("account1")));
+
+    UserRolesProvider userRolesProvider = mock(UserRolesProvider.class);
+    when(userRolesProvider.loadRoles(any()))
+        .thenAnswer(
+            invocation -> {
+              ExternalUser user = invocation.getArgument(0);
+              return List.of("admin".equals(user.getId()) ? ADMIN_ROLE : USER_ROLE);
+            });
+
+    FiatAdminConfig fiatAdminConfig = new FiatAdminConfig();
+    fiatAdminConfig.getAdmin().setRoles(List.of("admins"));
+    fiatAdminConfig.getAdmin().setCompactView(compactView);
+
+    @SuppressWarnings("unchecked")
+    ResourceProvider<ServiceAccount> serviceAccountProvider = mock(ResourceProvider.class);
+    return new DefaultPermissionsResolver(
+        userRolesProvider,
+        serviceAccountProvider,
+        List.of(applicationProvider, accountProvider),
+        fiatAdminConfig,
+        new AccountManagerConfig(),
+        new ObjectMapper());
+  }
+
+  @Test
+  void compactViewOmitsApplicationsForAdmins() {
+    UserPermission admin = compactViewResolver(true).resolve("admin");
+
+    assertTrue(admin.isAdmin());
+    assertTrue(admin.getApplications().isEmpty());
+    assertEquals(1, admin.getAccounts().size(), "only applications are omitted");
+  }
+
+  @Test
+  void compactViewKeepsApplicationsForNonAdmins() {
+    UserPermission user = compactViewResolver(true).resolve("user");
+
+    assertFalse(user.isAdmin());
+    assertEquals(2, user.getApplications().size());
+  }
+
+  @Test
+  void adminsKeepApplicationsWhenCompactViewIsDisabled() {
+    UserPermission admin = compactViewResolver(false).resolve("admin");
+
+    assertTrue(admin.isAdmin());
+    assertEquals(2, admin.getApplications().size());
+  }
+
+  @Test
+  void compactViewOmitsApplicationsForAdminsWhenResolvingInBulk() {
+    Map<String, Collection<Role>> userToRoles =
+        Map.of("admin", List.of(ADMIN_ROLE), "user", List.of(USER_ROLE));
+
+    Map<String, UserPermission> compact = compactViewResolver(true).resolveResources(userToRoles);
+    assertTrue(compact.get("admin").getApplications().isEmpty());
+    assertEquals(1, compact.get("admin").getAccounts().size());
+    assertEquals(2, compact.get("user").getApplications().size());
+
+    Map<String, UserPermission> full = compactViewResolver(false).resolveResources(userToRoles);
+    assertEquals(2, full.get("admin").getApplications().size());
   }
 }

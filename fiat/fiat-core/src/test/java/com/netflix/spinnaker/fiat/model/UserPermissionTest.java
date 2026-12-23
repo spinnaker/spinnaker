@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.netflix.spinnaker.fiat.model.resources.Application;
 import com.netflix.spinnaker.fiat.model.resources.ArtifactAccount;
 import com.netflix.spinnaker.fiat.model.resources.Authorizable;
 import com.netflix.spinnaker.fiat.model.resources.Permissions;
@@ -84,5 +85,21 @@ class UserPermissionTest {
               assertThat(authorizable.getName()).isEqualTo("my-artifacts");
               assertThat(authorizable.getAuthorizations()).containsExactly(Authorization.READ);
             });
+  }
+
+  @Test
+  void viewCanLeaveOutApplications() {
+    UserPermission userPermission =
+        new UserPermission()
+            .setId("sherry")
+            .setAdmin(true)
+            .setApplications(Set.of(new Application().setName("app1")));
+
+    assertThat(userPermission.getView().getApplications()).hasSize(1);
+    assertThat(userPermission.getView(true).getApplications()).hasSize(1);
+
+    UserPermission.View compact = userPermission.getView(false);
+    assertThat(compact.getApplications()).isEmpty();
+    assertThat(compact.isAdmin()).isTrue();
   }
 }

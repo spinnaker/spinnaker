@@ -22,6 +22,7 @@ import com.netflix.spinnaker.fiat.config.AccountManagerConfig;
 import com.netflix.spinnaker.fiat.config.FiatAdminConfig;
 import com.netflix.spinnaker.fiat.config.UnrestrictedResourceConfig;
 import com.netflix.spinnaker.fiat.model.UserPermission;
+import com.netflix.spinnaker.fiat.model.resources.Application;
 import com.netflix.spinnaker.fiat.model.resources.Resource;
 import com.netflix.spinnaker.fiat.model.resources.Role;
 import com.netflix.spinnaker.fiat.model.resources.ServiceAccount;
@@ -136,7 +137,9 @@ public class DefaultPermissionsResolver implements PermissionsResolver {
         }
 
         if (!roles.isEmpty()) {
-          permission.addResources(provider.getAllRestricted(userId, roles, permission.isAdmin()));
+          Stream<Resource> restricted =
+              getRestricted(provider, userId, roles, permission.isAdmin());
+          permission.addResources(restricted.collect(Collectors.toList()));
         }
       } catch (ProviderException pe) {
         throw new PermissionResolutionException(
@@ -228,7 +231,7 @@ public class DefaultPermissionsResolver implements PermissionsResolver {
         .flatMap(
             provider -> {
               try {
-                return provider.getAllRestricted(userId, userRoles, isAdmin).stream();
+                return getRestricted(provider, userId, userRoles, isAdmin);
               } catch (ProviderException pe) {
                 throw new PermissionResolutionException(
                     String.format(
@@ -238,5 +241,25 @@ public class DefaultPermissionsResolver implements PermissionsResolver {
               }
             })
         .collect(Collectors.toSet());
+  }
+
+  /**
+   * Loads the restricted resources a user can access from a provider. When {@code
+   * fiat.admin.compactView} is enabled, admins get no {@link Application}s: an admin is authorized
+   * for every application regardless of what is stored, and on large installations storing, loading
+   * and serializing every application per admin is expensive.
+   */
+  @SuppressWarnings("unchecked")
+  private Stream<Resource> getRestricted(
+      ResourceProvider<? extends Resource> provider,
+      String userId,
+      Set<Role> userRoles,
+      boolean isAdmin) {
+    Stream<Resource> restricted =
+        (Stream<Resource>) provider.getAllRestricted(userId, userRoles, isAdmin).stream();
+    if (isAdmin && fiatAdminConfig.getAdmin().isCompactView()) {
+      return restricted.filter(resource -> !(resource instanceof Application));
+    }
+    return restricted;
   }
 }
