@@ -1,6 +1,7 @@
 import React from 'react';
 
 import type { IFormikStageConfigInjectedProps } from '../../FormikStageConfig';
+import { ManifestRenderers } from '../ManifestRenderers';
 import { ArtifactTypePatterns, excludeAllTypesExcept, StageArtifactSelectorDelegate } from '../../../../../artifact';
 import { StageConfigField } from '../../common/stageConfigField/StageConfigField';
 import type { IArtifact } from '../../../../../domain';
@@ -26,6 +27,11 @@ export class BakeKustomizeConfigForm extends React.Component<IFormikStageConfigI
       <div className="form-horizontal clearfix">
         <div className="container-fluid form-horizontal">
           <h4>Kustomize Options</h4>
+          {stage.templateRenderer === ManifestRenderers.KUSTOMIZE4 && (
+            <div className="alert alert-warning">
+              Kustomize 4 is deprecated and will be removed in 2027.1.x. Select KUSTOMIZE5 as the Render Engine.
+            </div>
+          )}
           <StageArtifactSelectorDelegate
             artifact={this.getInputArtifact().artifact}
             excludedArtifactTypePatterns={excludeAllTypesExcept(ArtifactTypePatterns.GIT_REPO)}
