@@ -20,6 +20,14 @@ import { ApiTokenService } from './ApiTokenService';
 import type { ICreateApiTokenModalProps } from './CreateApiTokenModal';
 import { CreateApiTokenModal, parseAllowedPipelines } from './CreateApiTokenModal';
 
+const scopeSelect = (component: ReactWrapper) => component.find('select#token-scope');
+const selectScope = (component: ReactWrapper, value: string) =>
+  scopeSelect(component).simulate('change', { target: { value } });
+const scopeValues = (component: ReactWrapper) =>
+  scopeSelect(component)
+    .find('option')
+    .map((o) => o.prop('value'));
+
 describe('parseAllowedPipelines', () => {
   it('trims, drops blank lines, and de-duplicates', () => {
     expect(parseAllowedPipelines(' sandboxBundleDeploy \n\n  \nsandboxBundleDeploy\nOther Pipeline')).toEqual([
@@ -46,9 +54,8 @@ describe('<CreateApiTokenModal/>', () => {
   afterEach(() => component.unmount());
 
   const submitButton = () => component.find('button[type="submit"]');
-  const restrictRadio = () => component.find('input[name="access-mode"]').at(1);
 
-  it('defaults to full access and omits allowedPipelines', () => {
+  it('defaults to matching user permissions and omits allowedPipelines', () => {
     const createSpy = spyOn(ApiTokenService, 'createToken').and.returnValue(new Promise(() => {}));
 
     component.find('form').simulate('submit');
@@ -58,13 +65,13 @@ describe('<CreateApiTokenModal/>', () => {
   });
 
   it('disables submit when restricted with no pipelines', () => {
-    restrictRadio().simulate('change');
+    selectScope(component, 'pipelines');
 
     expect(submitButton().prop('disabled')).toBe(true);
   });
 
   it('disables submit when a pipeline name contains a slash', () => {
-    restrictRadio().simulate('change');
+    selectScope(component, 'pipelines');
     component
       .find('textarea#token-allowed-pipelines')
       .simulate('change', { target: { value: 'app/sandboxBundleDeploy' } });
@@ -75,7 +82,7 @@ describe('<CreateApiTokenModal/>', () => {
   it('sends the parsed pipeline list when restricted', () => {
     const createSpy = spyOn(ApiTokenService, 'createToken').and.returnValue(new Promise(() => {}));
 
-    restrictRadio().simulate('change');
+    selectScope(component, 'pipelines');
     component
       .find('textarea#token-allowed-pipelines')
       .simulate('change', { target: { value: 'sandboxBundleDeploy\n sandboxBundleDeploy \n' } });
@@ -110,18 +117,15 @@ describe('<CreateApiTokenModal/> with scopes', () => {
 
   afterEach(() => component.unmount());
 
-  const scopeRadio = (name: string) => component.find(`input[name="access-mode"][value="scope:${name}"]`);
-
   it('lists each configured scope with its description', () => {
-    expect(scopeRadio('app-reader').length).toBe(1);
-    expect(scopeRadio('canary-runner').length).toBe(1);
-    expect(component.text()).toContain('Read applications');
+    expect(scopeValues(component)).toEqual(['unrestricted', 'pipelines', 'scope:app-reader', 'scope:canary-runner']);
+    expect(scopeSelect(component).text()).toContain('app-reader — Read applications');
   });
 
   it('sends the selected scope and no allowedPipelines', () => {
     const createSpy = spyOn(ApiTokenService, 'createToken').and.returnValue(new Promise(() => {}));
 
-    scopeRadio('app-reader').simulate('change');
+    selectScope(component, 'scope:app-reader');
     expect(component.find('button[type="submit"]').prop('disabled')).toBe(false);
     component.find('form').simulate('submit');
 
@@ -133,8 +137,8 @@ describe('<CreateApiTokenModal/> with scopes', () => {
   it('drops the scope when switching to pipeline restriction', () => {
     const createSpy = spyOn(ApiTokenService, 'createToken').and.returnValue(new Promise(() => {}));
 
-    scopeRadio('app-reader').simulate('change');
-    component.find('input[name="access-mode"]').at(1).simulate('change');
+    selectScope(component, 'scope:app-reader');
+    selectScope(component, 'pipelines');
     component.find('textarea#token-allowed-pipelines').simulate('change', { target: { value: 'deployToStaging' } });
     component.find('form').simulate('submit');
 
@@ -143,7 +147,7 @@ describe('<CreateApiTokenModal/> with scopes', () => {
     expect(request.allowedPipelines).toEqual(['deployToStaging']);
   });
 
-  it('sends no scope for full access', () => {
+  it('sends no scope when matching user permissions', () => {
     const createSpy = spyOn(ApiTokenService, 'createToken').and.returnValue(new Promise(() => {}));
 
     component.find('form').simulate('submit');
@@ -174,8 +178,8 @@ describe('<CreateApiTokenModal/> with permittedPipelines', () => {
   const submitButton = () => component.find('button[type="submit"]');
   const checkbox = (pipeline: string) => component.find(`input[name="permitted-pipeline"][value="${pipeline}"]`);
 
-  it('hides the full-access option, scopes and free-text input', () => {
-    expect(component.find('input[name="access-mode"]').length).toBe(0);
+  it('offers only pipelines, without unrestricted, scopes or free-text input', () => {
+    expect(scopeValues(component)).toEqual(['pipelines']);
     expect(component.find('textarea#token-allowed-pipelines').length).toBe(0);
     expect(component.find('input[name="permitted-pipeline"]').length).toBe(2);
   });
@@ -225,7 +229,6 @@ describe('<CreateApiTokenModal/> with minting limits', () => {
 
   afterEach(() => component.unmount());
 
-  const accessValues = () => component.find('input[name="access-mode"]').map((i) => i.prop('value'));
   const submitDisabled = () => component.find('button[type="submit"]').prop('disabled');
   const submit = () => {
     const createSpy = spyOn(ApiTokenService, 'createToken').and.returnValue(new Promise(() => {}));
@@ -236,7 +239,7 @@ describe('<CreateApiTokenModal/> with minting limits', () => {
   it('preselects the only permitted scope', () => {
     mountModal({ permittedPipelines: [], permittedScopes: ['app-reader'] });
 
-    expect(accessValues()).toEqual(['scope:app-reader']);
+    expect(scopeValues(component)).toEqual(['scope:app-reader']);
     expect(submitDisabled()).toBe(false);
     expect(submit().scope).toBe('app-reader');
   });
@@ -244,8 +247,9 @@ describe('<CreateApiTokenModal/> with minting limits', () => {
   it('requires a choice when several are permitted', () => {
     mountModal({ permittedPipelines: ['deployToStaging'], permittedScopes: ['app-reader'] });
 
+    expect(scopeValues(component)).toEqual(['', 'pipelines', 'scope:app-reader']);
     expect(submitDisabled()).toBe(true);
-    component.find('input[name="access-mode"][value="scope:app-reader"]').simulate('change');
+    selectScope(component, 'scope:app-reader');
     expect(submitDisabled()).toBe(false);
 
     const request = submit();
@@ -270,11 +274,16 @@ describe('<CreateApiTokenModal/> with minting limits', () => {
     const selectAccount = (value: string) =>
       component.find('select#token-sa').simulate('change', { target: { value } });
 
+    expect(scopeSelect(component).prop('disabled')).toBe(true);
+    expect(scopeValues(component)).toEqual(['']);
+    expect(submitDisabled()).toBe(true);
+
     selectAccount('svc-open');
-    expect(accessValues().length).toBe(4);
+    expect(scopeSelect(component).prop('disabled')).toBe(false);
+    expect(scopeValues(component)).toEqual(['unrestricted', 'pipelines', 'scope:app-reader', 'scope:canary-runner']);
 
     selectAccount('svc-ci');
-    expect(accessValues()).toEqual(['scope:app-reader']);
+    expect(scopeValues(component)).toEqual(['scope:app-reader']);
 
     const request = submit();
     expect(request.principalId).toBe('svc-ci');

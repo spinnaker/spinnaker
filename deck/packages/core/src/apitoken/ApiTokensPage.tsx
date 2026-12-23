@@ -142,7 +142,7 @@ export function ApiTokensPage({
     );
   };
 
-  const formatAccess = ({ allowedPipelines, scope }: IApiToken) => {
+  const formatScope = ({ allowedPipelines, principalType, scope }: IApiToken) => {
     if (scope) {
       const configured = scopes?.find((s) => s.name === scope);
       const missing = scopes !== null && !configured;
@@ -160,7 +160,11 @@ export function ApiTokensPage({
       );
     }
     if (!allowedPipelines) {
-      return <span className="text-muted">Full</span>;
+      return (
+        <span className="text-muted">
+          {principalType === 'SERVICE_ACCOUNT' ? 'Matches service account permissions' : 'Matches user permissions'}
+        </span>
+      );
     }
     return (
       <span title="Can only trigger these pipelines and check execution status">
@@ -203,7 +207,7 @@ export function ApiTokensPage({
               <th>Name</th>
               {context === 'serviceAccount' && <th>Service Account</th>}
               <th>Created By</th>
-              <th>Access</th>
+              <th>Scope</th>
               <th>Expires</th>
               <th>Last Used</th>
               <th className="ApiTokensPage-actions-column" />
@@ -219,7 +223,7 @@ export function ApiTokensPage({
                   </td>
                 )}
                 <td>{t.createdByUserId}</td>
-                <td>{formatAccess(t)}</td>
+                <td>{formatScope(t)}</td>
                 <td>{formatExpiry(t.expiresAt)}</td>
                 <td>
                   {t.lastUsedAt ? (
@@ -378,7 +382,7 @@ export function ApiTokensPage({
                         <tr>
                           <th>Name</th>
                           <th>User</th>
-                          <th>Access</th>
+                          <th>Scope</th>
                           <th>Expires</th>
                           <th>Last Used</th>
                           <th className="ApiTokensPage-actions-column" />
@@ -389,7 +393,7 @@ export function ApiTokensPage({
                           <tr key={t.id}>
                             <td>{t.name}</td>
                             <td>{t.principalId}</td>
-                            <td>{formatAccess(t)}</td>
+                            <td>{formatScope(t)}</td>
                             <td>{formatExpiry(t.expiresAt)}</td>
                             <td>
                               {t.lastUsedAt ? (

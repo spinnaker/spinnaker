@@ -20,7 +20,7 @@ import { Modal } from '../presentation/modal';
 
 export type TokenContext = 'user' | 'serviceAccount';
 
-type AccessChoice = { kind: 'full' } | { kind: 'pipelines' } | { kind: 'scope'; scope: string };
+type AccessChoice = { kind: 'unrestricted' } | { kind: 'pipelines' } | { kind: 'scope'; scope: string };
 
 const accessChoiceKey = (choice: AccessChoice) => (choice.kind === 'scope' ? `scope:${choice.scope}` : choice.kind);
 
@@ -79,7 +79,7 @@ export function CreateApiTokenModal({
   const [useForever, setUseForever] = useState(true);
   const [customExpiry, setCustomExpiry] = useState('');
   const [selectedSA, setSelectedSA] = useState('');
-  const [accessChoice, setAccessChoice] = useState<AccessChoice>({ kind: 'full' });
+  const [accessChoice, setAccessChoice] = useState<AccessChoice>({ kind: 'unrestricted' });
   const [allowedPipelinesText, setAllowedPipelinesText] = useState('');
   const [checkedPipelines, setCheckedPipelines] = useState<Set<string>>(new Set());
   const [serviceAccounts, setServiceAccounts] = useState<IApiTokenServiceAccount[]>(serviceAccountsProp ?? []);
@@ -99,11 +99,15 @@ export function CreateApiTokenModal({
   const permittedPipelines = isLimited ? pipelineLimit ?? [] : undefined;
   const offeredScopes = (scopes ?? []).filter((s) => !isLimited || (scopeLimit ?? []).includes(s.name));
 
-  const choices: AccessChoice[] = [
-    ...(isLimited ? [] : [{ kind: 'full' } as const]),
-    ...(!permittedPipelines || permittedPipelines.length > 0 ? [{ kind: 'pipelines' } as const] : []),
-    ...offeredScopes.map((s) => ({ kind: 'scope', scope: s.name } as const)),
-  ];
+  /** Limits depend on the service account, so nothing can be offered until one is selected. */
+  const needsAccount = context === 'serviceAccount' && !account;
+  const choices: AccessChoice[] = needsAccount
+    ? []
+    : [
+        ...(isLimited ? [] : [{ kind: 'unrestricted' } as const]),
+        ...(!permittedPipelines || permittedPipelines.length > 0 ? [{ kind: 'pipelines' } as const] : []),
+        ...offeredScopes.map((s) => ({ kind: 'scope', scope: s.name } as const)),
+      ];
   // A limit can rule out the current choice, e.g. after picking a different service account. Fall back
   // only when one choice is left; otherwise the user has to pick.
   const choice =
@@ -133,6 +137,22 @@ export function CreateApiTokenModal({
         .catch(() => setError('Failed to load service accounts'));
     }
   }, [context, serviceAccountsProp]);
+
+  const choiceLabel = (c: AccessChoice) => {
+    if (c.kind === 'unrestricted') {
+      return context === 'serviceAccount' ? 'Match service account permissions' : 'Match my permissions';
+    }
+    if (c.kind === 'pipelines') return 'Only trigger specific pipelines';
+    const description = offeredScopes.find((s) => s.name === c.scope)?.description;
+    return description ? `${c.scope} — ${description}` : c.scope;
+  };
+
+  const handleScopeChange = (key: string) => {
+    const next = choices.find((c) => accessChoiceKey(c) === key);
+    if (next) {
+      setAccessChoice(next);
+    }
+  };
 
   const toggleCheckedPipeline = (pipeline: string) => {
     setCheckedPipelines((prev) => {
@@ -256,6 +276,77 @@ export function CreateApiTokenModal({
             </div>
           )}
 
+          <div className={`form-group${restrictToPipelines && pipelineError ? ' has-error' : ''}`}>
+            <label htmlFor="token-scope">Scope</label>
+            <select
+              id="token-scope"
+              className="form-control"
+              value={choice ? accessChoiceKey(choice) : ''}
+              onChange={(e) => handleScopeChange(e.target.value)}
+              disabled={choices.length === 0}
+              required
+            >
+              {!choice && <option value="">— select a scope —</option>}
+              {choices.map((c) => (
+                <option key={accessChoiceKey(c)} value={accessChoiceKey(c)}>
+                  {choiceLabel(c)}
+                </option>
+              ))}
+            </select>
+            <span className="help-block text-muted">
+              {needsAccount
+                ? 'Select a service account to see its scopes.'
+                : choices.length === 0
+                ? 'No permitted scopes are available. Reload the page or contact a Spinnaker administrator.'
+                : !choice
+                ? 'Choose what the token can do.'
+                : restrictToPipelines && permittedPipelines
+                ? 'The token can only trigger the pipelines selected below and check the status of executions.'
+                : restrictToPipelines
+                ? 'The token can only trigger these pipelines and check the status of executions. It still needs execute permission on each application.'
+                : selectedScope
+                ? `The token can only make the requests the ${selectedScope.name} scope allows, and still needs the matching Spinnaker permissions.`
+                : context === 'serviceAccount'
+                ? "The token has the service account's Spinnaker permissions, with no further limits."
+                : 'The token has your Spinnaker permissions, with no further limits.'}
+            </span>
+            {restrictToPipelines && permittedPipelines && (
+              <>
+                {permittedPipelines.map((p) => (
+                  <div className="checkbox" key={p}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        name="permitted-pipeline"
+                        value={p}
+                        checked={checkedPipelines.has(p)}
+                        onChange={() => toggleCheckedPipeline(p)}
+                      />
+                      <code>{p}</code>
+                    </label>
+                  </div>
+                ))}
+                {pipelineError && <span className="help-block">{pipelineError}</span>}
+              </>
+            )}
+            {restrictToPipelines && !permittedPipelines && (
+              <>
+                <textarea
+                  id="token-allowed-pipelines"
+                  aria-label="Allowed pipelines"
+                  className="form-control"
+                  rows={3}
+                  placeholder={'One pipeline name per line, e.g.\ndeployToStaging'}
+                  value={allowedPipelinesText}
+                  onChange={(e) => setAllowedPipelinesText(e.target.value)}
+                />
+                <span className="help-block">
+                  {pipelineError ?? 'Names are case-sensitive and match that pipeline name in any application.'}
+                </span>
+              </>
+            )}
+          </div>
+
           <div className="form-group">
             <label>Expiry</label>
             <div>
@@ -298,103 +389,6 @@ export function CreateApiTokenModal({
                 onChange={(e) => setCustomExpiry(e.target.value)}
                 required
               />
-            )}
-          </div>
-
-          <div className={`form-group${restrictToPipelines && pipelineError ? ' has-error' : ''}`}>
-            <label>Access</label>
-            {(!isLimited || offeredScopes.length > 0) && (
-              <div>
-                {!isLimited && (
-                  <label style={{ fontWeight: 'normal', marginRight: 16 }}>
-                    <input
-                      type="radio"
-                      name="access-mode"
-                      style={{ marginRight: 6 }}
-                      checked={choice?.kind === 'full'}
-                      onChange={() => setAccessChoice({ kind: 'full' })}
-                    />
-                    Full access
-                  </label>
-                )}
-                {(!permittedPipelines || permittedPipelines.length > 0) && (
-                  <label style={{ fontWeight: 'normal' }}>
-                    <input
-                      type="radio"
-                      name="access-mode"
-                      style={{ marginRight: 6 }}
-                      checked={restrictToPipelines}
-                      onChange={() => setAccessChoice({ kind: 'pipelines' })}
-                    />
-                    Only trigger specific pipelines
-                  </label>
-                )}
-                {offeredScopes.map((s) => (
-                  <div className="radio" key={s.name}>
-                    <label>
-                      <input
-                        type="radio"
-                        name="access-mode"
-                        value={`scope:${s.name}`}
-                        checked={selectedScope?.name === s.name}
-                        onChange={() => setAccessChoice({ kind: 'scope', scope: s.name })}
-                      />
-                      Limit to <code>{s.name}</code>
-                      {s.description && <span className="text-muted"> — {s.description}</span>}
-                    </label>
-                  </div>
-                ))}
-              </div>
-            )}
-            <span className="help-block text-muted">
-              {choices.length === 0
-                ? 'No permitted access options are available. Reload the page or contact a Spinnaker administrator.'
-                : !choice
-                ? 'Choose what the token can do.'
-                : restrictToPipelines && permittedPipelines
-                ? 'The token can only trigger the pipelines selected below and check the status of executions.'
-                : restrictToPipelines
-                ? 'The token can only trigger these pipelines and check the status of executions. It still needs execute permission on each application.'
-                : selectedScope
-                ? `The token can only make the requests the ${selectedScope.name} scope allows, and still needs the matching Spinnaker permissions.`
-                : context === 'serviceAccount'
-                ? 'The token can do anything the service account can.'
-                : 'The token can do anything you can.'}
-            </span>
-            {restrictToPipelines && permittedPipelines && (
-              <>
-                {permittedPipelines.map((p) => (
-                  <div className="checkbox" key={p}>
-                    <label>
-                      <input
-                        type="checkbox"
-                        name="permitted-pipeline"
-                        value={p}
-                        checked={checkedPipelines.has(p)}
-                        onChange={() => toggleCheckedPipeline(p)}
-                      />
-                      <code>{p}</code>
-                    </label>
-                  </div>
-                ))}
-                {pipelineError && <span className="help-block">{pipelineError}</span>}
-              </>
-            )}
-            {restrictToPipelines && !permittedPipelines && (
-              <>
-                <textarea
-                  id="token-allowed-pipelines"
-                  aria-label="Allowed pipelines"
-                  className="form-control"
-                  rows={3}
-                  placeholder={'One pipeline name per line, e.g.\ndeployToStaging'}
-                  value={allowedPipelinesText}
-                  onChange={(e) => setAllowedPipelinesText(e.target.value)}
-                />
-                <span className="help-block">
-                  {pipelineError ?? 'Names are case-sensitive and match that pipeline name in any application.'}
-                </span>
-              </>
             )}
           </div>
         </Modal.Body>
