@@ -450,7 +450,7 @@ class ApiTokenControllerTest {
     }
 
     @Test
-    @DisplayName("scoped-rule user may not mint a full-access token — 403")
+    @DisplayName("scoped-rule user may not mint an unrestricted token — 403")
     void scopedUserCannotMintFullAccess() throws Exception {
       setCurrentScopedUser();
 
@@ -626,7 +626,7 @@ class ApiTokenControllerTest {
     }
 
     @Test
-    @DisplayName("a service account no rule names can still have a full-access token")
+    @DisplayName("a service account no rule names can still have an unrestricted token")
     void unnamedServiceAccountIsUnrestricted() throws Exception {
       setCurrentAdminWithLimitedServiceAccount();
 

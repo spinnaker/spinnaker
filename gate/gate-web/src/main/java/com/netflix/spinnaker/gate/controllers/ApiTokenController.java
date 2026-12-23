@@ -355,8 +355,7 @@ public class ApiTokenController {
       return;
     }
     if (allowedPipelines == null) {
-      throw new AccessDeniedException(
-          "This token may not have full access; " + describeLimits(policy));
+      throw new AccessDeniedException("This token must be limited; " + describeLimits(policy));
     }
     List<String> disallowed =
         allowedPipelines.stream()
