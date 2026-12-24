@@ -42,6 +42,8 @@ export interface IExecution extends IOrchestratedItem {
   rootExecutionId?: string;
   parent?: IParentSummary;
   hydrator?: Promise<IExecution>;
+  /** set by the transformer when the stages' requisiteStageRefIds form a cycle, so their phases could not be resolved */
+  unresolvableStageDependencies?: boolean;
 }
 
 export interface IExecutionGroup {

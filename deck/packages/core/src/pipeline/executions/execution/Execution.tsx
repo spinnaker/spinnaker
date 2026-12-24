@@ -24,6 +24,7 @@ import type { IRouterInjectedProps } from '../../../navigation/routerContext';
 import { stateChangeSuccess$, withRouter } from '../../../navigation/routerContext';
 import type { IOverridableProps } from '../../../overrideRegistry';
 import { overridableComponent } from '../../../overrideRegistry';
+import { SpinErrorBoundary } from '../../../presentation/SpinErrorBoundary';
 import { Tooltip } from '../../../presentation/Tooltip';
 import { ExecutionState } from '../../../state';
 import { ExecutionCancellationReason } from '../../status/ExecutionCancellationReason';
@@ -528,7 +529,9 @@ export class ExecutionComponent extends React.PureComponent<
 
         {showingDetails && (
           <div className="execution-graph">
-            <PipelineGraph execution={execution} onNodeClick={this.handleNodeClick} viewState={viewState} />
+            <SpinErrorBoundary category="execution-pipeline-graph">
+              <PipelineGraph execution={execution} onNodeClick={this.handleNodeClick} viewState={viewState} />
+            </SpinErrorBoundary>
           </div>
         )}
         {showingDetails && (!standalone || execution.id === stateParams.executionId) && (

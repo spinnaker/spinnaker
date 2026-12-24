@@ -186,6 +186,7 @@ export class ExecutionsTransformer {
   private static applyPhasesAndLink(execution: IExecution, stageMap: Dictionary<IStage>): void {
     const stages = execution.stages;
     let allPhasesResolved = true;
+    let progressed = false;
 
     stages.forEach((stage) => {
       let phaseResolvable = true;
@@ -193,6 +194,7 @@ export class ExecutionsTransformer {
       // if there are no dependencies or it's a synthetic stage, set it to 0
       if (stage.phase === undefined && !stage.requisiteStageRefIds.length) {
         stage.phase = phase;
+        progressed = true;
       } else {
         stage.requisiteStageRefIds.forEach((parentId) => {
           const parent = stageMap[parentId];
@@ -203,6 +205,9 @@ export class ExecutionsTransformer {
           }
         });
         if (phaseResolvable) {
+          if (stage.phase === undefined) {
+            progressed = true;
+          }
           stage.phase = phase + 1;
         } else {
           allPhasesResolved = false;
@@ -211,6 +216,18 @@ export class ExecutionsTransformer {
     });
     execution.stages = sortBy(stages, 'phase', 'refId');
     if (!allPhasesResolved) {
+      if (!progressed) {
+        // A pass that resolves no stage means the remaining stages depend on each other in a cycle.
+        // Flag the execution and give those stages phase 0 so the rest of the transform can run.
+        stages.forEach((stage) => {
+          if (stage.phase === undefined) {
+            stage.phase = 0;
+          }
+        });
+        execution.stages = sortBy(stages, 'phase', 'refId');
+        execution.unresolvableStageDependencies = true;
+        return;
+      }
       this.applyPhasesAndLink(execution, stageMap);
     }
   }

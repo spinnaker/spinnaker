@@ -59,6 +59,7 @@ describe('ExecutionGroup', () => {
 
   function renderGroup(
     options: {
+      application?: Application;
       group?: IExecutionGroup;
       includes?: boolean;
       onSuccess?: Mock;
@@ -77,7 +78,7 @@ describe('ExecutionGroup', () => {
     const rendered = renderWithRouter(
       <DeckRuntimeContext.Provider value={runtime}>
         <ExecutionGroupComponent
-          application={application}
+          application={options.application ?? application}
           deckRuntimeServices={runtime.services}
           group={options.group ?? group}
           parent={null}
@@ -153,5 +154,65 @@ describe('ExecutionGroup', () => {
     expect(container.querySelector('.execution-group')).toHaveClass('showing-details');
     expect(screen.getByText('Status:')).toBeVisible();
     expect(CollapsibleSectionStateCache.setExpanded).toHaveBeenCalledWith('section-key', true);
+  });
+
+  describe('circular stage dependencies', () => {
+    const cyclicPipeline = {
+      ...pipeline,
+      stages: [
+        { refId: '1', name: 'Bake', type: 'bake', requisiteStageRefIds: ['2'] },
+        { refId: '2', name: 'Deploy', type: 'wait', requisiteStageRefIds: ['1'] },
+      ],
+    } as IPipeline;
+    const applicationWithCyclicConfig = {
+      ...application,
+      pipelineConfigs: { data: [cyclicPipeline] },
+    } as Application;
+    const flaggedExecution = { ...execution, unresolvableStageDependencies: true } as IExecution;
+    // Executions are only rendered straight away for the group that holds the execution in the route
+    const showingExecution = { includes: true, stateParams: { executionId: 'execution-id' } };
+
+    it('warns above the executions when only the pipeline configuration has a cycle', () => {
+      renderGroup({
+        ...showingExecution,
+        application: applicationWithCyclicConfig,
+        group: { ...group, executions: [execution] },
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        "This pipeline's configuration contains a circular stage dependency.",
+      );
+      expect(screen.getByText('Status:')).toBeVisible();
+    });
+
+    it('replaces the executions with an error when all of them are flagged and the configuration has a cycle', () => {
+      renderGroup({
+        ...showingExecution,
+        application: applicationWithCyclicConfig,
+        group: { ...group, executions: [flaggedExecution] },
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent('There was an error loading executions for this pipeline.');
+      expect(screen.getByRole('alert')).toHaveTextContent('The pipeline contains a circular dependency between stages');
+      expect(screen.queryByText('Status:')).not.toBeInTheDocument();
+    });
+
+    it('says the configuration is valid when all executions are flagged but the configuration has no cycle', () => {
+      renderGroup({ ...showingExecution, group: { ...group, executions: [flaggedExecution] } });
+
+      expect(screen.getByRole('alert')).toHaveTextContent('There was an error loading executions for this pipeline.');
+      expect(screen.getByRole('alert')).toHaveTextContent('The current pipeline configuration appears to be valid');
+      expect(screen.queryByText('Status:')).not.toBeInTheDocument();
+    });
+
+    it('renders the executions without an alert when only some of them are flagged', () => {
+      renderGroup({
+        ...showingExecution,
+        group: { ...group, executions: [execution, { ...flaggedExecution, id: 'flagged-execution-id' }] },
+      });
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getAllByText('Status:')).toHaveLength(2);
+    });
   });
 });
