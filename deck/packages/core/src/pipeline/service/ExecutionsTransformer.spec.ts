@@ -466,4 +466,61 @@ describe('ExecutionTransformerService', function () {
       expect(execution.deploymentTargets).toEqual(['prod', 'test']);
     });
   });
+
+  describe('circular stage dependencies', () => {
+    it('flags the execution instead of recursing forever when two stages reference each other', () => {
+      const execution = ({
+        stages: [
+          { id: 'a', refId: 'a', name: 'stageA', requisiteStageRefIds: ['b'] },
+          { id: 'b', refId: 'b', name: 'stageB', requisiteStageRefIds: ['a'] },
+        ],
+      } as unknown) as IExecution;
+
+      expect(() => ExecutionsTransformer.transformExecution({} as Application, execution)).not.toThrow();
+      expect(execution.unresolvableStageDependencies).toBe(true);
+      expect(execution.stages.map((stage) => stage.phase)).toEqual([0, 0]);
+    });
+
+    it('flags only the execution with the cycle', () => {
+      const healthyExecution = ({
+        stages: [
+          { id: '1', refId: '1', name: 'bake', requisiteStageRefIds: [] },
+          { id: '2', refId: '2', name: 'deploy', requisiteStageRefIds: ['1'] },
+        ],
+      } as unknown) as IExecution;
+      const cyclicExecution = ({
+        stages: [
+          { id: 'a', refId: 'a', name: 'stageA', requisiteStageRefIds: ['c'] },
+          { id: 'b', refId: 'b', name: 'stageB', requisiteStageRefIds: ['a'] },
+          { id: 'c', refId: 'c', name: 'stageC', requisiteStageRefIds: ['b'] },
+        ],
+      } as unknown) as IExecution;
+
+      ExecutionsTransformer.transformExecution({} as Application, healthyExecution);
+      ExecutionsTransformer.transformExecution({} as Application, cyclicExecution);
+
+      expect(healthyExecution.unresolvableStageDependencies).toBeUndefined();
+      expect(healthyExecution.stages.map((stage) => stage.phase)).toEqual([0, 1]);
+      expect(healthyExecution.stageSummaries.length).toBe(2);
+
+      expect(cyclicExecution.unresolvableStageDependencies).toBe(true);
+      expect(cyclicExecution.stageSummaries.length).toBe(3);
+    });
+
+    it('flags the execution when a root stage sits alongside a cycle', () => {
+      const execution = ({
+        stages: [
+          { id: 'root', refId: 'root', name: 'root', requisiteStageRefIds: [] },
+          { id: 'x', refId: 'x', name: 'x', requisiteStageRefIds: ['root', 'z'] },
+          { id: 'y', refId: 'y', name: 'y', requisiteStageRefIds: ['x'] },
+          { id: 'z', refId: 'z', name: 'z', requisiteStageRefIds: ['y'] },
+        ],
+      } as unknown) as IExecution;
+
+      expect(() => ExecutionsTransformer.transformExecution({} as Application, execution)).not.toThrow();
+      expect(execution.unresolvableStageDependencies).toBe(true);
+      expect(execution.stages.every((stage) => stage.phase !== undefined)).toBe(true);
+      expect(execution.stageSummaries.length).toBe(4);
+    });
+  });
 });
