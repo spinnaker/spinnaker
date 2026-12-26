@@ -84,6 +84,8 @@ public class AuthConfig {
                   .permitAll()
                   .requestMatchers(PermissionRevokingLogoutSuccessHandler.LOGGED_OUT_URL)
                   .permitAll()
+                  .requestMatchers(HttpMethod.GET, "/auth/denied")
+                  .permitAll()
                   .requestMatchers("/auth/user")
                   .permitAll()
                   .requestMatchers("/plugins/deck/**")

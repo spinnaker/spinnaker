@@ -25,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.web.authentication.logout.LogoutSuccessHandler;
 import org.springframework.security.web.authentication.logout.SimpleUrlLogoutSuccessHandler;
 import org.springframework.stereotype.Component;
@@ -47,13 +48,18 @@ public class PermissionRevokingLogoutSuccessHandler
   public void onLogoutSuccess(
       HttpServletRequest request, HttpServletResponse response, Authentication authentication)
       throws IOException, ServletException {
-    if (authentication != null) {
-      var principal = authentication.getPrincipal();
-      if (principal instanceof UserDetails) {
-        var username = ((UserDetails) principal).getUsername();
-        authenticationService.logout(username);
-      }
-    }
+    revokePermissions(authentication);
     delegate.onLogoutSuccess(request, response, authentication);
+  }
+
+  public void revokePermissions(Authentication authentication) {
+    if (authentication == null) {
+      return;
+    }
+    if (authentication.getPrincipal() instanceof UserDetails user) {
+      authenticationService.logout(user.getUsername());
+    } else if (authentication.getPrincipal() instanceof OidcUser user) {
+      authenticationService.logout(user.getName());
+    }
   }
 }

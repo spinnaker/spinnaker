@@ -18,6 +18,7 @@ package com.netflix.spinnaker.gate.security.oauth2;
 
 import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.config.BearerTokenSessions;
+import com.netflix.spinnaker.gate.config.PermissionRevokingLogoutSuccessHandler;
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig;
 import com.netflix.spinnaker.gate.security.UserProfileMapping;
 import java.time.Duration;
@@ -29,6 +30,7 @@ import lombok.EqualsAndHashCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.restclient.RestTemplateBuilder;
@@ -39,6 +41,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -47,6 +50,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
+import org.springframework.security.oauth2.client.oidc.web.logout.OidcClientInitiatedLogoutSuccessHandler;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
@@ -100,13 +104,30 @@ public class OAuth2SsoConfig {
   @Bean
   // ManagedDeliverySchemaEndpointConfiguration#schemaSecurityFilterChain should go first
   @Order(3)
-  SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception {
+  SecurityFilterChain securityFilterChain(
+      HttpSecurity httpSecurity,
+      PermissionRevokingLogoutSuccessHandler permissions,
+      @Value("${services.deck.base-url:}") String deckBaseUrl)
+      throws Exception {
     authConfig.configure(httpSecurity);
     String registrationId = getFirstRegistrationId();
     HttpSessionRequestCache requestCache = new HttpSessionRequestCache();
     requestCache.setMatchingRequestParameterName(null);
 
+    var oidcLogout = new OidcClientInitiatedLogoutSuccessHandler(clientRegistrationRepository);
+    oidcLogout.setDefaultTargetUrl(PermissionRevokingLogoutSuccessHandler.LOGGED_OUT_URL);
+    if (!deckBaseUrl.isBlank()) {
+      oidcLogout.setPostLogoutRedirectUri(deckBaseUrl);
+    }
+
     httpSecurity
+        .logout(
+            logout ->
+                logout.logoutSuccessHandler(
+                    (request, response, authentication) -> {
+                      permissions.revokePermissions(authentication);
+                      oidcLogout.onLogoutSuccess(request, response, authentication);
+                    }))
         .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
         .requestCache(cache -> cache.requestCache(requestCache))
         .oauth2Login(
@@ -122,6 +143,13 @@ public class OAuth2SsoConfig {
                         + registrationId);
               }
               oauth2
+                  .failureHandler(
+                      (request, response, exception) -> {
+                        String reason =
+                            exception instanceof BadCredentialsException ? "denied" : "error";
+                        response.sendRedirect(
+                            request.getContextPath() + "/auth/denied?reason=" + reason);
+                      })
                   .userInfoEndpoint(
                       userInfo ->
                           userInfo

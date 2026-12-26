@@ -11,6 +11,7 @@ interface IAuthResponse {
   roles?: string[];
   canMintApiTokens?: boolean;
   isAdmin?: boolean;
+  redirectOnLogout?: boolean;
 }
 
 export interface IAuthenticationHttpClient {
@@ -45,17 +46,22 @@ export class AuthenticationInitializer {
     );
   }
 
+  private static setAuthenticatedUser(response: IAuthResponse): void {
+    AuthenticationService.setAuthenticatedUser({
+      name: response.username,
+      authenticated: false,
+      roles: response.roles,
+      canMintApiTokens: response.canMintApiTokens,
+      isAdmin: response.isAdmin,
+      redirectOnLogout: response.redirectOnLogout,
+    });
+  }
+
   private static checkForReauthentication(visibilityWatch: Subscription): void {
     this.get(SETTINGS.authEndpoint)
       .then((response) => {
         if (this.visibilityWatch === visibilityWatch && response.username) {
-          AuthenticationService.setAuthenticatedUser({
-            name: response.username,
-            authenticated: false,
-            roles: response.roles,
-            canMintApiTokens: response.canMintApiTokens,
-            isAdmin: response.isAdmin,
-          });
+          this.setAuthenticatedUser(response);
           this.userLoggedOut = false;
           this.visibilityWatch?.unsubscribe();
           this.visibilityWatch = null;
@@ -99,13 +105,7 @@ export class AuthenticationInitializer {
           return false;
         }
 
-        AuthenticationService.setAuthenticatedUser({
-          name: response.username,
-          authenticated: false,
-          roles: response.roles,
-          canMintApiTokens: response.canMintApiTokens,
-          isAdmin: response.isAdmin,
-        });
+        this.setAuthenticatedUser(response);
         return true;
       })
       .catch(() => {
@@ -123,13 +123,7 @@ export class AuthenticationInitializer {
       this.get(SETTINGS.authEndpoint)
         .then((response) => {
           if (response.username) {
-            AuthenticationService.setAuthenticatedUser({
-              name: response.username,
-              authenticated: false,
-              roles: response.roles,
-              canMintApiTokens: response.canMintApiTokens,
-              isAdmin: response.isAdmin,
-            });
+            this.setAuthenticatedUser(response);
             this.userLoggedOut = false;
           } else {
             this.loginNotification();
@@ -139,8 +133,18 @@ export class AuthenticationInitializer {
     }
   }
 
+  public static logoutRedirect(): void {
+    window.location.href = `${SETTINGS.gateUrl}/auth/logout`;
+  }
+
   public static logOut(): void {
     if (!this.userLoggedOut) {
+      // Provider logout needs a top-level navigation so the browser sends the SSO cookies.
+      if (AuthenticationService.getAuthenticatedUser().redirectOnLogout) {
+        this.logoutRedirect();
+        return;
+      }
+
       const config = {
         headers: { 'Content-Type': 'text/plain' },
         transformResponse: (response: string) => response,

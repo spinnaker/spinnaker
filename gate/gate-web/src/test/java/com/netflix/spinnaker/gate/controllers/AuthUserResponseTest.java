@@ -27,12 +27,24 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.ldap.userdetails.InetOrgPerson;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.DefaultOAuth2AuthenticatedPrincipal;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 
 class AuthUserResponseTest {
 
   private static AuthUserResponse from(Authentication authentication) {
     return AuthUserResponse.from(authentication, List.of(), false, false, null, null);
+  }
+
+  @Test
+  void requestsBrowserLogoutForOidcSessions() {
+    var token = OidcIdToken.withTokenValue("id-token").subject("alice").build();
+    var user = new DefaultOidcUser(List.of(), token);
+    var authentication = new OAuth2AuthenticationToken(user, user.getAuthorities(), "keycloak");
+
+    assertThat(from(authentication).redirectOnLogout()).isTrue();
   }
 
   @Test
@@ -47,6 +59,7 @@ class AuthUserResponseTest {
     AuthUserResponse response =
         from(new UsernamePasswordAuthenticationToken(principal, "", authorities));
 
+    assertThat(response.redirectOnLogout()).isFalse();
     assertThat(response.username()).isEqualTo("jdoe");
     assertThat(response.email()).isEqualTo("jdoe@example.com");
     assertThat(response.firstName()).isEqualTo("Jane");

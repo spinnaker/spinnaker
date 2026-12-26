@@ -5,6 +5,7 @@ export interface IUser {
   lastAuthenticated?: number;
   canMintApiTokens?: boolean;
   isAdmin?: boolean;
+  redirectOnLogout?: boolean;
 }
 
 const defaultUser: IUser = {
@@ -31,6 +32,7 @@ export class AuthenticationService {
       this.user.lastAuthenticated = new Date().getTime();
       this.user.roles = authenticatedUser.roles;
       this.user.canMintApiTokens = authenticatedUser.canMintApiTokens ?? false;
+      this.user.redirectOnLogout = authenticatedUser.redirectOnLogout ?? false;
       this.user.isAdmin = authenticatedUser.isAdmin ?? false;
     }
 

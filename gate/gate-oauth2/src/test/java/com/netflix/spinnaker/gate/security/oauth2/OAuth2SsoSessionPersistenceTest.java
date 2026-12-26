@@ -19,6 +19,7 @@ package com.netflix.spinnaker.gate.security.oauth2;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.netflix.spinnaker.fiat.shared.FiatClientConfigurationProperties;
@@ -33,6 +34,8 @@ import com.sun.net.httpserver.HttpServer;
 import jakarta.servlet.http.HttpServletResponse;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -46,12 +49,15 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.FilterChainProxy;
 import org.springframework.security.web.SecurityFilterChain;
@@ -115,6 +121,77 @@ class OAuth2SsoSessionPersistenceTest {
                 AuthConfig.class,
                 OAuth2BeanConfiguration.class,
                 OAuth2SsoConfig.class));
+  }
+
+  @Test
+  void oidcLogoutRevokesTheMappedUserAndRedirectsToTheProvider() {
+    sessionPersistenceRunner()
+        .withPropertyValues("services.deck.base-url=https://deck.example.com/")
+        .run(
+            ctx -> {
+              var proxy = new FilterChainProxy(ctx.getBean(SecurityFilterChain.class));
+              var token =
+                  OidcIdToken.withTokenValue("id-token")
+                      .subject("provider-id")
+                      .claim("preferred_username", "alice")
+                      .build();
+              var user = new DefaultOidcUser(List.of(), token, "preferred_username");
+              var context = SecurityContextHolder.createEmptyContext();
+              context.setAuthentication(
+                  new OAuth2AuthenticationToken(user, user.getAuthorities(), "github"));
+              var session = new MockHttpSession();
+              session.setAttribute(
+                  HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
+              var request = new MockHttpServletRequest("GET", "/api/v1/auth/logout");
+              request.setContextPath("/api/v1");
+              request.setSession(session);
+              var response = new MockHttpServletResponse();
+
+              proxy.doFilter(request, response, (req, res) -> {});
+
+              assertThat(session.isInvalid()).isTrue();
+              verify(ctx.getBean(AuthenticationService.class)).logout("alice");
+              assertThat(response.getRedirectedUrl())
+                  .startsWith("https://example.com/logout?")
+                  .contains(
+                      "id_token_hint=id-token",
+                      "post_logout_redirect_uri=https://deck.example.com/");
+            });
+  }
+
+  @Test
+  void logoutWithoutAnOidcSessionStaysLocal() {
+    sessionPersistenceRunner()
+        .run(
+            ctx -> {
+              var proxy = new FilterChainProxy(ctx.getBean(SecurityFilterChain.class));
+              var response = new MockHttpServletResponse();
+              proxy.doFilter(
+                  new MockHttpServletRequest("GET", "/auth/logout"), response, (req, res) -> {});
+              assertThat(response.getRedirectedUrl()).isEqualTo("/auth/loggedOut");
+            });
+  }
+
+  @Test
+  void invalidCallbackStopsAtAnAnonymousPageUnderTheGateContextPath() {
+    sessionPersistenceRunner()
+        .run(
+            ctx -> {
+              var proxy = new FilterChainProxy(ctx.getBean(SecurityFilterChain.class));
+              var callback = new MockHttpServletRequest("GET", "/api/v1/login/oauth2/code/github");
+              callback.setContextPath("/api/v1");
+              var response = new MockHttpServletResponse();
+              proxy.doFilter(callback, response, (req, res) -> {});
+              assertThat(response.getRedirectedUrl()).isEqualTo("/api/v1/auth/denied?reason=error");
+
+              var denied = new MockHttpServletRequest("GET", "/api/v1/auth/denied");
+              denied.setContextPath("/api/v1");
+              var page = new MockHttpServletResponse();
+              proxy.doFilter(
+                  denied, page, (req, res) -> ((HttpServletResponse) res).setStatus(403));
+              assertThat(page.getStatus()).isEqualTo(403);
+              assertThat(page.getRedirectedUrl()).isNull();
+            });
   }
 
   @Test
@@ -306,6 +383,8 @@ class OAuth2SsoSessionPersistenceTest {
               .authorizationUri("https://example.com/oauth/authorize")
               .tokenUri("https://example.com/oauth/token")
               .userInfoUri("http://127.0.0.1:" + USER_INFO_PORT.get() + "/userinfo")
+              .providerConfigurationMetadata(
+                  Map.of("end_session_endpoint", "https://example.com/logout"))
               .clientName("Test")
               .build();
       return new InMemoryClientRegistrationRepository(registration);

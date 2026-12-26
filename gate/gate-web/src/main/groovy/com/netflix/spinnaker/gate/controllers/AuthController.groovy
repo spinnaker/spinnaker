@@ -128,6 +128,17 @@ class AuthController {
     return permissionService.getServiceAccountsForApplication(authentication?.name, appName)
   }
 
+  @Operation(summary = "Show login failure", hidden = true)
+  @RequestMapping(value = "/denied", method = RequestMethod.GET)
+  ResponseEntity<String> denied(@RequestParam(name = "reason", required = false) String reason) {
+    String message = reason == "denied" ?
+        "This account is not authorized to access Spinnaker. Sign out of your identity provider to switch accounts, or contact your administrator." :
+        "Spinnaker could not complete sign-in. Please try again or contact your administrator."
+    return ResponseEntity.status(403).contentType(MediaType.TEXT_HTML).body(
+        """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Spinnaker sign-in</title></head>
+        <body><h1>Sign-in failed</h1><p>${message}</p></body></html>""".toString())
+  }
+
   @Operation(summary = "Get logged out message")
   @RequestMapping(value = "/loggedOut", method = RequestMethod.GET)
   ResponseEntity<String> loggedOut() {

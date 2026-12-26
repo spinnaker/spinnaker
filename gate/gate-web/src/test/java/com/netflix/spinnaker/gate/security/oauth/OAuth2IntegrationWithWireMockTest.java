@@ -19,6 +19,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
@@ -45,6 +46,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
 /**
@@ -66,6 +68,7 @@ import org.springframework.web.client.RestTemplate;
       "spring.security.oauth2.client.registration.github.client-id=client-id",
       "spring.security.oauth2.client.registration.github.client-secret=client-secret",
       "spring.security.oauth2.client.registration.github.scope=user,email",
+      "spring.security.oauth2.client.registration.userInfoRequirements.type=User",
       "spring.security.oauth2.client.registration.userInfoMapping.email=email",
       "spring.security.oauth2.client.registration.userInfoMapping.firstName=firstname",
       "spring.security.oauth2.client.registration.userInfoMapping.lastName=name",
@@ -119,6 +122,38 @@ public class OAuth2IntegrationWithWireMockTest {
   @BeforeEach
   public void setUp(TestInfo testInfo) {
     System.out.println("--------------- Test " + testInfo.getDisplayName());
+  }
+
+  @Test
+  void rejectedUserSeesAnAccessDeniedPageAfterOneAuthorization() throws Exception {
+    githubMockServer.stubFor(
+        WireMock.get(urlPathEqualTo("/login/oauth/authorize"))
+            .willReturn(WireMock.aResponse().withTransformers("redirect-with-state")));
+    githubMockServer.stubFor(
+        WireMock.get(urlPathEqualTo("/login/oauth/user"))
+            .willReturn(
+                WireMock.okJson(
+                    """
+                    {"login":"rejected","type":"Bot"}
+                    """)));
+
+    // Use a fresh cookie store so another test's successful login cannot skip authorization.
+    try (var client = HttpClients.createDefault()) {
+      var browser = new RestTemplate(new HttpComponentsClientHttpRequestFactory(client));
+      var headers = new HttpHeaders();
+      headers.set(HttpHeaders.ACCEPT, "text/html");
+      var failure =
+          assertThrows(
+              HttpClientErrorException.Forbidden.class,
+              () ->
+                  browser.exchange(
+                      "http://localhost:" + appPort + "/testOAuth2Api",
+                      HttpMethod.GET,
+                      new HttpEntity<>(headers),
+                      String.class));
+      assertThat(failure.getResponseBodyAsString()).contains("not authorized to access Spinnaker");
+      githubMockServer.verify(1, getRequestedFor(urlPathEqualTo("/login/oauth/authorize")));
+    }
   }
 
   @Test

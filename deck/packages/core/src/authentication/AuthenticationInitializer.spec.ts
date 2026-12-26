@@ -36,6 +36,19 @@ describe('AuthenticationInitializer', function () {
     SETTINGS.resetToOriginal();
   });
 
+  it('navigates to Gate for provider logout without making a background request', async () => {
+    const http = mockHttpClient();
+    http.expectGET(SETTINGS.authEndpoint).respond(200, { username: 'joe', redirectOnLogout: true });
+    const redirect = vi.spyOn(AuthenticationInitializer, 'logoutRedirect').mockReturnValue(undefined);
+
+    const authentication = AuthenticationInitializer.authenticateUser();
+    await http.flush();
+    await authentication;
+    AuthenticationInitializer.logOut();
+
+    expect(redirect).toHaveBeenCalledTimes(1);
+  });
+
   describe('authenticateUser', () => {
     it('keeps an unstubbed authentication request fail-closed without using fetch', async () => {
       const client = RequestBuilder.defaultHttpClient as FailClosedHttpClient;

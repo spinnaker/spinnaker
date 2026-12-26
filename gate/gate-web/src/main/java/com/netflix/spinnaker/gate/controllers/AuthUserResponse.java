@@ -27,6 +27,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.ldap.userdetails.InetOrgPerson;
 import org.springframework.security.oauth2.core.OAuth2AuthenticatedPrincipal;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 
 /**
  * Explicit response shape for {@code GET /auth/user}, replacing the prior reflection-derived {@code
@@ -47,6 +48,7 @@ public record AuthUserResponse(
     boolean enabled,
     boolean isAdmin,
     boolean canMintApiTokens,
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean redirectOnLogout,
     // Lifetime fields are omitted (not nulled) when api-tokens are disabled, matching legacy.
     @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxUserTokenLifetimeDays,
     @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxServiceAccountTokenLifetimeDays) {
@@ -98,6 +100,7 @@ public record AuthUserResponse(
         details == null || details.isEnabled(),
         isAdmin,
         canMintApiTokens,
+        principal instanceof OidcUser,
         maxUserTokenLifetimeDays,
         maxServiceAccountTokenLifetimeDays);
   }
