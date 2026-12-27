@@ -19,6 +19,7 @@ package com.netflix.spinnaker.gate.security.oauth2;
 import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.config.BearerTokenSessions;
 import com.netflix.spinnaker.gate.config.PermissionRevokingLogoutSuccessHandler;
+import com.netflix.spinnaker.gate.security.LogoutRedirectPolicy;
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig;
 import com.netflix.spinnaker.gate.security.UserProfileMapping;
 import java.time.Duration;
@@ -56,6 +57,7 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -102,11 +104,31 @@ public class OAuth2SsoConfig {
   }
 
   @Bean
+  LogoutRedirectPolicy oidcLogoutRedirectPolicy() {
+    return authentication -> {
+      if (!(authentication instanceof OAuth2AuthenticationToken token)
+          || !(token.getPrincipal() instanceof OidcUser)) {
+        return false;
+      }
+      ClientRegistration registration =
+          clientRegistrationRepository.findByRegistrationId(
+              token.getAuthorizedClientRegistrationId());
+      if (registration == null) {
+        return false;
+      }
+      Object endpoint =
+          registration.getProviderDetails().getConfigurationMetadata().get("end_session_endpoint");
+      return endpoint != null && !endpoint.toString().isBlank();
+    };
+  }
+
+  @Bean
   // ManagedDeliverySchemaEndpointConfiguration#schemaSecurityFilterChain should go first
   @Order(3)
   SecurityFilterChain securityFilterChain(
       HttpSecurity httpSecurity,
       PermissionRevokingLogoutSuccessHandler permissions,
+      LogoutRedirectPolicy logoutRedirectPolicy,
       @Value("${services.deck.base-url:}") String deckBaseUrl)
       throws Exception {
     authConfig.configure(httpSecurity);
@@ -125,7 +147,16 @@ public class OAuth2SsoConfig {
             logout ->
                 logout.logoutSuccessHandler(
                     (request, response, authentication) -> {
-                      permissions.revokePermissions(authentication);
+                      if (!logoutRedirectPolicy.requiresRedirect(authentication)) {
+                        permissions.onLogoutSuccess(request, response, authentication);
+                        return;
+                      }
+                      try {
+                        permissions.revokePermissions(authentication);
+                      } catch (RuntimeException e) {
+                        // The local session is already gone. Still terminate the provider session.
+                        log.warn("Failed to revoke Fiat permissions during OIDC logout", e);
+                      }
                       oidcLogout.onLogoutSuccess(request, response, authentication);
                     }))
         .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())

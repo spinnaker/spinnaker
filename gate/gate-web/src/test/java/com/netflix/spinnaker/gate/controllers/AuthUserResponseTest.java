@@ -17,7 +17,9 @@
 package com.netflix.spinnaker.gate.controllers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
+import com.netflix.spinnaker.gate.services.PermissionService;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -35,16 +37,20 @@ import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 class AuthUserResponseTest {
 
   private static AuthUserResponse from(Authentication authentication) {
-    return AuthUserResponse.from(authentication, List.of(), false, false, null, null);
+    return AuthUserResponse.from(authentication, List.of(), false, false, false, null, null);
   }
 
   @Test
-  void requestsBrowserLogoutForOidcSessions() {
+  void usesTheProviderLogoutDecisionForOidcSessions() {
     var token = OidcIdToken.withTokenValue("id-token").subject("alice").build();
     var user = new DefaultOidcUser(List.of(), token);
     var authentication = new OAuth2AuthenticationToken(user, user.getAuthorities(), "keycloak");
 
-    assertThat(from(authentication).redirectOnLogout()).isTrue();
+    var controller = new AuthController(null, null, null);
+    controller.setPermissionService(mock(PermissionService.class));
+    assertThat(controller.user(authentication).redirectOnLogout()).isFalse();
+    controller.setLogoutRedirectPolicy(current -> current == authentication);
+    assertThat(controller.user(authentication).redirectOnLogout()).isTrue();
   }
 
   @Test

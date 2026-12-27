@@ -3,6 +3,7 @@ import { Subscription } from 'rxjs';
 import { AuthenticationInitializer } from './AuthenticationInitializer';
 import { AuthenticationService } from './AuthenticationService';
 import { initializeAuthentication, resetAuthenticationRuntime } from './authentication.module';
+import { LoggedOutModal } from './LoggedOutModal';
 import { RequestBuilder } from '../api/ApiService';
 import { FailClosedHttpClient, mockHttpClient } from '../api/mock/mockHttpSupport';
 import { SETTINGS } from '../config/settings';
@@ -47,6 +48,28 @@ describe('AuthenticationInitializer', function () {
     AuthenticationInitializer.logOut();
 
     expect(redirect).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the logout modal when Gate does not request provider navigation', async () => {
+    const http = mockHttpClient();
+    http.expectGET(SETTINGS.authEndpoint).respond(200, { username: 'joe' });
+    const redirect = vi.spyOn(AuthenticationInitializer, 'logoutRedirect').mockReturnValue(undefined);
+    const modal = vi.spyOn(LoggedOutModal, 'show').mockResolvedValue(undefined);
+
+    const authentication = AuthenticationInitializer.authenticateUser();
+    await http.flush();
+    await authentication;
+    http.expectGET(`${SETTINGS.gateUrl}/auth/logout`).respond(200, 'Logged out');
+    try {
+      AuthenticationInitializer.logOut();
+      await http.flush();
+
+      expect(redirect).not.toHaveBeenCalled();
+      expect(modal).toHaveBeenCalledTimes(1);
+      expect(AuthenticationService.getAuthenticatedUser().authenticated).toBe(false);
+    } finally {
+      (AuthenticationInitializer as any).userLoggedOut = false;
+    }
   });
 
   describe('authenticateUser', () => {

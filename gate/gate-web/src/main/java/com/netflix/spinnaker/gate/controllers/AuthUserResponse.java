@@ -27,7 +27,6 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.ldap.userdetails.InetOrgPerson;
 import org.springframework.security.oauth2.core.OAuth2AuthenticatedPrincipal;
-import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 
 /**
  * Explicit response shape for {@code GET /auth/user}, replacing the prior reflection-derived {@code
@@ -63,6 +62,7 @@ public record AuthUserResponse(
       Collection<String> roles,
       boolean isAdmin,
       boolean canMintApiTokens,
+      boolean redirectOnLogout,
       Integer maxUserTokenLifetimeDays,
       Integer maxServiceAccountTokenLifetimeDays) {
     Object principal = authentication.getPrincipal();
@@ -100,7 +100,7 @@ public record AuthUserResponse(
         details == null || details.isEnabled(),
         isAdmin,
         canMintApiTokens,
-        principal instanceof OidcUser,
+        redirectOnLogout,
         maxUserTokenLifetimeDays,
         maxServiceAccountTokenLifetimeDays);
   }

@@ -16,6 +16,7 @@
 
 package com.netflix.spinnaker.gate.controllers
 
+import com.netflix.spinnaker.gate.security.LogoutRedirectPolicy
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenService
 import com.netflix.spinnaker.gate.services.PermissionService
@@ -67,6 +68,9 @@ class AuthController {
   SessionService sessionService
 
   @Autowired(required = false)
+  LogoutRedirectPolicy logoutRedirectPolicy
+
+  @Autowired(required = false)
   ApiTokenProperties apiTokenProperties
 
   @Autowired(required = false)
@@ -106,6 +110,7 @@ class AuthController {
         roles,
         isAdmin,
         canMintApiTokens,
+        logoutRedirectPolicy?.requiresRedirect(authentication) ?: false,
         maxUserTokenLifetimeDays,
         maxServiceAccountTokenLifetimeDays)
   }

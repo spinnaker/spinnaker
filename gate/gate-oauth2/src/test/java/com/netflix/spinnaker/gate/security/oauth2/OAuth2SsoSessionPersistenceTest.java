@@ -18,6 +18,7 @@ package com.netflix.spinnaker.gate.security.oauth2;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -28,6 +29,7 @@ import com.netflix.spinnaker.fiat.shared.FiatStatus;
 import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.config.PermissionRevokingLogoutSuccessHandler;
 import com.netflix.spinnaker.gate.config.RequestMatcherProvider;
+import com.netflix.spinnaker.gate.security.LogoutRedirectPolicy;
 import com.netflix.spinnaker.gate.services.AuthenticationService;
 import com.netflix.spinnaker.kork.dynamicconfig.DynamicConfigService;
 import com.sun.net.httpserver.HttpServer;
@@ -125,6 +127,20 @@ class OAuth2SsoSessionPersistenceTest {
 
   @Test
   void oidcLogoutRevokesTheMappedUserAndRedirectsToTheProvider() {
+    verifyOidcLogout("github", false, true);
+  }
+
+  @Test
+  void oidcLogoutStillRedirectsWhenFiatFails() {
+    verifyOidcLogout("github", true, true);
+  }
+
+  @Test
+  void oidcLogoutWithoutAnEndSessionEndpointKeepsDeckOnTheLocalFlow() {
+    verifyOidcLogout("local", false, false);
+  }
+
+  private void verifyOidcLogout(String registrationId, boolean fiatFails, boolean redirect) {
     sessionPersistenceRunner()
         .withPropertyValues("services.deck.base-url=https://deck.example.com/")
         .run(
@@ -137,8 +153,17 @@ class OAuth2SsoSessionPersistenceTest {
                       .build();
               var user = new DefaultOidcUser(List.of(), token, "preferred_username");
               var context = SecurityContextHolder.createEmptyContext();
-              context.setAuthentication(
-                  new OAuth2AuthenticationToken(user, user.getAuthorities(), "github"));
+              var authentication =
+                  new OAuth2AuthenticationToken(user, user.getAuthorities(), registrationId);
+              context.setAuthentication(authentication);
+              assertThat(ctx.getBean(LogoutRedirectPolicy.class).requiresRedirect(authentication))
+                  .isEqualTo(redirect);
+              var service = ctx.getBean(AuthenticationService.class);
+              if (fiatFails) {
+                doThrow(new IllegalStateException("Fiat unavailable"))
+                    .when(service)
+                    .logout("alice");
+              }
               var session = new MockHttpSession();
               session.setAttribute(
                   HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
@@ -150,7 +175,11 @@ class OAuth2SsoSessionPersistenceTest {
               proxy.doFilter(request, response, (req, res) -> {});
 
               assertThat(session.isInvalid()).isTrue();
-              verify(ctx.getBean(AuthenticationService.class)).logout("alice");
+              verify(service).logout("alice");
+              if (!redirect) {
+                assertThat(response.getRedirectedUrl()).isEqualTo("/api/v1/auth/loggedOut");
+                return;
+              }
               assertThat(response.getRedirectedUrl())
                   .startsWith("https://example.com/logout?")
                   .contains(
@@ -387,7 +416,12 @@ class OAuth2SsoSessionPersistenceTest {
                   Map.of("end_session_endpoint", "https://example.com/logout"))
               .clientName("Test")
               .build();
-      return new InMemoryClientRegistrationRepository(registration);
+      var local =
+          ClientRegistration.withClientRegistration(registration)
+              .registrationId("local")
+              .providerConfigurationMetadata(Map.of())
+              .build();
+      return new InMemoryClientRegistrationRepository(registration, local);
     }
   }
 }
