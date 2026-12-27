@@ -62,7 +62,10 @@ class EcsLoadbalancerCacheClientSpec extends Specification {
       loadBalancerArn: 'arn',
       loadBalancerType: loadBalancerType,
       cloudProvider: EcsCloudProvider.ID,
-      listeners: [],
+      listeners: [[port: 80, defaultActions: [[type: "authenticate-oidc", authenticateOidcConfig: [clientId: 'public-id']],
+                                             [type: "forward", targetGroupName: "default"]],
+                   rules: [[priority: "10", conditions: [[field: "path-pattern", values: ["/api/*"]]],
+                            actions: [[type: "forward", targetGroupName: "api"]]]]]],
       scheme: 'scheme',
       availabilityZones: [],
       ipAddressType: 'ipv4',
@@ -79,6 +82,8 @@ class EcsLoadbalancerCacheClientSpec extends Specification {
 
     def attributes = objectMapper.convertValue(givenEcsLoadbalancer, Map)
     attributes[dnsNameKey] = attributes.remove('dnsname')
+    attributes.listeners[0].rules[0].actions[0].authenticateOidcConfig = [clientSecret: 'secret']
+    attributes.listeners[0].defaultActions[0].authenticateOidcConfig.clientSecret = 'default-secret'
     def relations = [targetGroups: [targetGroupKey]]
 
     when:

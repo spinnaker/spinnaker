@@ -21,9 +21,9 @@ import com.netflix.spinnaker.clouddriver.ecs.EcsCloudProvider;
 import com.netflix.spinnaker.clouddriver.model.LoadBalancer;
 import com.netflix.spinnaker.clouddriver.model.LoadBalancerServerGroup;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.Data;
-import software.amazon.awssdk.services.elasticloadbalancingv2.model.Listener;
 
 @Data
 public class EcsLoadBalancerCache implements LoadBalancer {
@@ -33,7 +33,7 @@ public class EcsLoadBalancerCache implements LoadBalancer {
   private String loadBalancerArn;
   private String loadBalancerType;
   private String cloudProvider = EcsCloudProvider.ID;
-  private List<Listener> listeners;
+  private List<Map<String, Object>> listeners;
   private String scheme;
   private List<String> availabilityZones;
   private String ipAddressType;

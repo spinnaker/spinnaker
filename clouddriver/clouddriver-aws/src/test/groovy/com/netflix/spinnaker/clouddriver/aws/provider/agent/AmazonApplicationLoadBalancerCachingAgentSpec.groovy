@@ -1,6 +1,8 @@
 package com.netflix.spinnaker.clouddriver.aws.provider.agent
 
 import software.amazon.awssdk.services.elasticloadbalancingv2.ElasticLoadBalancingV2Client
+import software.amazon.awssdk.services.elasticloadbalancingv2.model.DescribeRulesResponse
+import software.amazon.awssdk.services.elasticloadbalancingv2.model.Rule
 import software.amazon.awssdk.services.elasticloadbalancingv2.model.DescribeListenersResponse
 import software.amazon.awssdk.services.elasticloadbalancingv2.model.DescribeLoadBalancersResponse
 import software.amazon.awssdk.services.elasticloadbalancingv2.model.DescribeTagsResponse
@@ -62,6 +64,24 @@ class AmazonApplicationLoadBalancerCachingAgentSpec extends Specification {
     }
 
     new AmazonApplicationLoadBalancerCachingAgent(cloud, client, creds, region, AwsObjectMapperFactory.createConfigured().registerModule(new AwsSdkV2Module()), new SimpleMeterRegistry(), filter)
+  }
+
+  void "fetches all pages of listener rules"() {
+    given:
+    def lb = LoadBalancer.builder().loadBalancerArn('lb').build()
+    def listener = Listener.builder().listenerArn('listener').build()
+    def first = Rule.builder().priority('1').build()
+    def second = Rule.builder().priority('2').build()
+    def client = Mock(ElasticLoadBalancingV2Client)
+
+    when:
+    def associations = agent.buildListenerAssociations(client, [lb])
+
+    then:
+    1 * client.describeListeners(_) >> DescribeListenersResponse.builder().listeners(listener).build()
+    1 * client.describeRules({ it.marker() == null }) >> DescribeRulesResponse.builder().rules(first).nextMarker('next').build()
+    1 * client.describeRules({ it.marker() == 'next' }) >> DescribeRulesResponse.builder().rules(second).build()
+    associations.listenerToRules[listener] == [first, second]
   }
 
   void "should filter by tags"() {
