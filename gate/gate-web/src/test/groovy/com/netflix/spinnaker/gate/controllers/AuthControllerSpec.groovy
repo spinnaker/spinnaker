@@ -23,11 +23,18 @@ import com.netflix.spinnaker.gate.security.apitoken.ApiTokenService
 import com.netflix.spinnaker.gate.security.apitoken.MintingPolicy
 import com.netflix.spinnaker.gate.services.PermissionService
 import com.netflix.spinnaker.gate.services.SessionService
-import com.netflix.spinnaker.security.User
+import org.springframework.security.core.Authentication
 import spock.lang.Specification
 import spock.lang.Unroll
 
 class AuthControllerSpec extends Specification {
+  private Authentication alice() {
+    Stub(Authentication) {
+      getName() >> "alice@example.com"
+      isAuthenticated() >> true
+    }
+  }
+
   @Unroll
   def "should validate redirectUrl against deckBaseUrl or redirectHostPattern"() {
     given:
@@ -78,7 +85,7 @@ class AuthControllerSpec extends Specification {
     controller.apiTokenProperties = properties
 
     when:
-    def response = controller.user(new User(username: "alice@example.com"))
+    def response = controller.user(alice())
 
     then:
     response.maxUserTokenLifetimeDays() == expectedUserCap
@@ -102,7 +109,7 @@ class AuthControllerSpec extends Specification {
     controller.apiTokenProperties = null
 
     when:
-    def response = controller.user(new User(username: "alice@example.com"))
+    def response = controller.user(alice())
 
     then:
     response.maxUserTokenLifetimeDays() == null
@@ -124,7 +131,7 @@ class AuthControllerSpec extends Specification {
     }
 
     when:
-    def response = controller.user(new User(username: "alice@example.com"))
+    def response = controller.user(alice())
 
     then:
     response.canMintApiTokens() == expectedCanMint

@@ -96,8 +96,10 @@ public class ApiTokenController {
 
   @Operation(summary = "List the scopes a token can be limited to")
   @GetMapping("/scopes")
-  public List<Map<String, String>> listScopes(@Parameter(hidden = true) @SpinnakerUser User user) {
-    requireAuthenticated(user);
+  public List<Map<String, String>> listScopes(
+      @Parameter(hidden = true) @CurrentSecurityContext(expression = "authentication")
+          Authentication authentication) {
+    requireAuthenticated(authentication);
     return apiTokenScopes.all().stream()
         .map(scope -> Map.of("name", scope.name(), "description", scope.description()))
         .collect(Collectors.toList());

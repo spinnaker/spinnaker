@@ -57,7 +57,6 @@ public class ApiTokenScopes {
 
   public ApiTokenScopes(Map<String, ScopeDefinition> definitions) {
     PathPatternParser parser = new PathPatternParser();
-    parser.setMatchOptionalTrailingSeparator(false);
     parser.setCaseSensitive(true);
 
     List<String> errors = new ArrayList<>();
@@ -136,7 +135,15 @@ public class ApiTokenScopes {
     if (method == null || method.isBlank() || !method.equals(method.trim())) {
       return null;
     }
-    return HttpMethod.resolve(method.toUpperCase(Locale.ROOT));
+    // HttpMethod.valueOf accepts any token in current Spring, including methods this config
+    // rejects. Only the standard methods are valid here.
+    String normalized = method.toUpperCase(Locale.ROOT);
+    for (HttpMethod candidate : HttpMethod.values()) {
+      if (candidate.name().equals(normalized)) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   /** Returns a reason the path is unacceptable, or {@code null} if it is valid. */
