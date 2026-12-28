@@ -129,6 +129,7 @@ public class ApiTokenProperties {
   @Data
   public static class ScopedMintingRule {
     private List<String> roles = new ArrayList<>();
+
     /** Names from {@link #scopes}. */
     private List<String> allowedScopes = new ArrayList<>();
   }
