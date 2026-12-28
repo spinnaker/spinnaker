@@ -80,6 +80,7 @@ class ApiTokenRateLimiterTest {
     config.setLearning(false);
     config.getUsers().setRead(new Limit(5, 60));
     config.getUsers().setWrite(new Limit(2, 60));
+    config.getServiceAccounts().setEnabled(true);
     config.getServiceAccounts().setRead(new Limit(6, 60));
     config.getServiceAccounts().setWrite(new Limit(3, 60));
     logs.start();
@@ -92,11 +93,13 @@ class ApiTokenRateLimiterTest {
   }
 
   @Test
-  void isDisabledAndLearningByDefault() {
+  void defaultsAreDisabledLearningAndUsersOnly() {
     ApiTokenProperties.RateLimit defaults = new ApiTokenProperties().getRateLimit();
 
     assertThat(defaults.isEnabled()).isFalse();
     assertThat(defaults.isLearning()).isTrue();
+    assertThat(defaults.getUsers().isEnabled()).isTrue();
+    assertThat(defaults.getServiceAccounts().isEnabled()).isFalse();
     assertThatCode(() -> limiter(defaults, jedisPool)).doesNotThrowAnyException();
   }
 
@@ -166,6 +169,16 @@ class ApiTokenRateLimiterTest {
     call(limiter, "POST", "bob", "unknown");
 
     assertThat(call(limiter, "POST", "bob", "unknown").getStatus()).isEqualTo(429);
+  }
+
+  @Test
+  void serviceAccountsAreLimitedWhenEnabled() throws Exception {
+    ApiTokenRateLimiter limiter = limiter();
+    for (int i = 0; i < 3; i++) {
+      assertAllowed(call(limiter, "POST", "ci", SERVICE_ACCOUNT));
+    }
+
+    assertThat(call(limiter, "POST", "ci", SERVICE_ACCOUNT).getStatus()).isEqualTo(429);
   }
 
   @Test

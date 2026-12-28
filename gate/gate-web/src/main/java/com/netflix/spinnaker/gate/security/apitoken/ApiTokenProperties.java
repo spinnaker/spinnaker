@@ -66,14 +66,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *       read: { capacity: 300, rate-seconds: 60 }
  *       write: { capacity: 10, rate-seconds: 60 }
  *     service-accounts:
- *       enabled: true
- *       read: { capacity: 1200, rate-seconds: 60 }
- *       write: { capacity: 60, rate-seconds: 60 }
+ *       enabled: false
  *     overrides:
- *       - principal: ci-reader@example.com
- *         read: { capacity: 3000, rate-seconds: 60 }
- *       - principal: deployer@example.com
- *         exempt: true
+ *       - principal: power-user@example.com
+ *         write: { capacity: 30, rate-seconds: 60 }
  * </pre>
  */
 @Data
@@ -229,14 +225,15 @@ public class ApiTokenProperties {
     private boolean learning = true;
 
     /** Limits for each user, shared by all of their tokens. */
-    private PrincipalLimits users = new PrincipalLimits(new Limit(300, 60), new Limit(10, 60));
+    private PrincipalLimits users =
+        new PrincipalLimits(true, new Limit(300, 60), new Limit(10, 60));
 
     /**
-     * Limits for each service account, shared by all of its tokens. Set {@code enabled: false} to
-     * exempt every service account.
+     * Limits for each service account, shared by all of its tokens. Service accounts are exempt
+     * unless {@code enabled} is set to {@code true}.
      */
     private PrincipalLimits serviceAccounts =
-        new PrincipalLimits(new Limit(1200, 60), new Limit(60, 60));
+        new PrincipalLimits(false, new Limit(1200, 60), new Limit(60, 60));
 
     /**
      * Different limits for named principals. Ignored for principals whose type has limits disabled.
@@ -255,7 +252,8 @@ public class ApiTokenProperties {
     /** Applies to all other requests, such as pipeline triggers. */
     private Limit write;
 
-    PrincipalLimits(Limit read, Limit write) {
+    PrincipalLimits(boolean enabled, Limit read, Limit write) {
+      this.enabled = enabled;
       this.read = read;
       this.write = write;
     }

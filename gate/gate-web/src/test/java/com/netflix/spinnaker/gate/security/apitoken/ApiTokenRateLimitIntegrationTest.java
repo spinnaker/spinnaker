@@ -65,7 +65,6 @@ import redis.clients.jedis.JedisPool;
       "api-tokens.rate-limit.learning=false",
       "api-tokens.rate-limit.users.read.capacity=3",
       "api-tokens.rate-limit.users.write.capacity=1",
-      "api-tokens.rate-limit.service-accounts.enabled=false",
       "api-tokens.rate-limit.overrides[0].principal=vip@example.com",
       "api-tokens.rate-limit.overrides[0].write.capacity=2",
     })
@@ -138,8 +137,8 @@ class ApiTokenRateLimitIntegrationTest {
   }
 
   @Test
-  @DisplayName("service accounts are not limited when their limits are disabled")
-  void serviceAccountsCanBeExempt() {
+  @DisplayName("service accounts are not limited by default")
+  void serviceAccountsAreExemptByDefault() {
     String token = mint("1", "ci@example.com", "SERVICE_ACCOUNT", null);
 
     for (int i = 0; i < 5; i++) {
