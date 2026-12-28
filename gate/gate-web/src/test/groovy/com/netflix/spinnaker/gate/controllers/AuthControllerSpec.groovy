@@ -19,13 +19,22 @@ package com.netflix.spinnaker.gate.controllers
 
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenMode
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties
+import com.netflix.spinnaker.gate.security.apitoken.ApiTokenService
+import com.netflix.spinnaker.gate.security.apitoken.MintingPolicy
 import com.netflix.spinnaker.gate.services.PermissionService
 import com.netflix.spinnaker.gate.services.SessionService
-import com.netflix.spinnaker.security.User
+import org.springframework.security.core.Authentication
 import spock.lang.Specification
 import spock.lang.Unroll
 
 class AuthControllerSpec extends Specification {
+  private Authentication alice() {
+    Stub(Authentication) {
+      getName() >> "alice@example.com"
+      isAuthenticated() >> true
+    }
+  }
+
   @Unroll
   def "should validate redirectUrl against deckBaseUrl or redirectHostPattern"() {
     given:
@@ -76,7 +85,7 @@ class AuthControllerSpec extends Specification {
     controller.apiTokenProperties = properties
 
     when:
-    def response = controller.user(new User(username: "alice@example.com"))
+    def response = controller.user(alice())
 
     then:
     response.maxUserTokenLifetimeDays() == expectedUserCap
@@ -100,11 +109,38 @@ class AuthControllerSpec extends Specification {
     controller.apiTokenProperties = null
 
     when:
-    def response = controller.user(new User(username: "alice@example.com"))
+    def response = controller.user(alice())
 
     then:
     response.maxUserTokenLifetimeDays() == null
     response.maxServiceAccountTokenLifetimeDays() == null
     !response.canMintApiTokens()
+    response.apiTokenAllowedScopes() == null
+  }
+
+  @Unroll
+  def "user() reports minting limits only for restricted minters (#description)"() {
+    given:
+    def controller = new AuthController(null, null, Mock(SessionService))
+    controller.permissionService = Stub(PermissionService) {
+      getRoles(_) >> []
+      isAdmin(_) >> false
+    }
+    controller.apiTokenService = Stub(ApiTokenService) {
+      mintingPolicyFor(_) >> policy
+    }
+
+    when:
+    def response = controller.user(alice())
+
+    then:
+    response.canMintApiTokens() == expectedCanMint
+    response.apiTokenAllowedScopes() == expectedScopes
+
+    where:
+    description    | policy                                     || expectedCanMint | expectedScopes
+    "restricted"   | MintingPolicy.restrictedTo(["app-reader"]) || true            | ["app-reader"]
+    "unrestricted" | MintingPolicy.UNRESTRICTED                 || true            | null
+    "none"         | MintingPolicy.NONE                         || false           | null
   }
 }

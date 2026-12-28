@@ -17,6 +17,7 @@
 package com.netflix.spinnaker.gate.security.apitoken;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.List;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -31,6 +32,11 @@ import lombok.NoArgsConstructor;
  *   {prefix}:id:{uuid}           → JSON (same object)
  *   {prefix}:principal:{TYPE}:{id} → SET of token UUIDs
  * </pre>
+ *
+ * <p>Gate versions that predate {@link #scopes} ignore it and rewrite the record without it when
+ * updating {@link #lastUsedAt}. A restricted token used through such a Gate becomes permanently
+ * unrestricted. Mint restricted tokens only once every Gate runs a version that knows this field,
+ * and do not roll back past it while any exist.
  */
 @Data
 @NoArgsConstructor
@@ -63,4 +69,30 @@ public class TokenRecord {
    * the other fields so all Gate instances share the same throttle state.
    */
   private String lastFiatCheckAt;
+
+  /**
+   * Names of the {@link ApiTokenProperties#getScopes() operator-defined scopes} this token is
+   * limited to. Absent means unrestricted; when present, {@link ApiTokenScopeEnforcer} allows only
+   * requests that at least one of these scopes allows, as currently configured.
+   */
+  private List<String> scopes;
+
+  /**
+   * Restrictions written by pre-release builds, replaced by {@link #scopes}. Never set by this
+   * version. They are kept so that such a token is denied rather than treated as unrestricted.
+   */
+  private Object scope;
+
+  /** See {@link #scope}. */
+  private Object allowedPipelines;
+
+  /** Whether the token carries a restriction the current version no longer supports. */
+  public boolean hasRetiredRestriction() {
+    return scope != null || allowedPipelines != null;
+  }
+
+  /** Whether the token is limited to less than its principal's permissions. */
+  public boolean hasRestriction() {
+    return scopes != null || hasRetiredRestriction();
+  }
 }

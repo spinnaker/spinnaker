@@ -32,7 +32,7 @@ import org.springframework.security.oauth2.core.DefaultOAuth2AuthenticatedPrinci
 class AuthUserResponseTest {
 
   private static AuthUserResponse from(Authentication authentication) {
-    return AuthUserResponse.from(authentication, List.of(), false, false, null, null);
+    return AuthUserResponse.from(authentication, List.of(), false, false, null, null, null);
   }
 
   @Test

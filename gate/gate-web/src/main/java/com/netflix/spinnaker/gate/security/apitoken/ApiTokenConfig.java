@@ -50,8 +50,16 @@ public class ApiTokenConfig {
   public ApiTokenService apiTokenService(
       RedisApiTokenRepository redisApiTokenRepository,
       PermissionService permissionService,
-      ApiTokenProperties properties) {
+      ApiTokenProperties properties,
+      ApiTokenScopes apiTokenScopes) {
+    ApiTokenMintingRules.validate(properties, apiTokenScopes);
     return new ApiTokenService(redisApiTokenRepository, permissionService, properties);
+  }
+
+  /** Throws on invalid {@code api-tokens.scopes} so a misconfigured Gate fails to start. */
+  @Bean
+  public ApiTokenScopes apiTokenScopes(ApiTokenProperties properties) {
+    return new ApiTokenScopes(properties.getScopes());
   }
 
   /**
@@ -66,13 +74,15 @@ public class ApiTokenConfig {
       ApiTokenService apiTokenService,
       PermissionService permissionService,
       FiatPermissionEvaluator permissionEvaluator,
-      AllowedAccountsSupport allowedAccountsSupport) {
+      AllowedAccountsSupport allowedAccountsSupport,
+      ApiTokenScopes apiTokenScopes) {
     return new ApiTokenAuthenticationFilter(
         properties,
         apiTokenService,
         permissionService,
         permissionEvaluator,
-        allowedAccountsSupport);
+        allowedAccountsSupport,
+        new ApiTokenScopeEnforcer(apiTokenScopes));
   }
 
   /**

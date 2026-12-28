@@ -14,7 +14,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 
-import type { IApiToken, IApiTokenServiceAccount } from './ApiTokenService';
+import type { IApiToken, IApiTokenScope, IApiTokenServiceAccount } from './ApiTokenService';
 import { ApiTokenService } from './ApiTokenService';
 import { CreateApiTokenModal } from './CreateApiTokenModal';
 import { RevokeApiTokenButton } from './RevokeApiTokenButton';
@@ -33,6 +33,11 @@ export interface IApiTokensPageProps {
   maxUserTokenLifetimeDays: number;
   /** From GET /auth/user. Always pass the server value — never hard-code a fallback. */
   maxServiceAccountTokenLifetimeDays: number;
+  /**
+   * From GET /auth/user. When set, personal tokens must be limited to one or more of these scopes;
+   * absent means the user may mint tokens without a scope.
+   */
+  userTokenAllowedScopes?: string[];
 }
 
 interface INewTokenDisplay {
@@ -45,6 +50,7 @@ export function ApiTokensPage({
   canMintApiTokens,
   maxUserTokenLifetimeDays,
   maxServiceAccountTokenLifetimeDays,
+  userTokenAllowedScopes,
 }: IApiTokensPageProps) {
   const [tokens, setTokens] = useState<IApiToken[]>([]);
   const [loading, setLoading] = useState(true);
@@ -55,6 +61,8 @@ export function ApiTokensPage({
   const [serviceAccounts, setServiceAccounts] = useState<IApiTokenServiceAccount[]>([]);
   const [allUserTokens, setAllUserTokens] = useState<IApiToken[]>([]);
   const [allUserTokensLoading, setAllUserTokensLoading] = useState(false);
+  /** Null until loaded, or if this Gate does not expose scopes. */
+  const [scopes, setScopes] = useState<IApiTokenScope[] | null>(null);
 
   const loadTokens = useCallback(() => {
     setLoading(true);
@@ -83,6 +91,12 @@ export function ApiTokensPage({
   useEffect(() => {
     loadTokens();
   }, [loadTokens]);
+
+  useEffect(() => {
+    ApiTokenService.listScopes()
+      .then(setScopes)
+      .catch(() => setScopes(null));
+  }, []);
 
   useEffect(() => {
     if (isAdmin) {
@@ -126,6 +140,48 @@ export function ApiTokensPage({
     );
   };
 
+  const formatScope = ({ principalType, scopes: tokenScopes }: IApiToken) => {
+    if (!tokenScopes) {
+      return (
+        <span className="text-muted">
+          {principalType === 'SERVICE_ACCOUNT' ? 'Matches service account permissions' : 'Matches user permissions'}
+        </span>
+      );
+    }
+    if (tokenScopes.length === 0) {
+      return (
+        <span
+          className="text-danger"
+          title="This token's limits are no longer supported. Revoke it and create a new one."
+        >
+          Denied every request
+        </span>
+      );
+    }
+    return (
+      <>
+        {tokenScopes.map((name) => {
+          const configured = scopes?.find((s) => s.name === name);
+          const missing = scopes !== null && !configured;
+          return (
+            <span
+              key={name}
+              className="ApiTokensPage-scope"
+              title={
+                missing
+                  ? `The ${name} scope is no longer configured, so it doesn't allow any requests`
+                  : configured?.description || `Allows the requests in the ${name} scope`
+              }
+            >
+              <code>{name}</code>
+              {missing && <span className="text-danger"> (not configured)</span>}
+            </span>
+          );
+        })}
+      </>
+    );
+  };
+
   const renderEmptyState = (context: 'user' | 'serviceAccount') => {
     const userBlurb = canMintApiTokens
       ? 'Create a personal API token to authenticate programmatic requests as yourself.'
@@ -156,6 +212,7 @@ export function ApiTokensPage({
               <th>Name</th>
               {context === 'serviceAccount' && <th>Service Account</th>}
               <th>Created By</th>
+              <th>Scope</th>
               <th>Expires</th>
               <th>Last Used</th>
               <th className="ApiTokensPage-actions-column" />
@@ -171,6 +228,7 @@ export function ApiTokensPage({
                   </td>
                 )}
                 <td>{t.createdByUserId}</td>
+                <td>{formatScope(t)}</td>
                 <td>{formatExpiry(t.expiresAt)}</td>
                 <td>
                   {t.lastUsedAt ? (
@@ -227,6 +285,8 @@ export function ApiTokensPage({
             showCreate === 'serviceAccount' ? maxServiceAccountTokenLifetimeDays : maxUserTokenLifetimeDays
           }
           serviceAccounts={showCreate === 'serviceAccount' ? serviceAccounts : undefined}
+          permittedScopes={showCreate === 'user' ? userTokenAllowedScopes : undefined}
+          scopes={scopes ?? undefined}
           existingTokenNames={showCreate === 'user' ? new Set(userTokens.map((t) => t.name)) : undefined}
           onClose={() => setShowCreate(null)}
           onCreated={handleCreated}
@@ -274,7 +334,7 @@ export function ApiTokensPage({
                   <span
                     title={
                       serviceAccounts.length === 0
-                        ? 'No service accounts are configured. Add entries under service-accounts in front50.yml.'
+                        ? 'No service accounts are available for new tokens. Add entries under service-accounts in front50.yml, and a matching service-account-minting-rule in Gate if require-service-account-minting-rule is on.'
                         : undefined
                     }
                   >
@@ -287,7 +347,7 @@ export function ApiTokensPage({
                     </button>
                   </span>
                 </div>
-                {serviceAccounts.length === 0 ? (
+                {serviceAccounts.length === 0 && saTokens.length === 0 ? (
                   <div className="text-center ApiTokensPage-empty">
                     <span className="glyphicon glyphicon-cog ApiTokensPage-empty-icon" />
                     <p className="ApiTokensPage-empty-title">No service accounts configured</p>
@@ -326,6 +386,7 @@ export function ApiTokensPage({
                         <tr>
                           <th>Name</th>
                           <th>User</th>
+                          <th>Scope</th>
                           <th>Expires</th>
                           <th>Last Used</th>
                           <th className="ApiTokensPage-actions-column" />
@@ -336,6 +397,7 @@ export function ApiTokensPage({
                           <tr key={t.id}>
                             <td>{t.name}</td>
                             <td>{t.principalId}</td>
+                            <td>{formatScope(t)}</td>
                             <td>{formatExpiry(t.expiresAt)}</td>
                             <td>
                               {t.lastUsedAt ? (

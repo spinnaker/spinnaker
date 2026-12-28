@@ -19,7 +19,9 @@ package com.netflix.spinnaker.gate.controllers;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenHashing;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenMode;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties;
+import com.netflix.spinnaker.gate.security.apitoken.ApiTokenScopes;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenService;
+import com.netflix.spinnaker.gate.security.apitoken.MintingPolicy;
 import com.netflix.spinnaker.gate.security.apitoken.RedisApiTokenRepository;
 import com.netflix.spinnaker.gate.security.apitoken.RedisApiTokenRepository.DuplicateTokenNameException;
 import com.netflix.spinnaker.gate.security.apitoken.RedisApiTokenRepository.TokenOperationFailedException;
@@ -41,6 +43,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -85,6 +88,22 @@ public class ApiTokenController {
   private final ApiTokenProperties properties;
   private final Front50Service front50Service;
   private final ApiTokenService apiTokenService;
+  private final ApiTokenScopes apiTokenScopes;
+
+  // ---------------------------------------------------------------------------
+  // GET /auth/apiTokens/scopes
+  // ---------------------------------------------------------------------------
+
+  @Operation(summary = "List the scopes a token can be limited to")
+  @GetMapping("/scopes")
+  public List<Map<String, String>> listScopes(
+      @Parameter(hidden = true) @CurrentSecurityContext(expression = "authentication")
+          Authentication authentication) {
+    requireAuthenticated(authentication);
+    return apiTokenScopes.all().stream()
+        .map(scope -> Map.of("name", scope.name(), "description", scope.description()))
+        .collect(Collectors.toList());
+  }
 
   // ---------------------------------------------------------------------------
   // GET /auth/apiTokens
@@ -146,14 +165,20 @@ public class ApiTokenController {
     String principalType = request.principalType() == null ? "USER" : request.principalType();
 
     String effectivePrincipalId;
+    MintingPolicy mintingPolicy;
     if ("SERVICE_ACCOUNT".equalsIgnoreCase(principalType)) {
       if (!isAdmin) {
         throw new AccessDeniedException("Only admins may create service account tokens");
       }
       effectivePrincipalId = request.principalId();
       validateServiceAccountPrincipal(effectivePrincipalId);
+      mintingPolicy = apiTokenService.mintingPolicyForServiceAccount(effectivePrincipalId);
+      if (!mintingPolicy.canMint()) {
+        throw new AccessDeniedException(
+            "No service-account-minting-rules entry names '" + effectivePrincipalId + "'");
+      }
     } else {
-      requireMintingRole(authentication);
+      mintingPolicy = requireMintingRole(authentication);
       effectivePrincipalId = authentication.getName();
       principalType = "USER";
     }
@@ -163,6 +188,8 @@ public class ApiTokenController {
     rejectDuplicateName(tokenName, effectivePrincipalId, principalType);
 
     String resolvedExpiry = resolveExpiry(request.expiresAt(), principalType);
+    List<String> scopes = validateScopes(request);
+    enforceMintingPolicy(mintingPolicy, scopes);
 
     String plaintext = generateToken();
     String tokenHash = ApiTokenHashing.sha256Hex(plaintext);
@@ -175,6 +202,7 @@ public class ApiTokenController {
     record.setCreatedByUserId(authentication.getName());
     record.setCreatedAt(Instant.now().toString());
     record.setExpiresAt(resolvedExpiry);
+    record.setScopes(scopes);
 
     try {
       redisRepo.save(record, tokenHash);
@@ -184,11 +212,12 @@ public class ApiTokenController {
       throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage());
     }
     log.info(
-        "Created API token id={} name='{}' principal={}/{}",
+        "Created API token id={} name='{}' principal={}/{} scopes={}",
         record.getId(),
         tokenName,
         principalType,
-        effectivePrincipalId);
+        effectivePrincipalId,
+        scopes);
 
     Map<String, Object> response = toPublicMap(record);
     // Return plaintext once — it will never be recoverable again
@@ -262,7 +291,28 @@ public class ApiTokenController {
       throw new AccessDeniedException("Only admins may list token-eligible service accounts");
     }
     List<Map> result = Retrofit2SyncCall.execute(front50Service.getTokenEligibleServiceAccounts());
-    return result != null ? result : List.of();
+    if (result == null) {
+      return List.of();
+    }
+    return result.stream().flatMap(this::withMintingLimits).collect(Collectors.toList());
+  }
+
+  /**
+   * Adds what a token for this account must be limited to, so the UI offers only valid choices.
+   * Empty if no token can be minted for the account.
+   */
+  private Stream<Map> withMintingLimits(Map<?, ?> serviceAccount) {
+    MintingPolicy policy =
+        apiTokenService.mintingPolicyForServiceAccount((String) serviceAccount.get("name"));
+    if (!policy.canMint()) {
+      return Stream.empty();
+    }
+    if (!policy.isRestricted()) {
+      return Stream.of(serviceAccount);
+    }
+    Map<Object, Object> limited = new HashMap<>(serviceAccount);
+    limited.put("apiTokenAllowedScopes", policy.allowedScopes());
+    return Stream.of(limited);
   }
 
   // ---------------------------------------------------------------------------
@@ -275,16 +325,38 @@ public class ApiTokenController {
     }
   }
 
-  private void requireMintingRole(Authentication authentication) {
-    if (apiTokenService.canMintApiTokens(authentication.getName())) {
-      return;
+  private MintingPolicy requireMintingRole(Authentication authentication) {
+    MintingPolicy policy = apiTokenService.mintingPolicyFor(authentication.getName());
+    if (policy.canMint()) {
+      return policy;
     }
     // Distinguish "no roles configured" from "user not in any configured role" for a useful error.
-    if (properties.getAllowedMintingRoles().isEmpty()) {
+    if (properties.getAllowedMintingRoles().isEmpty()
+        && properties.getScopedMintingRules().isEmpty()) {
       throw new AccessDeniedException("API token minting is not configured for any role");
     }
-    throw new AccessDeniedException(
-        "User is not in any allowed minting role: " + properties.getAllowedMintingRoles());
+    throw new AccessDeniedException("User is not in any role permitted to mint API tokens");
+  }
+
+  private void enforceMintingPolicy(MintingPolicy policy, List<String> scopes) {
+    if (!policy.isRestricted()) {
+      return;
+    }
+    if (scopes == null) {
+      throw new AccessDeniedException(
+          "This token must be limited to one or more of these scopes: " + policy.allowedScopes());
+    }
+    List<String> disallowed =
+        scopes.stream()
+            .filter(scope -> !policy.allowedScopes().contains(scope))
+            .collect(Collectors.toList());
+    if (!disallowed.isEmpty()) {
+      throw new AccessDeniedException(
+          "This token may not use scopes "
+              + disallowed
+              + "; permitted scopes: "
+              + policy.allowedScopes());
+    }
   }
 
   /**
@@ -310,6 +382,31 @@ public class ApiTokenController {
       }
     }
     return name;
+  }
+
+  /**
+   * Validates the optional scopes and removes duplicates. {@code null} means unrestricted; an
+   * explicit list must be non-empty since a token with no scopes could do nothing.
+   */
+  private List<String> validateScopes(CreateApiTokenRequest request) {
+    if (request.scope() != null || request.allowedPipelines() != null) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST,
+          "scope and allowedPipelines are not supported; use scopes, a list of scope names");
+    }
+    if (request.scopes() == null) {
+      return null;
+    }
+    if (request.scopes().isEmpty()) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "scopes must not be empty; omit it for no restriction");
+    }
+    for (String scope : request.scopes()) {
+      if (apiTokenScopes.find(scope).isEmpty()) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown scope: " + scope);
+      }
+    }
+    return request.scopes().stream().distinct().collect(Collectors.toList());
   }
 
   private void rejectDuplicateName(String name, String principalId, String principalType) {
@@ -393,6 +490,10 @@ public class ApiTokenController {
     m.put("createdAt", record.getCreatedAt());
     if (record.getExpiresAt() != null) m.put("expiresAt", record.getExpiresAt());
     if (record.getLastUsedAt() != null) m.put("lastUsedAt", record.getLastUsedAt());
+    if (record.hasRestriction()) {
+      // Empty for a retired restriction: the token is denied everything, so don't omit it.
+      m.put("scopes", record.getScopes() == null ? List.of() : record.getScopes());
+    }
     return m;
   }
 }

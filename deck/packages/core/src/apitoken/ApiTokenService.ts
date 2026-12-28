@@ -25,6 +25,11 @@ export interface IApiToken {
   lastUsedAt?: string;
   createdAt?: number;
   lastModified?: number;
+  /**
+   * Names of the operator-defined scopes this token is limited to; a request must be allowed by at least
+   * one of them. Absent if the token isn't limited. Empty if the token is denied every request.
+   */
+  scopes?: string[];
   /** Only present immediately after creation. Never stored or returned again. */
   token?: string;
 }
@@ -34,11 +39,21 @@ export interface ICreateApiTokenRequest {
   principalType: 'USER' | 'SERVICE_ACCOUNT';
   principalId?: string;
   expiresAt?: string;
+  /** Names of configured scopes. Omit for a token with all of its principal's permissions. */
+  scopes?: string[];
+}
+
+/** An operator-defined request allowlist from Gate's api-tokens.scopes. */
+export interface IApiTokenScope {
+  name: string;
+  description: string;
 }
 
 export interface IApiTokenServiceAccount {
   name: string;
   memberOf?: string[];
+  /** When set, tokens for this account must be limited to one or more of these scopes. */
+  apiTokenAllowedScopes?: string[];
 }
 
 export const ApiTokenService = {
@@ -52,6 +67,10 @@ export const ApiTokenService = {
 
   revokeToken(id: string): Promise<void> {
     return REST('/auth/apiTokens').path(id).delete();
+  },
+
+  listScopes(): Promise<IApiTokenScope[]> {
+    return REST('/auth/apiTokens/scopes').get();
   },
 
   listApiTokenServiceAccounts(): Promise<IApiTokenServiceAccount[]> {

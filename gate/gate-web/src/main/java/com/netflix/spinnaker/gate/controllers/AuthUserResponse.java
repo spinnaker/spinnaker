@@ -49,7 +49,9 @@ public record AuthUserResponse(
     boolean canMintApiTokens,
     // Lifetime fields are omitted (not nulled) when api-tokens are disabled, matching legacy.
     @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxUserTokenLifetimeDays,
-    @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxServiceAccountTokenLifetimeDays) {
+    @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxServiceAccountTokenLifetimeDays,
+    // Present only when canMintApiTokens is true but personal tokens must be limited to these.
+    @JsonInclude(JsonInclude.Include.NON_NULL) List<String> apiTokenAllowedScopes) {
 
   /**
    * Mirrors {@code SimpleGrantedAuthority}'s default Jackson output of {@code {"authority": …}}.
@@ -62,7 +64,8 @@ public record AuthUserResponse(
       boolean isAdmin,
       boolean canMintApiTokens,
       Integer maxUserTokenLifetimeDays,
-      Integer maxServiceAccountTokenLifetimeDays) {
+      Integer maxServiceAccountTokenLifetimeDays,
+      List<String> apiTokenAllowedScopes) {
     Object principal = authentication.getPrincipal();
     Map<String, Object> attributes =
         principal instanceof OAuth2AuthenticatedPrincipal attributed
@@ -99,7 +102,8 @@ public record AuthUserResponse(
         isAdmin,
         canMintApiTokens,
         maxUserTokenLifetimeDays,
-        maxServiceAccountTokenLifetimeDays);
+        maxServiceAccountTokenLifetimeDays,
+        apiTokenAllowedScopes);
   }
 
   private static String attribute(Map<String, Object> attributes, String key, String fallback) {

@@ -356,4 +356,152 @@ class ApiTokenServiceTest {
       assertThat(service.canMintApiTokens(PRINCIPAL)).isFalse();
     }
   }
+
+  @Nested
+  @DisplayName("mintingPolicyFor — scoped minting rules")
+  class MintingPolicyFor {
+
+    private View role(String name) {
+      View v = new View();
+      v.setName(name);
+      return v;
+    }
+
+    private ApiTokenProperties.ScopedMintingRule rule(List<String> roles, List<String> scopes) {
+      ApiTokenProperties.ScopedMintingRule r = new ApiTokenProperties.ScopedMintingRule();
+      r.setRoles(roles);
+      r.setAllowedScopes(scopes);
+      return r;
+    }
+
+    @BeforeEach
+    void configureRules() {
+      properties.setAllowedMintingRoles(List.of("api-minters"));
+      properties.setScopedMintingRules(
+          List.of(
+              rule(List.of("engineering"), List.of("sandbox-deploy")),
+              rule(List.of("engineering", "data"), List.of("read-only", "sandbox-deploy")),
+              rule(List.of("release"), List.of("promote"))));
+      lenient().when(permissionService.isAdmin(PRINCIPAL)).thenReturn(false);
+    }
+
+    @Test
+    @DisplayName("user in a scoped rule is restricted to the de-duplicated union of matching rules")
+    void scopedUserGetsUnionOfMatchingRules() {
+      when(permissionService.getRoles(PRINCIPAL)).thenReturn(java.util.Set.of(role("engineering")));
+
+      MintingPolicy policy = service.mintingPolicyFor(PRINCIPAL);
+
+      assertThat(policy.canMint()).isTrue();
+      assertThat(policy.isRestricted()).isTrue();
+      assertThat(policy.allowedScopes()).containsExactly("sandbox-deploy", "read-only");
+    }
+
+    @Test
+    @DisplayName("allowed-minting-roles wins over scoped rules — unrestricted")
+    void unrestrictedRoleWins() {
+      when(permissionService.getRoles(PRINCIPAL))
+          .thenReturn(java.util.Set.of(role("engineering"), role("api-minters")));
+
+      MintingPolicy policy = service.mintingPolicyFor(PRINCIPAL);
+
+      assertThat(policy.canMint()).isTrue();
+      assertThat(policy.isRestricted()).isFalse();
+    }
+
+    @Test
+    @DisplayName("admins are unrestricted without a role lookup")
+    void adminUnrestricted() {
+      when(permissionService.isAdmin(PRINCIPAL)).thenReturn(true);
+
+      assertThat(service.mintingPolicyFor(PRINCIPAL)).isEqualTo(MintingPolicy.UNRESTRICTED);
+      verify(permissionService, never()).getRoles(any());
+    }
+
+    @Test
+    @DisplayName("user matching no rule cannot mint")
+    void noMatchingRule() {
+      when(permissionService.getRoles(PRINCIPAL)).thenReturn(java.util.Set.of(role("read-only")));
+
+      assertThat(service.mintingPolicyFor(PRINCIPAL)).isEqualTo(MintingPolicy.NONE);
+    }
+
+    @Test
+    @DisplayName("scoped rules alone (no allowed-minting-roles) still grant scoped minting")
+    void scopedRulesWithoutUnrestrictedRoles() {
+      properties.setAllowedMintingRoles(List.of());
+      when(permissionService.getRoles(PRINCIPAL)).thenReturn(java.util.Set.of(role("release")));
+
+      MintingPolicy policy = service.mintingPolicyFor(PRINCIPAL);
+
+      assertThat(policy.isRestricted()).isTrue();
+      assertThat(policy.allowedScopes()).containsExactly("promote");
+    }
+  }
+
+  @Nested
+  @DisplayName("mintingPolicyForServiceAccount")
+  class MintingPolicyForServiceAccount {
+
+    private ApiTokenProperties.ServiceAccountMintingRule rule(String account, List<String> scopes) {
+      ApiTokenProperties.ServiceAccountMintingRule r =
+          new ApiTokenProperties.ServiceAccountMintingRule();
+      r.setServiceAccounts(List.of(account));
+      r.setAllowedScopes(scopes);
+      return r;
+    }
+
+    @Test
+    @DisplayName("an account no rule names is unrestricted")
+    void unnamedAccountIsUnrestricted() {
+      properties.setServiceAccountMintingRules(List.of(rule("svc-ci", List.of("read-only"))));
+
+      assertThat(service.mintingPolicyForServiceAccount("svc-other"))
+          .isEqualTo(MintingPolicy.UNRESTRICTED);
+    }
+
+    @Test
+    @DisplayName("an account no rule names gets nothing when a rule is required")
+    void unnamedAccountGetsNothingWhenRuleRequired() {
+      properties.setRequireServiceAccountMintingRule(true);
+      properties.setServiceAccountMintingRules(List.of(rule("svc-ci", List.of("read-only"))));
+
+      assertThat(service.mintingPolicyForServiceAccount("svc-other")).isEqualTo(MintingPolicy.NONE);
+      assertThat(service.mintingPolicyForServiceAccount("svc-ci"))
+          .isEqualTo(MintingPolicy.restrictedTo(List.of("read-only")));
+    }
+
+    @Test
+    @DisplayName("match-user-permissions is unrestricted, even when a rule is required")
+    void matchUserPermissionsIsUnrestricted() {
+      properties.setRequireServiceAccountMintingRule(true);
+      ApiTokenProperties.ServiceAccountMintingRule matching = rule("svc-cd", List.of());
+      matching.setMatchUserPermissions(true);
+      properties.setServiceAccountMintingRules(List.of(matching));
+
+      assertThat(service.mintingPolicyForServiceAccount("SVC-CD"))
+          .isEqualTo(MintingPolicy.UNRESTRICTED);
+    }
+
+    @Test
+    @DisplayName("matching rules are unioned and names ignore case")
+    void matchingRulesAreUnioned() {
+      properties.setServiceAccountMintingRules(
+          List.of(rule("svc-ci", List.of("staging-deploy")), rule("SVC-CI", List.of("read-only"))));
+
+      assertThat(service.mintingPolicyForServiceAccount("svc-ci"))
+          .isEqualTo(MintingPolicy.restrictedTo(List.of("staging-deploy", "read-only")));
+    }
+
+    @Test
+    @DisplayName("a rule with no limits permits nothing rather than everything")
+    void ruleWithoutLimitsFailsClosed() {
+      properties.setServiceAccountMintingRules(List.of(rule("svc-ci", List.of())));
+
+      MintingPolicy policy = service.mintingPolicyForServiceAccount("svc-ci");
+
+      assertThat(policy.isRestricted()).isTrue();
+      assertThat(policy.allowedScopes()).isEmpty();
+    }
+  }
 }

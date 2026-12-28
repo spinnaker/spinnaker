@@ -17,6 +17,7 @@
 package com.netflix.spinnaker.gate.controllers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -26,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.fiat.model.resources.Role.View;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties;
+import com.netflix.spinnaker.gate.security.apitoken.ApiTokenScopes;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenService;
 import com.netflix.spinnaker.gate.security.apitoken.RedisApiTokenRepository;
 import com.netflix.spinnaker.gate.security.apitoken.RedisApiTokenRepository.DuplicateTokenNameException;
@@ -44,6 +46,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -90,9 +94,22 @@ class ApiTokenControllerTest {
     // Real ApiTokenService so the minting-role check is driven by the mocked PermissionService —
     // preserves end-to-end coverage now that the policy lives in canMintApiTokens.
     ApiTokenService apiTokenService = new ApiTokenService(redisRepo, permissionService, properties);
+    ApiTokenProperties.ScopeRule rule = new ApiTokenProperties.ScopeRule();
+    rule.setMethod("GET");
+    rule.setPath("/applications");
+    ApiTokenProperties.ScopeDefinition appReader = new ApiTokenProperties.ScopeDefinition();
+    appReader.setDescription("Read applications");
+    appReader.setAllow(List.of(rule));
+    ApiTokenProperties.ScopeRule writeRule = new ApiTokenProperties.ScopeRule();
+    writeRule.setMethod("POST");
+    writeRule.setPath("/applications");
+    ApiTokenProperties.ScopeDefinition appWriter = new ApiTokenProperties.ScopeDefinition();
+    appWriter.setAllow(List.of(writeRule));
+    ApiTokenScopes scopes =
+        new ApiTokenScopes(Map.of("app-reader", appReader, "app-writer", appWriter));
     controller =
         new ApiTokenController(
-            redisRepo, permissionService, properties, front50Service, apiTokenService);
+            redisRepo, permissionService, properties, front50Service, apiTokenService, scopes);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setCustomArgumentResolvers(new CurrentSecurityContextArgumentResolver())
@@ -135,6 +152,20 @@ class ApiTokenControllerTest {
     r.setHashRef(HASH_REF);
     r.setCreatedAt(Instant.now().toString());
     return r;
+  }
+
+  @Test
+  @DisplayName("GET /auth/apiTokens/scopes lists configured scopes with descriptions")
+  void listScopes() throws Exception {
+    setCurrentUser(USER_EMAIL);
+
+    mockMvc
+        .perform(get("/auth/apiTokens/scopes"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(2))
+        .andExpect(jsonPath("$[*].name", containsInAnyOrder("app-reader", "app-writer")))
+        .andExpect(jsonPath("$[?(@.name == 'app-reader')].description").value("Read applications"))
+        .andExpect(jsonPath("$[0].allow").doesNotExist());
   }
 
   // ---------------------------------------------------------------------------
@@ -317,6 +348,213 @@ class ApiTokenControllerTest {
           .andExpect(status().isBadRequest());
 
       verify(redisRepo, never()).save(any(), any());
+    }
+
+    private void setCurrentScopedUser() {
+      ApiTokenProperties.ScopedMintingRule rule = new ApiTokenProperties.ScopedMintingRule();
+      rule.setRoles(List.of("engineering"));
+      rule.setAllowedScopes(List.of("app-reader"));
+      properties.setScopedMintingRules(List.of(rule));
+
+      setCurrentUser(USER_EMAIL);
+      when(permissionService.isAdmin(USER_EMAIL)).thenReturn(false);
+      View roleView = new View();
+      roleView.setName("engineering");
+      when(permissionService.getRoles(USER_EMAIL)).thenReturn(java.util.Set.of(roleView));
+      lenient().when(redisRepo.findByPrincipal("USER", USER_EMAIL)).thenReturn(List.of());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions createWith(Map<String, ?> body)
+        throws Exception {
+      return mockMvc.perform(
+          post("/auth/apiTokens")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(body)));
+    }
+
+    @Test
+    @DisplayName("a role limited to some scopes can mint only within them")
+    void scopedUserMintsOnlyPermittedScopes() throws Exception {
+      setCurrentScopedUser();
+
+      createWith(Map.of("name", "reader", "scopes", List.of("app-reader")))
+          .andExpect(status().isCreated())
+          .andExpect(jsonPath("$.scopes[0]").value("app-reader"));
+      createWith(Map.of("name", "open")).andExpect(status().isForbidden());
+      createWith(Map.of("name", "other", "scopes", List.of("app-writer")))
+          .andExpect(status().isForbidden());
+      createWith(Map.of("name", "sneaky", "scopes", List.of("app-reader", "app-writer")))
+          .andExpect(status().isForbidden());
+
+      verify(redisRepo, times(1)).save(any(), any());
+    }
+
+    private void setCurrentAdmin() {
+      setCurrentUser(ADMIN_EMAIL);
+      when(permissionService.isAdmin(ADMIN_EMAIL)).thenReturn(true);
+      lenient().when(redisRepo.findByPrincipal("USER", ADMIN_EMAIL)).thenReturn(List.of());
+    }
+
+    @Test
+    @DisplayName("configured scopes are de-duplicated, persisted and returned")
+    void configuredScopesArePersisted() throws Exception {
+      setCurrentAdmin();
+
+      createWith(
+              Map.of("name", "both", "scopes", List.of("app-writer", "app-reader", "app-writer")))
+          .andExpect(status().isCreated())
+          .andExpect(jsonPath("$.scopes.length()").value(2))
+          .andExpect(jsonPath("$.scopes[0]").value("app-writer"))
+          .andExpect(jsonPath("$.scopes[1]").value("app-reader"));
+
+      ArgumentCaptor<TokenRecord> saved = ArgumentCaptor.forClass(TokenRecord.class);
+      verify(redisRepo).save(saved.capture(), anyString());
+      assertThat(saved.getValue().getScopes()).containsExactly("app-writer", "app-reader");
+    }
+
+    @Test
+    @DisplayName("omitting scopes mints an unrestricted token")
+    void omittedScopesIsUnrestricted() throws Exception {
+      setCurrentAdmin();
+
+      createWith(Map.of("name", "open"))
+          .andExpect(status().isCreated())
+          .andExpect(jsonPath("$.scopes").doesNotExist());
+
+      ArgumentCaptor<TokenRecord> saved = ArgumentCaptor.forClass(TokenRecord.class);
+      verify(redisRepo).save(saved.capture(), anyString());
+      assertThat(saved.getValue().hasRestriction()).isFalse();
+    }
+
+    @ParameterizedTest(name = "scope=\"{0}\"")
+    @ValueSource(strings = {"unknown", "", " app-reader", "APP-READER"})
+    @DisplayName("an unknown scope is rejected — 400")
+    void unknownScopeIsBadRequest(String scope) throws Exception {
+      setCurrentAdmin();
+
+      createWith(Map.of("name", "reader", "scopes", List.of("app-reader", scope)))
+          .andExpect(status().isBadRequest());
+
+      verify(redisRepo, never()).save(any(), any());
+    }
+
+    @Test
+    @DisplayName("empty or null-containing scopes are rejected — 400")
+    void emptyScopesIsBadRequest() throws Exception {
+      setCurrentAdmin();
+
+      createWith(Map.of("name", "none", "scopes", List.of())).andExpect(status().isBadRequest());
+      createWith(Map.of("name", "null", "scopes", java.util.Collections.singletonList(null)))
+          .andExpect(status().isBadRequest());
+
+      verify(redisRepo, never()).save(any(), any());
+    }
+
+    @Test
+    @DisplayName("scope and allowedPipelines are rejected, not ignored — 400")
+    void unsupportedRestrictionsAreBadRequest() throws Exception {
+      setCurrentAdmin();
+
+      createWith(Map.of("name", "one", "scope", "app-reader")).andExpect(status().isBadRequest());
+      createWith(Map.of("name", "two", "allowedPipelines", List.of("deployToStaging")))
+          .andExpect(status().isBadRequest());
+
+      verify(redisRepo, never()).save(any(), any());
+    }
+
+    private void setCurrentAdminWithLimitedServiceAccount() {
+      setCurrentUser(ADMIN_EMAIL);
+      when(permissionService.isAdmin(ADMIN_EMAIL)).thenReturn(true);
+      when(front50Service.getTokenEligibleServiceAccounts())
+          .thenAnswer(
+              i -> Calls.response(List.of(Map.of("name", "svc-ci"), Map.of("name", "svc-open"))));
+      ApiTokenProperties.ServiceAccountMintingRule rule =
+          new ApiTokenProperties.ServiceAccountMintingRule();
+      rule.setServiceAccounts(List.of("svc-ci"));
+      rule.setAllowedScopes(List.of("app-reader"));
+      properties.setServiceAccountMintingRules(List.of(rule));
+    }
+
+    private Map<String, Object> serviceAccountToken(String account, Map<String, ?> access) {
+      Map<String, Object> body = new java.util.HashMap<>(access);
+      body.put("name", "ci");
+      body.put("principalType", "SERVICE_ACCOUNT");
+      body.put("principalId", account);
+      return body;
+    }
+
+    @Test
+    @DisplayName("an admin cannot exceed a service account's minting rule")
+    void adminIsBoundByServiceAccountRule() throws Exception {
+      setCurrentAdminWithLimitedServiceAccount();
+
+      createWith(serviceAccountToken("svc-ci", Map.of())).andExpect(status().isForbidden());
+      createWith(serviceAccountToken("svc-ci", Map.of("scopes", List.of("app-writer"))))
+          .andExpect(status().isForbidden());
+
+      verify(redisRepo, never()).save(any(), any());
+    }
+
+    @Test
+    @DisplayName("an admin can mint within a service account's minting rule")
+    void adminMintsWithinServiceAccountRule() throws Exception {
+      setCurrentAdminWithLimitedServiceAccount();
+
+      createWith(serviceAccountToken("svc-ci", Map.of("scopes", List.of("app-reader"))))
+          .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("a service account no rule names can still have an unrestricted token")
+    void unnamedServiceAccountIsUnrestricted() throws Exception {
+      setCurrentAdminWithLimitedServiceAccount();
+
+      createWith(serviceAccountToken("svc-open", Map.of())).andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("the service account list includes limits only for accounts with a rule")
+    void serviceAccountListIncludesLimits() throws Exception {
+      setCurrentAdminWithLimitedServiceAccount();
+
+      mockMvc
+          .perform(get("/auth/apiTokens/serviceAccounts"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$[0].apiTokenAllowedScopes[0]").value("app-reader"))
+          .andExpect(jsonPath("$[1].name").value("svc-open"))
+          .andExpect(jsonPath("$[1].apiTokenAllowedScopes").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("when a rule is required, accounts without one can't be minted for or listed")
+    void unnamedServiceAccountIsRejectedWhenRuleRequired() throws Exception {
+      setCurrentAdminWithLimitedServiceAccount();
+      properties.setRequireServiceAccountMintingRule(true);
+
+      createWith(serviceAccountToken("svc-open", Map.of())).andExpect(status().isForbidden());
+      createWith(serviceAccountToken("svc-open", Map.of("scopes", List.of("app-reader"))))
+          .andExpect(status().isForbidden());
+      mockMvc
+          .perform(get("/auth/apiTokens/serviceAccounts"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.length()").value(1))
+          .andExpect(jsonPath("$[0].name").value("svc-ci"));
+
+      verify(redisRepo, never()).save(any(), any());
+    }
+
+    @Test
+    @DisplayName("a match-user-permissions account can have a token with no limit")
+    void matchUserPermissionsAllowsUnlimitedToken() throws Exception {
+      setCurrentAdminWithLimitedServiceAccount();
+      ApiTokenProperties.ServiceAccountMintingRule rule =
+          new ApiTokenProperties.ServiceAccountMintingRule();
+      rule.setServiceAccounts(List.of("svc-open"));
+      rule.setMatchUserPermissions(true);
+      properties.setServiceAccountMintingRules(List.of(rule));
+      properties.setRequireServiceAccountMintingRule(true);
+
+      createWith(serviceAccountToken("svc-open", Map.of())).andExpect(status().isCreated());
     }
 
     @Test
