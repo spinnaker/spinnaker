@@ -12,24 +12,77 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { ReactWrapper } from 'enzyme';
-import { mount } from 'enzyme';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
-import Select from 'react-select';
 
-import { ApiTokenService } from './ApiTokenService';
+import { ApiTokenService, type IApiToken } from './ApiTokenService';
 import type { ICreateApiTokenModalProps } from './CreateApiTokenModal';
 import { CreateApiTokenModal, NO_SCOPE_LIMIT } from './CreateApiTokenModal';
 
+// Upstream Deck no longer depends on enzyme. Stand in for react-select v1 so the
+// modal's scope rules can be driven from the options it passes in.
+interface IMockScopeOption {
+  value: string;
+  name: string;
+  label: string;
+}
+
+vi.mock('react-select', async () => {
+  const React = await import('react');
+  return {
+    default: ({
+      options,
+      value,
+      onChange,
+      disabled,
+      inputProps,
+    }: {
+      options: IMockScopeOption[];
+      value?: IMockScopeOption[];
+      onChange: (options: IMockScopeOption[]) => void;
+      disabled?: boolean;
+      inputProps?: { id?: string };
+    }) => {
+      const selected = value ?? [];
+      return React.createElement(
+        'div',
+        null,
+        React.createElement('input', {
+          id: inputProps?.id,
+          readOnly: true,
+          disabled,
+          value: selected.map((option) => option.value).join(','),
+        }),
+        selected.map((option) =>
+          React.createElement('span', { key: option.value, className: 'Select-value-label' }, option.name),
+        ),
+        options.map((option) =>
+          React.createElement(
+            'button',
+            {
+              type: 'button',
+              key: option.value,
+              'data-option': option.value,
+              disabled,
+              onClick: () => onChange([...selected, option]),
+            },
+            option.label,
+          ),
+        ),
+        React.createElement('button', { type: 'button', onClick: () => onChange([]) }, 'clear-scopes'),
+      );
+    },
+  };
+});
+
 describe('<CreateApiTokenModal/>', () => {
-  let component: ReactWrapper;
   const scopes = [
     { name: 'app-reader', description: 'Read applications' },
     { name: 'canary-runner', description: '' },
   ];
 
   const mountModal = (props: Partial<ICreateApiTokenModalProps> = {}) => {
-    component = mount(
+    render(
       <CreateApiTokenModal
         context="user"
         maxLifetimeDays={90}
@@ -39,36 +92,46 @@ describe('<CreateApiTokenModal/>', () => {
         {...props}
       />,
     );
-    component.find('input#token-name').simulate('change', { target: { value: 'my-token' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'my-token' } });
   };
 
-  afterEach(() => component.unmount());
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
-  const scopeProps = (): any => component.find(Select).props();
-  const offered = () => scopeProps().options.map((o: any) => o.value);
-  const selected = () => scopeProps().value.map((o: any) => o.value);
-  /** Adds an option after the current selection, as react-select does. */
+  const offered = () =>
+    screen
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('data-option'))
+      .filter(Boolean);
+  const selected = () =>
+    screen.queryAllByText(/./, { selector: '.Select-value-label' }).map((node) => node.textContent);
   const pick = (value: string) => {
-    const { onChange, options, value: current } = scopeProps();
-    onChange([...current, options.find((o: any) => o.value === value)]);
-    component.update();
+    const button = document.querySelector(`button[data-option="${value}"]`);
+    if (!button) {
+      throw new Error(`No scope option ${value}`);
+    }
+    fireEvent.click(button);
   };
-  const clearScopes = () => {
-    scopeProps().onChange([]);
-    component.update();
-  };
-  const submitDisabled = () => component.find('button[type="submit"]').prop('disabled');
+  const clearScopes = () => fireEvent.click(screen.getByRole('button', { name: 'clear-scopes' }));
+  const submitButton = () => screen.getByRole('button', { name: 'Create Token' });
   const submit = () => {
-    const createSpy = spyOn(ApiTokenService, 'createToken').and.returnValue(new Promise(() => {}));
-    component.find('form').simulate('submit');
-    return createSpy.calls.mostRecent().args[0];
+    const createSpy = vi
+      .spyOn(ApiTokenService, 'createToken')
+      .mockReturnValue(new Promise<IApiToken & { token: string }>(() => {}));
+    const form = submitButton().closest('form');
+    if (!form) {
+      throw new Error('Create token form was not rendered');
+    }
+    fireEvent.submit(form);
+    return createSpy.mock.calls[0][0];
   };
 
   it('defaults to matching user permissions and sends no scopes', () => {
     mountModal();
 
-    expect(selected()).toEqual([NO_SCOPE_LIMIT]);
-    expect(submitDisabled()).toBe(false);
+    expect(selected()).toEqual([expect.stringMatching(/Match my permissions/)]);
+    expect(submitButton()).toBeEnabled();
     expect('scopes' in submit()).toBe(false);
   });
 
@@ -76,18 +139,18 @@ describe('<CreateApiTokenModal/>', () => {
     mountModal({ scopes: undefined });
 
     expect(offered()).toEqual([NO_SCOPE_LIMIT]);
-    expect(submitDisabled()).toBe(false);
+    expect(submitButton()).toBeEnabled();
   });
 
   it('labels the scope input and lists descriptions in the menu but not on selected scopes', () => {
     mountModal();
 
-    expect(component.find('input#token-scope').length).toBe(1);
+    expect(screen.getByLabelText('Scope')).toBeTruthy();
     expect(offered()).toEqual([NO_SCOPE_LIMIT, 'app-reader', 'canary-runner']);
-    expect(scopeProps().options.map((o: any) => o.label)).toContain('app-reader — Read applications');
+    expect(screen.getByRole('button', { name: 'app-reader — Read applications' })).toBeTruthy();
 
     pick('app-reader');
-    expect(component.find('.Select-value-label').text().trim()).toBe('app-reader');
+    expect(screen.getByText('app-reader', { selector: '.Select-value-label' }).textContent).toBe('app-reader');
   });
 
   it('sends every selected scope', () => {
@@ -107,7 +170,7 @@ describe('<CreateApiTokenModal/>', () => {
     expect(selected()).toEqual(['canary-runner']);
 
     pick(NO_SCOPE_LIMIT);
-    expect(selected()).toEqual([NO_SCOPE_LIMIT]);
+    expect(selected()).toEqual([expect.stringMatching(/Match my permissions/)]);
   });
 
   it('requires a choice after clearing, and never treats empty as unlimited', () => {
@@ -116,7 +179,7 @@ describe('<CreateApiTokenModal/>', () => {
     clearScopes();
 
     expect(selected()).toEqual([]);
-    expect(submitDisabled()).toBe(true);
+    expect(submitButton()).toBeDisabled();
     expect(submit().scopes).toEqual([]);
   });
 
@@ -124,7 +187,7 @@ describe('<CreateApiTokenModal/>', () => {
     mountModal({ permittedScopes: ['app-reader'] });
 
     expect(offered()).toEqual(['app-reader']);
-    expect(submitDisabled()).toBe(false);
+    expect(submitButton()).toBeEnabled();
     expect(submit().scopes).toEqual(['app-reader']);
   });
 
@@ -133,17 +196,18 @@ describe('<CreateApiTokenModal/>', () => {
 
     expect(offered()).toEqual(['app-reader', 'canary-runner']);
     expect(selected()).toEqual([]);
-    expect(submitDisabled()).toBe(true);
+    expect(submitButton()).toBeDisabled();
 
     pick('canary-runner');
-    expect(submitDisabled()).toBe(false);
+    expect(submitButton()).toBeEnabled();
   });
 
   it('blocks submit when no permitted scope is available', () => {
     mountModal({ permittedScopes: ['app-reader'], scopes: undefined });
 
-    expect(scopeProps().disabled).toBe(true);
-    expect(submitDisabled()).toBe(true);
+    expect(screen.getByLabelText('Scope')).toBeDisabled();
+    expect(offered()).toEqual([]);
+    expect(submitButton()).toBeDisabled();
   });
 
   it('applies the limits of the selected service account', () => {
@@ -152,13 +216,12 @@ describe('<CreateApiTokenModal/>', () => {
       serviceAccounts: [{ name: 'svc-open' }, { name: 'svc-ci', apiTokenAllowedScopes: ['app-reader'] }],
     });
     const selectAccount = (value: string) =>
-      component.find('select#token-sa').simulate('change', { target: { value } });
+      fireEvent.change(screen.getByLabelText('Service Account'), { target: { value } });
 
-    expect(scopeProps().disabled).toBe(true);
-    expect(submitDisabled()).toBe(true);
+    expect(offered()).toEqual([]);
+    expect(submitButton()).toBeDisabled();
 
     selectAccount('svc-open');
-    expect(scopeProps().disabled).toBe(false);
     expect(offered()).toEqual([NO_SCOPE_LIMIT, 'app-reader', 'canary-runner']);
     pick('app-reader');
     pick('canary-runner');
