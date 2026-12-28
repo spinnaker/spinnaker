@@ -153,16 +153,17 @@ public class ApiTokenRateLimiter {
       return true;
     }
 
-    // Written directly, like RateLimitingFilter, to avoid a dispatch to /error.
-    // Flush so the client observes the 429 immediately. Without that, the response stays open
-    // until the rate-limit window expires and a retry is counted as a fresh request.
+    // Written directly, like RateLimitingFilter, to avoid a dispatch to /error. A Content-Length
+    // that the container does not finish sending leaves the client waiting until the keep-alive
+    // timeout, after which it retries and the new request falls in a fresh window.
     String body = "{\"message\": \"API token rate limit exceeded for " + kind + " requests\"}";
+    byte[] payload = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
     response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(rate.retryAfterSeconds()));
+    response.setHeader(HttpHeaders.CONNECTION, "close");
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-    response.setCharacterEncoding("UTF-8");
-    response.setContentLength(body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
-    response.getWriter().write(body);
+    response.setContentLength(payload.length);
+    response.getOutputStream().write(payload);
     response.flushBuffer();
     return false;
   }

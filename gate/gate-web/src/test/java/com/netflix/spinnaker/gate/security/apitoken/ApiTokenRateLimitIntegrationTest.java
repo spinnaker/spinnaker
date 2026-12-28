@@ -23,6 +23,11 @@ import com.netflix.spinnaker.gate.health.DownstreamServicesHealthIndicator;
 import com.netflix.spinnaker.gate.services.ApplicationService;
 import com.netflix.spinnaker.gate.services.DefaultProviderLookupService;
 import com.netflix.spinnaker.kork.jedis.EmbeddedRedis;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,9 +39,9 @@ import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -78,7 +83,14 @@ class ApiTokenRateLimitIntegrationTest {
     registry.add("redis.connection", () -> "redis://" + REDIS.getHost() + ":" + REDIS.getPort());
   }
 
-  /** Built here because the autowired one uses Gate's JSON-only message converters. */
+  /**
+   * Token calls use the JDK client. {@link TestRestTemplate} retries a 429 after {@code
+   * Retry-After}, which is the rate window, and the test would observe that later 200.
+   */
+  private final HttpClient httpClient =
+      HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+
+  /** Basic-auth calls only. Built here because the autowired one uses Gate's JSON converters. */
   private final TestRestTemplate restTemplate =
       new TestRestTemplate().withRedirects(HttpRedirects.DONT_FOLLOW);
 
@@ -186,9 +198,24 @@ class ApiTokenRateLimitIntegrationTest {
   }
 
   private ResponseEntity<String> send(HttpMethod method, String token) {
-    HttpHeaders headers = new HttpHeaders();
-    headers.set(ApiTokenAuthenticationFilter.HEADER_X_SPINNAKER_TOKEN, token);
-    return restTemplate.exchange(url(), method, new HttpEntity<>(headers), String.class);
+    HttpRequest request =
+        HttpRequest.newBuilder()
+            .uri(URI.create(url()))
+            .timeout(Duration.ofSeconds(5))
+            .header(ApiTokenAuthenticationFilter.HEADER_X_SPINNAKER_TOKEN, token)
+            .method(method.name(), HttpRequest.BodyPublishers.noBody())
+            .build();
+    try {
+      HttpResponse<String> response =
+          httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+      HttpHeaders headers = new HttpHeaders();
+      response.headers().map().forEach(headers::addAll);
+      return ResponseEntity.status(HttpStatusCode.valueOf(response.statusCode()))
+          .headers(headers)
+          .body(response.body());
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   @Configuration
