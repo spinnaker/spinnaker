@@ -45,6 +45,7 @@ import software.amazon.awssdk.services.codebuild.model.StopBuildRequest
 import software.amazon.awssdk.services.codebuild.model.StopBuildResponse
 import spock.lang.Specification
 
+import static org.hamcrest.Matchers.nullValue
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
@@ -177,10 +178,8 @@ class AwsCodeBuildControllerSpec extends Specification {
     response.andExpect(status().isOk())
       .andExpect(jsonPath('$.arn').value(ARN))
       .andExpect(jsonPath('$.buildStatus').value("IN_PROGRESS"))
-      .andExpect(jsonPath('$.logs').hasJsonPath())
-      .andExpect(jsonPath('$.logs').doesNotExist())
-      .andExpect(jsonPath('$.exportedEnvironmentVariables').hasJsonPath())
-      .andExpect(jsonPath('$.exportedEnvironmentVariables').doesNotExist())
+      .andExpect(jsonPath('$.logs').value(nullValue()))
+      .andExpect(jsonPath('$.exportedEnvironmentVariables').value(nullValue()))
   }
 
   def "start build rejects an incorrectly typed request field without contacting AWS"() {
@@ -193,6 +192,7 @@ class AwsCodeBuildControllerSpec extends Specification {
     0 * client._
     response.andExpect(status().isBadRequest())
   }
+
   def "stop build preserves an empty SDK response"() {
     when:
     def response = mockMvc.perform(post("/codebuild/builds/stop/{account}/{buildId}", ACCOUNT, BUILD_ID))
