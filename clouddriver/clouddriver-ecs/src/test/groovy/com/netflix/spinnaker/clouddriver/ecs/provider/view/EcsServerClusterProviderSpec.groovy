@@ -672,6 +672,19 @@ class EcsServerClusterProviderSpec extends Specification {
     serverGroup.taskDefinitionRevisions == null
   }
 
+  def 'draining instances count as out of service'() {
+    given:
+    def task = new EcsTask('id', null, 'DEACTIVATING', 'STOPPED', 'UNKNOWN', null, [], null, null, true)
+
+    when:
+    def counts = provider.buildInstanceCount([task] as Set)
+
+    then:
+    counts.total == 1
+    counts.up == 0
+    counts.outOfService == 1
+  }
+
   private DefaultCacheData nativeServiceCacheData(String serviceName, String taskDefinitionArn) {
     def creds = Mock(NetflixECSCredentials)
     creds.getName() >> CREDS_NAME

@@ -48,7 +48,7 @@ public class CommonCachingAgent {
   static final String CLUSTER_ARN_2 = ECS_SERIVCE + "cluster/" + CLUSTER_NAME_2;
 
   static final String TASK_ID_1 = "1dc5c17a-422b-4dc4-b493-371970c6c4d6";
-  static final String TASK_ID_2 = "1dc5c17a-422b-4dc4-b493-371970c6c4d6";
+  static final String TASK_ID_2 = "1dc5c17a-422b-4dc4-b493-371970c6c4d7";
   static final String TASK_ARN_1 = ECS_SERIVCE + "task/" + TASK_ID_1;
   static final String TASK_ARN_2 = ECS_SERIVCE + "task/" + TASK_ID_2;
 

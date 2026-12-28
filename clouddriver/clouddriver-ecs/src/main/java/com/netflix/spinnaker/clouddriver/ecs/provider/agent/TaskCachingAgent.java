@@ -36,6 +36,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +47,7 @@ import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.ecs.EcsClient;
 import software.amazon.awssdk.services.ecs.model.DescribeTasksRequest;
 import software.amazon.awssdk.services.ecs.model.DescribeTasksResponse;
+import software.amazon.awssdk.services.ecs.model.DesiredStatus;
 import software.amazon.awssdk.services.ecs.model.ListTasksRequest;
 import software.amazon.awssdk.services.ecs.model.ListTasksResponse;
 import software.amazon.awssdk.services.ecs.model.Task;
@@ -78,29 +80,43 @@ public class TaskCachingAgent extends AbstractEcsOnDemandAgent<Task> {
 
   @Override
   protected List<Task> getItems(EcsClient ecs, ProviderCache providerCache) {
-    List<Task> taskList = new LinkedList<>();
+    Map<String, Task> tasks = new HashMap<>();
+    Set<String> completedTasks = new HashSet<>();
     Set<String> clusters = getClusters(ecs, providerCache);
 
     for (String cluster : clusters) {
-      String nextToken = null;
-      do {
-        ListTasksRequest.Builder requestBuilder = ListTasksRequest.builder().cluster(cluster);
-        if (nextToken != null) {
-          requestBuilder.nextToken(nextToken);
-        }
-        ListTasksResponse listTasksResult = ecs.listTasks(requestBuilder.build());
-        List<String> taskArns = listTasksResult.taskArns();
-        if (taskArns.size() == 0) {
-          continue;
-        }
-        DescribeTasksResponse describeTasksResult =
-            ecs.describeTasks(
-                DescribeTasksRequest.builder().cluster(cluster).tasks(taskArns).build());
-        taskList.addAll(describeTasksResult.tasks());
-        nextToken = listTasksResult.nextToken();
-      } while (nextToken != null && nextToken.length() != 0);
+      for (DesiredStatus status : Arrays.asList(DesiredStatus.RUNNING, DesiredStatus.STOPPED)) {
+        String nextToken = null;
+        do {
+          ListTasksResponse result =
+              ecs.listTasks(
+                  ListTasksRequest.builder()
+                      .cluster(cluster)
+                      .desiredStatus(status)
+                      .nextToken(nextToken)
+                      .build());
+          if (!result.taskArns().isEmpty()) {
+            DescribeTasksResponse described =
+                ecs.describeTasks(
+                    DescribeTasksRequest.builder()
+                        .cluster(cluster)
+                        .tasks(result.taskArns())
+                        .build());
+            for (Task task : described.tasks()) {
+              // STOPPED queries also return completed tasks, which must not linger in the cache.
+              if ("STOPPED".equals(task.lastStatus())) {
+                completedTasks.add(task.taskArn());
+                tasks.remove(task.taskArn());
+              } else if (!completedTasks.contains(task.taskArn())) {
+                tasks.put(task.taskArn(), task);
+              }
+            }
+          }
+          nextToken = result.nextToken();
+        } while (nextToken != null && !nextToken.isEmpty());
+      }
     }
-    return taskList;
+    return new ArrayList<>(tasks.values());
   }
 
   @Override
