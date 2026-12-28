@@ -16,7 +16,6 @@
 
 package com.netflix.spinnaker.igor.codebuild;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.kork.artifacts.model.Artifact;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +25,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import software.amazon.awssdk.services.codebuild.model.Build;
 import software.amazon.awssdk.services.codebuild.model.StartBuildRequest;
+import tools.jackson.databind.ObjectMapper;
 
 @ConditionalOnProperty("codebuild.enabled")
 @RestController
@@ -33,7 +33,7 @@ import software.amazon.awssdk.services.codebuild.model.StartBuildRequest;
 @RequestMapping(value = "/codebuild")
 public class AwsCodeBuildController {
   private final AwsCodeBuildAccountRepository awsCodeBuildAccountRepository;
-  private final ObjectMapper objectMapper = new ObjectMapper();
+  private final ObjectMapper objectMapper;
 
   @RequestMapping(value = "/accounts", method = RequestMethod.GET)
   List<String> getAccounts() {
@@ -49,15 +49,21 @@ public class AwsCodeBuildController {
       value = "/builds/start/{account}",
       method = RequestMethod.POST,
       consumes = MediaType.APPLICATION_JSON_VALUE)
-  Build startBuild(@PathVariable String account, @RequestBody Map<String, Object> requestBody) {
+  Build.Builder startBuild(
+      @PathVariable String account, @RequestBody Map<String, Object> requestBody) {
+    // SDK v2 models use generated JavaBean builders for Jackson binding.
     return awsCodeBuildAccountRepository
         .getAccount(account)
-        .startBuild(objectMapper.convertValue(requestBody, StartBuildRequest.class));
+        .startBuild(
+            objectMapper
+                .convertValue(requestBody, StartBuildRequest.serializableBuilderClass())
+                .build())
+        .toBuilder();
   }
 
   @RequestMapping(value = "/builds/{account}/{buildId}", method = RequestMethod.GET)
-  Build getBuild(@PathVariable String account, @PathVariable String buildId) {
-    return awsCodeBuildAccountRepository.getAccount(account).getBuild(buildId);
+  Build.Builder getBuild(@PathVariable String account, @PathVariable String buildId) {
+    return awsCodeBuildAccountRepository.getAccount(account).getBuild(buildId).toBuilder();
   }
 
   @RequestMapping(value = "/builds/artifacts/{account}/{buildId}", method = RequestMethod.GET)
@@ -66,7 +72,7 @@ public class AwsCodeBuildController {
   }
 
   @RequestMapping(value = "/builds/stop/{account}/{buildId}", method = RequestMethod.POST)
-  Build stopBuild(@PathVariable String account, @PathVariable String buildId) {
-    return awsCodeBuildAccountRepository.getAccount(account).stopBuild(buildId);
+  Build.Builder stopBuild(@PathVariable String account, @PathVariable String buildId) {
+    return awsCodeBuildAccountRepository.getAccount(account).stopBuild(buildId).toBuilder();
   }
 }
