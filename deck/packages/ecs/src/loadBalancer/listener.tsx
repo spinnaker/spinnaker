@@ -36,7 +36,7 @@ function actionDetails(action: IListenerAction): string {
 
 function renderActions(actions: IListenerAction[] = []): React.ReactElement {
   return (
-    <ul>
+    <ul style={{ margin: 0 }}>
       {actions.map((action, i) => (
         <li key={i}>
           {action.type === 'forward' ? (
@@ -84,9 +84,9 @@ export class EcsListener extends React.Component<IEcsListenerProps> {
             .filter((rule) => !rule.isDefault && rule.priority !== 'default')
             .sort((a, b) => Number(a.priority) - Number(b.priority))
             .map((rule, i) => (
-              <div key={i}>
+              <div key={i} style={{ marginTop: 12 }}>
                 <i>priority {rule.priority}</i>
-                <ul>
+                <ul style={{ margin: '0 0 4px' }}>
                   {(rule.conditions || []).map((condition, j) => (
                     <li key={j}>
                       {condition.field}: {conditionDetails(condition)}
