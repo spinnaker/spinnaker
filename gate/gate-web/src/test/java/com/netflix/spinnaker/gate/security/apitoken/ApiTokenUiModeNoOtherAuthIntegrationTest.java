@@ -44,9 +44,9 @@ import redis.clients.jedis.JedisPool;
  * Integration test for a {@link ApiTokenMode#UI ui} Gate with <em>no</em> primary auth mechanism
  * (no basicform, OAuth2, SAML, LDAP, x509, IAP, or header auth).
  *
- * <p>In {@code ui} mode there is no token chain, so nothing suppresses anonymous access and {@link
- * ApiTokenFallbackDenyConfig} must stay out of the way: the Gate falls back to anonymous access
- * exactly as it would with API tokens switched off.
+ * <p>In {@code ui} mode there is no token chain, so nothing suppresses anonymous access. The
+ * deny-by-default chain, when that class is on the classpath, must stay unwired: the Gate falls
+ * back to anonymous access exactly as it would with API tokens switched off.
  */
 @AutoConfigureTestRestTemplate
 @SpringBootTest(
@@ -77,9 +77,16 @@ class ApiTokenUiModeNoOtherAuthIntegrationTest {
   @Test
   @DisplayName("the deny-by-default chain is NOT registered in ui mode")
   void fallbackDenyConfigIsAbsent() {
-    assertThat(applicationContext.getBeanNamesForType(ApiTokenFallbackDenyConfig.class))
-        .as(
-            "ApiTokenFallbackDenyConfig must not be wired when this Gate does not authenticate tokens")
+    // The class arrives with the unauthenticated-request rejection. Until then it cannot be a bean.
+    Class<?> denyConfig;
+    try {
+      denyConfig =
+          Class.forName("com.netflix.spinnaker.gate.security.apitoken.ApiTokenFallbackDenyConfig");
+    } catch (ClassNotFoundException notOnClasspath) {
+      return;
+    }
+    assertThat(applicationContext.getBeanNamesForType(denyConfig))
+        .as("the deny chain must not be wired when this Gate does not authenticate tokens")
         .isEmpty();
   }
 
