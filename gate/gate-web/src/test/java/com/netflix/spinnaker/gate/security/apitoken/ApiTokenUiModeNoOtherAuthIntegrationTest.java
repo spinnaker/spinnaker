@@ -25,15 +25,17 @@ import com.netflix.spinnaker.gate.services.DefaultProviderLookupService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import redis.clients.jedis.JedisPool;
@@ -42,9 +44,11 @@ import redis.clients.jedis.JedisPool;
  * Integration test for a {@link ApiTokenMode#UI ui} Gate with <em>no</em> primary auth mechanism
  * (no basicform, OAuth2, SAML, LDAP, x509, IAP, or header auth).
  *
- * <p>In {@code ui} mode there is no token chain, so nothing suppresses anonymous access: the Gate
- * falls back to anonymous access exactly as it would with API tokens switched off.
+ * <p>In {@code ui} mode there is no token chain, so nothing suppresses anonymous access and {@link
+ * ApiTokenFallbackDenyConfig} must stay out of the way: the Gate falls back to anonymous access
+ * exactly as it would with API tokens switched off.
  */
+@AutoConfigureTestRestTemplate
 @SpringBootTest(
     classes = {Main.class, ApiTokenUiModeNoOtherAuthIntegrationTest.TestConfiguration.class},
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -58,6 +62,7 @@ import redis.clients.jedis.JedisPool;
 class ApiTokenUiModeNoOtherAuthIntegrationTest {
 
   @Autowired TestRestTemplate restTemplate;
+  @Autowired ApplicationContext applicationContext;
 
   @MockitoBean DownstreamServicesHealthIndicator downstreamServicesHealthIndicator;
   @MockitoBean ApplicationService applicationService;
@@ -68,6 +73,15 @@ class ApiTokenUiModeNoOtherAuthIntegrationTest {
 
   /** Mocked so the token management beans wire up without a real Redis store. */
   @MockitoBean ApiTokenService apiTokenService;
+
+  @Test
+  @DisplayName("the deny-by-default chain is NOT registered in ui mode")
+  void fallbackDenyConfigIsAbsent() {
+    assertThat(applicationContext.getBeanNamesForType(ApiTokenFallbackDenyConfig.class))
+        .as(
+            "ApiTokenFallbackDenyConfig must not be wired when this Gate does not authenticate tokens")
+        .isEmpty();
+  }
 
   @Test
   @DisplayName(
