@@ -17,11 +17,10 @@
 package com.netflix.spinnaker.gate.security.apitoken;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.netflix.spectator.api.Registry;
 import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator;
-import com.netflix.spinnaker.gate.ratelimit.RedisRateLimiter;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
 import com.netflix.spinnaker.gate.services.PermissionService;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -93,10 +92,8 @@ public class ApiTokenConfig {
   @Bean
   @ConditionalOnExpression(ApiTokenMode.AUTHENTICATION_ENABLED_EXPRESSION)
   public ApiTokenRateLimiter apiTokenRateLimiter(
-      ApiTokenProperties properties, JedisPool jedisPool, Registry registry) {
-    // The inner limiter is deliberately not a bean: RateLimiterConfig injects RateLimiter by type.
-    return new ApiTokenRateLimiter(
-        properties.getRateLimit(), new RedisRateLimiter(jedisPool), registry);
+      ApiTokenProperties properties, ApiTokenCounter counter, MeterRegistry registry) {
+    return new ApiTokenRateLimiter(properties.getRateLimit(), counter, registry);
   }
 
   /**

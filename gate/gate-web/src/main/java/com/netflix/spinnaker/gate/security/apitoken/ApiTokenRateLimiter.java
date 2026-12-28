@@ -16,14 +16,13 @@
 
 package com.netflix.spinnaker.gate.security.apitoken;
 
-import com.netflix.spectator.api.Registry;
 import com.netflix.spinnaker.gate.filters.AuthTypeResolver;
-import com.netflix.spinnaker.gate.ratelimit.Rate;
-import com.netflix.spinnaker.gate.ratelimit.RateLimitPrincipal;
-import com.netflix.spinnaker.gate.ratelimit.RedisRateLimiter;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties.Limit;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties.PrincipalLimits;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties.RateLimitOverride;
+import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,8 +31,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -72,16 +69,16 @@ public class ApiTokenRateLimiter {
 
   private final ApiTokenProperties.RateLimit config;
   private final Map<String, RateLimitOverride> overrides;
-  private final RedisRateLimiter rateLimiter;
-  private final Registry registry;
+  private final ApiTokenCounter counter;
+  private final MeterRegistry registry;
   private final AtomicLong nextErrorLogAt = new AtomicLong();
 
   /** Throws {@link IllegalStateException} on invalid configuration so Gate fails to start. */
   public ApiTokenRateLimiter(
-      ApiTokenProperties.RateLimit config, RedisRateLimiter rateLimiter, Registry registry) {
+      ApiTokenProperties.RateLimit config, ApiTokenCounter counter, MeterRegistry registry) {
     this.config = config;
     this.overrides = validate(config);
-    this.rateLimiter = rateLimiter;
+    this.counter = counter;
     this.registry = registry;
   }
 
@@ -122,12 +119,11 @@ public class ApiTokenRateLimiter {
 
     String bucket =
         String.join(":", "apiToken", serviceAccount ? "service_account" : "user", kind, principal);
-    Rate rate;
+    ApiTokenCounter.Count rate;
     try {
       rate =
-          rateLimiter.incrementAndGetRate(
-              new RateLimitPrincipal(
-                  bucket, limit.getRateSeconds(), limit.getCapacity(), config.isLearning()));
+          counter.increment(
+              bucket, limit.getRateSeconds(), limit.getCapacity(), config.isLearning());
     } catch (RuntimeException e) {
       count("error", principalType, kind);
       logError(e);
@@ -135,13 +131,13 @@ public class ApiTokenRateLimiter {
     }
 
     rate.assignHttpHeaders(response, config.isLearning());
-    if (!rate.isThrottled()) {
+    if (!rate.throttled()) {
       count("allowed", principalType, kind);
       return true;
     }
 
     count(config.isLearning() ? "throttledLearning" : "throttled", principalType, kind);
-    if (rate.isFirstThrottled()) {
+    if (rate.firstThrottled()) {
       log.warn(
           "API token rate limit exceeded (principal: {}, principalType: {}, tokenId: {}, kind: {},"
               + " capacity: {}, rateSeconds: {}, learning: {}); not logged again this window",
@@ -158,13 +154,16 @@ public class ApiTokenRateLimiter {
     }
 
     // Written directly, like RateLimitingFilter, to avoid a dispatch to /error.
+    // Flush so the client observes the 429 immediately. Without that, the response stays open
+    // until the rate-limit window expires and a retry is counted as a fresh request.
+    String body = "{\"message\": \"API token rate limit exceeded for " + kind + " requests\"}";
     response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-    response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(rate.getRetryAfterSeconds()));
+    response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(rate.retryAfterSeconds()));
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
     response.setCharacterEncoding("UTF-8");
-    response
-        .getWriter()
-        .write("{\"message\": \"API token rate limit exceeded for " + kind + " requests\"}");
+    response.setContentLength(body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+    response.getWriter().write(body);
+    response.flushBuffer();
     return false;
   }
 

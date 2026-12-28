@@ -29,9 +29,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.http.client.HttpRedirects;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpEntity;
@@ -41,6 +41,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -78,7 +79,8 @@ class ApiTokenRateLimitIntegrationTest {
   }
 
   /** Built here because the autowired one uses Gate's JSON-only message converters. */
-  private final TestRestTemplate restTemplate = new TestRestTemplate();
+  private final TestRestTemplate restTemplate =
+      new TestRestTemplate().withRedirects(HttpRedirects.DONT_FOLLOW);
 
   @LocalServerPort int port;
   @Autowired JedisPool jedisPool;
@@ -106,16 +108,16 @@ class ApiTokenRateLimitIntegrationTest {
     String first = mint("1", "bob@example.com", "USER", null);
     String second = mint("2", "bob@example.com", "USER", null);
 
-    assertThat(send(HttpMethod.POST, first).getStatusCodeValue()).isEqualTo(200);
+    assertThat(send(HttpMethod.POST, first).getStatusCode().value()).isEqualTo(200);
     ResponseEntity<String> throttled = send(HttpMethod.POST, second);
-    assertThat(throttled.getStatusCodeValue()).isEqualTo(429);
+    assertThat(throttled.getStatusCode().value()).isEqualTo(429);
     assertThat(Integer.parseInt(throttled.getHeaders().getFirst("Retry-After"))).isBetween(1, 61);
     assertThat(throttled.getHeaders().getFirst("X-RateLimit-Capacity")).isEqualTo("1");
     assertThat(throttled.getHeaders().getFirst("X-RateLimit-Remaining")).isEqualTo("0");
     assertThat(throttled.getBody()).contains("API token rate limit exceeded");
 
     ResponseEntity<String> read = send(HttpMethod.GET, first);
-    assertThat(read.getStatusCodeValue()).isEqualTo(200);
+    assertThat(read.getStatusCode().value()).isEqualTo(200);
     assertThat(read.getHeaders().getFirst("X-RateLimit-Remaining")).isEqualTo("2");
   }
 
@@ -124,15 +126,15 @@ class ApiTokenRateLimitIntegrationTest {
   void otherAuthenticationIsUnaffected() {
     String token = mint("1", "bob@example.com", "USER", null);
     send(HttpMethod.POST, token);
-    assertThat(send(HttpMethod.POST, token).getStatusCodeValue()).isEqualTo(429);
+    assertThat(send(HttpMethod.POST, token).getStatusCode().value()).isEqualTo(429);
 
     for (int i = 0; i < 3; i++) {
       ResponseEntity<String> response =
           restTemplate
               .withBasicAuth("bob@example.com", "testpassword")
               .exchange(url(), HttpMethod.POST, null, String.class);
-      assertThat(response.getStatusCodeValue()).isEqualTo(200);
-      assertThat(response.getHeaders()).doesNotContainKey("X-RateLimit-Capacity");
+      assertThat(response.getStatusCode().value()).isEqualTo(200);
+      assertThat(response.getHeaders().getFirst("X-RateLimit-Capacity")).isNull();
     }
   }
 
@@ -142,7 +144,7 @@ class ApiTokenRateLimitIntegrationTest {
     String token = mint("1", "ci@example.com", "SERVICE_ACCOUNT", null);
 
     for (int i = 0; i < 5; i++) {
-      assertThat(send(HttpMethod.POST, token).getStatusCodeValue()).isEqualTo(200);
+      assertThat(send(HttpMethod.POST, token).getStatusCode().value()).isEqualTo(200);
     }
   }
 
@@ -151,9 +153,9 @@ class ApiTokenRateLimitIntegrationTest {
   void overridesApply() {
     String token = mint("1", "vip@example.com", "USER", null);
 
-    assertThat(send(HttpMethod.POST, token).getStatusCodeValue()).isEqualTo(200);
-    assertThat(send(HttpMethod.POST, token).getStatusCodeValue()).isEqualTo(200);
-    assertThat(send(HttpMethod.POST, token).getStatusCodeValue()).isEqualTo(429);
+    assertThat(send(HttpMethod.POST, token).getStatusCode().value()).isEqualTo(200);
+    assertThat(send(HttpMethod.POST, token).getStatusCode().value()).isEqualTo(200);
+    assertThat(send(HttpMethod.POST, token).getStatusCode().value()).isEqualTo(429);
   }
 
   @Test
@@ -161,10 +163,10 @@ class ApiTokenRateLimitIntegrationTest {
   void whatCounts() {
     String scoped = mint("1", "bob@example.com", "USER", List.of("reader"));
 
-    assertThat(send(HttpMethod.POST, "spk_unknown").getStatusCodeValue()).isEqualTo(401);
-    assertThat(send(HttpMethod.POST, scoped).getStatusCodeValue()).isEqualTo(403);
-    assertThat(send(HttpMethod.POST, scoped).getStatusCodeValue()).isEqualTo(429);
-    assertThat(send(HttpMethod.GET, scoped).getStatusCodeValue()).isEqualTo(200);
+    assertThat(send(HttpMethod.POST, "spk_unknown").getStatusCode().value()).isEqualTo(401);
+    assertThat(send(HttpMethod.POST, scoped).getStatusCode().value()).isEqualTo(403);
+    assertThat(send(HttpMethod.POST, scoped).getStatusCode().value()).isEqualTo(429);
+    assertThat(send(HttpMethod.GET, scoped).getStatusCode().value()).isEqualTo(200);
   }
 
   private String mint(String id, String principal, String type, List<String> scopes) {

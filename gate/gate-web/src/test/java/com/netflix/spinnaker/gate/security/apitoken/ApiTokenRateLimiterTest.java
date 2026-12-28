@@ -23,12 +23,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.netflix.spectator.api.DefaultRegistry;
-import com.netflix.spectator.api.Registry;
-import com.netflix.spinnaker.gate.ratelimit.RedisRateLimiter;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties.Limit;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties.RateLimitOverride;
 import com.netflix.spinnaker.kork.jedis.EmbeddedRedis;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -56,7 +55,7 @@ class ApiTokenRateLimiterTest {
   private static EmbeddedRedis embeddedRedis;
   private static JedisPool jedisPool;
 
-  private final Registry registry = new DefaultRegistry();
+  private final MeterRegistry registry = new SimpleMeterRegistry();
   private final ApiTokenProperties.RateLimit config = new ApiTokenProperties.RateLimit();
   private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 
@@ -111,7 +110,7 @@ class ApiTokenRateLimiterTest {
 
     assertAllowed(response);
     assertThat(response.getHeaderNames()).isEmpty();
-    assertThat(registry.counters().count()).isZero();
+    assertThat(registry.getMeters()).isEmpty();
   }
 
   @Test
@@ -366,7 +365,7 @@ class ApiTokenRateLimiterTest {
   }
 
   private ApiTokenRateLimiter limiter(ApiTokenProperties.RateLimit config, JedisPool pool) {
-    return new ApiTokenRateLimiter(config, new RedisRateLimiter(pool), registry);
+    return new ApiTokenRateLimiter(config, new RedisApiTokenCounter(pool), registry);
   }
 
   private static MockHttpServletResponse call(
@@ -391,16 +390,17 @@ class ApiTokenRateLimiterTest {
   }
 
   private long counted(String outcome, String principalType, String kind) {
-    return registry
-        .counter(
-            ApiTokenRateLimiter.METRIC_NAME,
-            "outcome",
-            outcome,
-            "principalType",
-            principalType,
-            "kind",
-            kind)
-        .count();
+    return (long)
+        registry
+            .counter(
+                ApiTokenRateLimiter.METRIC_NAME,
+                "outcome",
+                outcome,
+                "principalType",
+                principalType,
+                "kind",
+                kind)
+            .count();
   }
 
   private static TokenRecord record(String id, String principal) {
