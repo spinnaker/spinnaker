@@ -61,6 +61,7 @@ class ApiTokenAuthenticationFilterTest {
   @Mock FiatPermissionEvaluator permissionEvaluator;
   @Mock AllowedAccountsSupport allowedAccountsSupport;
   @Mock ApiTokenScopeEnforcer scopeEnforcer;
+  @Mock ApiTokenRateLimiter rateLimiter;
 
   ApiTokenProperties properties;
   ApiTokenAuthenticationFilter filter;
@@ -75,7 +76,7 @@ class ApiTokenAuthenticationFilterTest {
   private static final String EXPECTED_HASH = ApiTokenHashing.sha256Hex(PLAINTEXT);
 
   @BeforeEach
-  void setUp() {
+  void setUp() throws Exception {
     properties = new ApiTokenProperties();
     properties.setTokenPrefix(TOKEN_PREFIX);
     filter =
@@ -85,7 +86,9 @@ class ApiTokenAuthenticationFilterTest {
             permissionService,
             permissionEvaluator,
             allowedAccountsSupport,
-            scopeEnforcer);
+            scopeEnforcer,
+            rateLimiter);
+    lenient().when(rateLimiter.tryAcquire(any(), any(), any(), any())).thenReturn(true);
     // Lenient stub: rejection-path tests never reach the User-building branch, so strict stubbing
     // would fail. Tests that care about allowed accounts override this.
     lenient()
@@ -491,6 +494,66 @@ class ApiTokenAuthenticationFilterTest {
     assertThat(response.getStatus()).isEqualTo(403);
     verify(chain, never()).doFilter(any(), any());
     assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rate limiting
+  // ---------------------------------------------------------------------------
+
+  @Test
+  @DisplayName("throttled token — stops before authenticating, scope checks or recording use")
+  void throttledRequestStops() throws Exception {
+    TokenRecord rec = record(TOKEN_ID, PRINCIPAL, "SERVICE_ACCOUNT", null);
+    rec.setScopes(List.of("app-reader"));
+    when(apiTokenService.resolveByHash(EXPECTED_HASH)).thenReturn(Optional.of(rec));
+    when(rateLimiter.tryAcquire(any(), any(), eq(rec), eq("service_account"))).thenReturn(false);
+
+    FilterChain chain = spy(new MockFilterChain());
+    filter.doFilterInternal(requestWithBearer(PLAINTEXT), new MockHttpServletResponse(), chain);
+
+    verify(chain, never()).doFilter(any(), any());
+    verifyNoInteractions(scopeEnforcer);
+    verify(apiTokenService, never()).touchLastUsedAsync(any(), any());
+    assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+  }
+
+  @Test
+  @DisplayName("unknown token — uses no quota")
+  void unknownTokenIsNotCounted() throws Exception {
+    when(apiTokenService.resolveByHash(EXPECTED_HASH)).thenReturn(Optional.empty());
+
+    filter.doFilterInternal(
+        requestWithBearer(PLAINTEXT), new MockHttpServletResponse(), new MockFilterChain());
+
+    verify(rateLimiter, never()).tryAcquire(any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("token whose principal Fiat does not know — uses no quota")
+  void tokenRejectedByFiatIsNotCounted() throws Exception {
+    when(apiTokenService.resolveByHash(EXPECTED_HASH))
+        .thenReturn(Optional.of(record(TOKEN_ID, PRINCIPAL, "USER", FUTURE_EXPIRY)));
+    when(permissionService.isEnabled()).thenReturn(true);
+    when(permissionEvaluator.getPermission(PRINCIPAL)).thenReturn(null);
+
+    filter.doFilterInternal(
+        requestWithBearer(PLAINTEXT), new MockHttpServletResponse(), new MockFilterChain());
+
+    verify(rateLimiter, never()).tryAcquire(any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("request outside the token's scope — counted, then denied")
+  void scopeDeniedRequestIsCounted() throws Exception {
+    TokenRecord rec = record(TOKEN_ID, PRINCIPAL, "USER", FUTURE_EXPIRY);
+    rec.setScopes(List.of("app-reader"));
+    when(apiTokenService.resolveByHash(EXPECTED_HASH)).thenReturn(Optional.of(rec));
+
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    filter.doFilterInternal(requestWithBearer(PLAINTEXT), response, new MockFilterChain());
+
+    assertThat(response.getStatus()).isEqualTo(403);
+    verify(rateLimiter).tryAcquire(any(), any(), eq(rec), eq("user"));
   }
 
   // ---------------------------------------------------------------------------

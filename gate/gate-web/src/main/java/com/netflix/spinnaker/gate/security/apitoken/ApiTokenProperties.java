@@ -20,7 +20,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -57,6 +59,17 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *       allow:
  *         - { method: GET, path: "/applications" }
  *         - { method: GET, path: "/applications/{application}/pipelineConfigs" }
+ *   rate-limit:
+ *     enabled: false
+ *     learning: true
+ *     users:
+ *       read: { capacity: 300, rate-seconds: 60 }
+ *       write: { capacity: 10, rate-seconds: 60 }
+ *     service-accounts:
+ *       enabled: false
+ *     overrides:
+ *       - principal: power-user@example.com
+ *         write: { capacity: 30, rate-seconds: 60 }
  * </pre>
  */
 @Data
@@ -199,4 +212,76 @@ public class ApiTokenProperties {
    * (no Fiat roles). Throttled by {@link #rejectCheckIntervalSeconds}.
    */
   private boolean rejectIfNoPrincipalPermissions = false;
+
+  /** Request limits for API tokens. See {@link ApiTokenRateLimiter}. */
+  private RateLimit rateLimit = new RateLimit();
+
+  @Data
+  public static class RateLimit {
+    /** When {@code false}, no limits are checked and Redis is not consulted for them. */
+    private boolean enabled = false;
+
+    /** When {@code true}, requests over a limit are counted and logged but still allowed. */
+    private boolean learning = true;
+
+    /** Limits for each user, shared by all of their tokens. */
+    private PrincipalLimits users =
+        new PrincipalLimits(true, new Limit(300, 60), new Limit(10, 60));
+
+    /**
+     * Limits for each service account, shared by all of its tokens. Service accounts are exempt
+     * unless {@code enabled} is set to {@code true}.
+     */
+    private PrincipalLimits serviceAccounts =
+        new PrincipalLimits(false, new Limit(1200, 60), new Limit(60, 60));
+
+    /**
+     * Different limits for named principals. Ignored for principals whose type has limits disabled.
+     */
+    private List<RateLimitOverride> overrides = new ArrayList<>();
+  }
+
+  @Data
+  @NoArgsConstructor
+  public static class PrincipalLimits {
+    private boolean enabled = true;
+
+    /** Applies to GET, HEAD and OPTIONS requests. */
+    private Limit read;
+
+    /** Applies to all other requests, such as pipeline triggers. */
+    private Limit write;
+
+    PrincipalLimits(boolean enabled, Limit read, Limit write) {
+      this.enabled = enabled;
+      this.read = read;
+      this.write = write;
+    }
+  }
+
+  @Data
+  @NoArgsConstructor
+  @AllArgsConstructor
+  public static class Limit {
+    /** Requests allowed per window. */
+    private int capacity;
+
+    /** Length of the fixed window. */
+    private int rateSeconds = 60;
+  }
+
+  @Data
+  public static class RateLimitOverride {
+    /** User or service account name, matched case-insensitively. */
+    private String principal;
+
+    /** Removes the principal's limits. Cannot be combined with {@code read} or {@code write}. */
+    private boolean exempt = false;
+
+    /** Replaces the principal's read limit. Unset keeps the limit for its type. */
+    private Limit read;
+
+    /** Replaces the principal's write limit. Unset keeps the limit for its type. */
+    private Limit write;
+  }
 }

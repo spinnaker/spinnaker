@@ -72,6 +72,7 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
   private final FiatPermissionEvaluator permissionEvaluator;
   private final AllowedAccountsSupport allowedAccountsSupport;
   private final ApiTokenScopeEnforcer scopeEnforcer;
+  private final ApiTokenRateLimiter rateLimiter;
 
   public ApiTokenAuthenticationFilter(
       ApiTokenProperties properties,
@@ -79,13 +80,15 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
       PermissionService permissionService,
       FiatPermissionEvaluator permissionEvaluator,
       AllowedAccountsSupport allowedAccountsSupport,
-      ApiTokenScopeEnforcer scopeEnforcer) {
+      ApiTokenScopeEnforcer scopeEnforcer,
+      ApiTokenRateLimiter rateLimiter) {
     this.properties = properties;
     this.apiTokenService = apiTokenService;
     this.permissionService = permissionService;
     this.permissionEvaluator = permissionEvaluator;
     this.allowedAccountsSupport = allowedAccountsSupport;
     this.scopeEnforcer = scopeEnforcer;
+    this.rateLimiter = rateLimiter;
   }
 
   public static final String HEADER_X_SPINNAKER_TOKEN = "X-Spinnaker-Token";
@@ -141,12 +144,12 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
     String principalId = record.getPrincipalId();
     String principalKind = normalisePrincipalKind(record.getPrincipalType());
 
-    PreAuthenticatedAuthenticationToken authentication;
+    UserPermission.View view = null;
     if (permissionService.isEnabled()) {
       // Read the cached view; do NOT log in to Fiat (AuthenticationService) here. That triggers a
       // Fiat role-provider re-resolve, which returns an empty role set for OIDC users (whose roles
       // come from the groups claim via loginWithRoles) and silently demotes the live session.
-      UserPermission.View view = permissionEvaluator.getPermission(principalId);
+      view = permissionEvaluator.getPermission(principalId);
       if (view == null) {
         log.warn(
             "API token resolved to principal '{}' but Fiat returned no permission view — rejecting",
@@ -154,21 +157,25 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
         return;
       }
-      Set<GrantedAuthority> authorities = buildAuthorities(principalId, view);
-      authentication =
-          new PreAuthenticatedAuthenticationToken(
-              new User(principalId, "", authorities), "N/A", authorities);
-    } else {
-      // Fiat disabled: still produce a UserDetails principal so /auth/user has a body; roles and
-      // allowed accounts are empty.
-      authentication =
-          new PreAuthenticatedAuthenticationToken(
-              new User(principalId, "", List.of()), "N/A", List.of());
     }
-    SecurityContextHolder.getContext().setAuthentication(authentication);
 
     request.setAttribute(AuthTypeResolver.PRINCIPAL_KIND_ATTRIBUTE, principalKind);
     request.setAttribute(API_TOKEN_ID_ATTRIBUTE, record.getId());
+
+    // After the token is known to be valid, so rejected credentials never use a principal's quota.
+    // Before the scope check, so requests it denies count too: they cost the same lookups.
+    if (!rateLimiter.tryAcquire(request, response, record, principalKind)) {
+      return;
+    }
+
+    // With Fiat disabled, still produce a UserDetails principal so /auth/user has a body; roles and
+    // allowed accounts are empty.
+    Set<GrantedAuthority> authorities =
+        view == null ? Set.of() : buildAuthorities(principalId, view);
+    SecurityContextHolder.getContext()
+        .setAuthentication(
+            new PreAuthenticatedAuthenticationToken(
+                new User(principalId, "", authorities), "N/A", authorities));
 
     apiTokenService.touchLastUsedAsync(record.getId(), tokenHash);
 

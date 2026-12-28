@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.fiat.shared.FiatPermissionEvaluator;
 import com.netflix.spinnaker.gate.security.AllowedAccountsSupport;
 import com.netflix.spinnaker.gate.services.PermissionService;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -75,14 +76,24 @@ public class ApiTokenConfig {
       PermissionService permissionService,
       FiatPermissionEvaluator permissionEvaluator,
       AllowedAccountsSupport allowedAccountsSupport,
-      ApiTokenScopes apiTokenScopes) {
+      ApiTokenScopes apiTokenScopes,
+      ApiTokenRateLimiter apiTokenRateLimiter) {
     return new ApiTokenAuthenticationFilter(
         properties,
         apiTokenService,
         permissionService,
         permissionEvaluator,
         allowedAccountsSupport,
-        new ApiTokenScopeEnforcer(apiTokenScopes));
+        new ApiTokenScopeEnforcer(apiTokenScopes),
+        apiTokenRateLimiter);
+  }
+
+  /** Throws on invalid {@code api-tokens.rate-limit} so a misconfigured Gate fails to start. */
+  @Bean
+  @ConditionalOnExpression(ApiTokenMode.AUTHENTICATION_ENABLED_EXPRESSION)
+  public ApiTokenRateLimiter apiTokenRateLimiter(
+      ApiTokenProperties properties, ApiTokenCounter counter, MeterRegistry registry) {
+    return new ApiTokenRateLimiter(properties.getRateLimit(), counter, registry);
   }
 
   /**

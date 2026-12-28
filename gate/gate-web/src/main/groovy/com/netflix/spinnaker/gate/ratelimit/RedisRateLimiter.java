@@ -65,12 +65,36 @@ public class RedisRateLimiter implements RateLimiter {
     return increment(PRINCIPAL_KEY_PREFIX + principal.getName(), principal);
   }
 
+  /**
+   * Counts a request the same way as {@link #incrementAndGetRate(RateLimitPrincipal)}, but
+   * propagates a Redis failure instead of failing open. Callers that record the failure themselves
+   * use this; the shared filter keeps the fail-open path.
+   */
+  public Rate incrementAndGetRateUnchecked(RateLimitPrincipal principal) {
+    return record(PRINCIPAL_KEY_PREFIX + principal.getName(), principal);
+  }
+
   @Override
   public Rate incrementAndGetRate(String ruleName, RateLimitPrincipal principal) {
     return increment(RULE_KEY_PREFIX + ruleName + ":" + principal.getName(), principal);
   }
 
   private Rate increment(String key, RateLimitPrincipal principal) {
+    try {
+      return record(key, principal);
+    } catch (JedisException e) {
+      log.error("failed getting rate limit, disabling for request", e);
+      Rate rate = new Rate();
+      rate.throttled = false;
+      rate.rateSeconds = principal.getRateSeconds();
+      rate.capacity = 0;
+      rate.remaining = 0;
+      rate.reset = System.currentTimeMillis();
+      return rate;
+    }
+  }
+
+  private Rate record(String key, RateLimitPrincipal principal) {
     long windowMillis = principal.getRateSeconds() * 1000L;
 
     try (Jedis jedis = jedisPool.getResource()) {
@@ -87,15 +111,7 @@ public class RedisRateLimiter implements RateLimiter {
       rate.remaining = (int) Math.max(principal.getCapacity() - count, 0);
       rate.reset = System.currentTimeMillis() + ttlMillis;
       rate.throttled = count > principal.getCapacity();
-      return rate;
-    } catch (JedisException e) {
-      log.error("failed getting rate limit, disabling for request", e);
-      Rate rate = new Rate();
-      rate.throttled = false;
-      rate.rateSeconds = principal.getRateSeconds();
-      rate.capacity = 0;
-      rate.remaining = 0;
-      rate.reset = System.currentTimeMillis();
+      rate.firstThrottled = count == principal.getCapacity() + 1L;
       return rate;
     }
   }
