@@ -20,6 +20,8 @@ import com.netflix.spinnaker.kork.web.exceptions.ExceptionMessageDecorator
 import com.netflix.spinnaker.kork.web.exceptions.GenericExceptionHandlers
 import org.spockframework.spring.SpringBean
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration
+import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.http.MediaType
@@ -45,9 +47,11 @@ import spock.lang.Specification
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
+@ImportAutoConfiguration(Jackson2AutoConfiguration)
 @AutoConfigureMockMvc(addFilters = false)
 @WebMvcTest(controllers = [AwsCodeBuildController])
 @ContextConfiguration(classes = [AwsCodeBuildController, GenericExceptionHandlers])
@@ -160,7 +164,7 @@ class AwsCodeBuildControllerSpec extends Specification {
     assertBuild(response, "STOPPED")
   }
 
-  def "get build accepts a response without logs or exported variables"() {
+  def "get build serializes unspecified logs and exported variables as null"() {
     given:
     def expected = BatchGetBuildsRequest.builder().ids(BUILD_ID).build()
     def result = Build.builder().id(BUILD_ID).arn(ARN).buildStatus("IN_PROGRESS").build()
@@ -173,8 +177,30 @@ class AwsCodeBuildControllerSpec extends Specification {
     response.andExpect(status().isOk())
       .andExpect(jsonPath('$.arn').value(ARN))
       .andExpect(jsonPath('$.buildStatus').value("IN_PROGRESS"))
+      .andExpect(jsonPath('$.logs').hasJsonPath())
       .andExpect(jsonPath('$.logs').doesNotExist())
+      .andExpect(jsonPath('$.exportedEnvironmentVariables').hasJsonPath())
       .andExpect(jsonPath('$.exportedEnvironmentVariables').doesNotExist())
+  }
+
+  def "start build rejects an incorrectly typed request field without contacting AWS"() {
+    when:
+    def response = mockMvc.perform(post("/codebuild/builds/start/{account}", ACCOUNT)
+      .contentType(MediaType.APPLICATION_JSON)
+      .content('{"projectName":"test-project","environmentVariablesOverride":"bad"}'))
+
+    then:
+    0 * client._
+    response.andExpect(status().isBadRequest())
+  }
+  def "stop build preserves an empty SDK response"() {
+    when:
+    def response = mockMvc.perform(post("/codebuild/builds/stop/{account}/{buildId}", ACCOUNT, BUILD_ID))
+
+    then:
+    1 * client.stopBuild(StopBuildRequest.builder().id(BUILD_ID).build()) >> StopBuildResponse.builder().build()
+    response.andExpect(status().isOk())
+      .andExpect(content().string(""))
   }
 
   private static Build build(String buildStatus) {
