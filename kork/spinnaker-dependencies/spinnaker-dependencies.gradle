@@ -49,11 +49,12 @@ ext {
     // GenericContainer wrapper, so the emulator version comes from the image tag
     // (MINISTACK_IMAGE_TAG in the tests), not from here.
     testcontainersMiniStack : "0.1.5",
-    // Kubernetes SDK, deliberately behind the version Spring Cloud manages: 20+ generated
-    // models reject unknown/missing fields (see KubernetesCacheDataConverter.getResource).
-    // Every io.kubernetes artifact the Spring Cloud BOM manages must be pinned here,
-    // otherwise pinned and managed artifacts resolve to mixed versions.
-    kubernetes       : "19.0.3",
+    // Kubernetes SDK, matching the version Spring Cloud manages. The 20+ generated models
+    // reject unknown/missing fields, so do not bind cluster data with the client's default
+    // Gson (see LenientKubernetesJson in clouddriver-kubernetes).
+    // Every io.kubernetes artifact we use must be pinned here, otherwise pinned and
+    // Spring Cloud managed artifacts can resolve to mixed versions.
+    kubernetes       : "27.0.1",
   ]
 }
 

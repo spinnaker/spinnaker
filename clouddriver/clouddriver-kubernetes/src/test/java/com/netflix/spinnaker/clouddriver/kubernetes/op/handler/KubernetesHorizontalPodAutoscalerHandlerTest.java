@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesManifest;
 import com.netflix.spinnaker.clouddriver.kubernetes.model.Manifest.Status;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 final class KubernetesHorizontalPodAutoscalerHandlerTest {
@@ -94,5 +95,56 @@ final class KubernetesHorizontalPodAutoscalerHandlerTest {
     assertThat(status.getAvailable().isState()).isTrue();
     assertThat(status.getPaused().isState()).isFalse();
     assertThat(status.getFailed().isState()).isFalse();
+  }
+
+  @Test
+  void v2WithBehaviorStable() {
+    KubernetesManifest hpa =
+        ManifestFetcher.getManifest(
+            "horizontalpodautoscaler/base-v2-with-behavior.yml",
+            "horizontalpodautoscaler/stable.yml");
+    Status status = handler.status(hpa);
+
+    assertThat(status.getStable().isState()).isTrue();
+    assertThat(status.getAvailable().isState()).isTrue();
+    assertThat(status.getPaused().isState()).isFalse();
+    assertThat(status.getFailed().isState()).isFalse();
+  }
+
+  @Test
+  void v2WithBehaviorWaitingForScaleup() {
+    KubernetesManifest hpa =
+        ManifestFetcher.getManifest(
+            "horizontalpodautoscaler/base-v2-with-behavior.yml",
+            "horizontalpodautoscaler/waiting-for-scaleup.yml");
+    Status status = handler.status(hpa);
+
+    assertThat(status.getStable().isState()).isFalse();
+    assertThat(status.getStable().getMessage())
+        .isEqualTo("Waiting for HPA to complete a scale up, current: 2 desired: 3");
+    assertThat(status.getAvailable().isState()).isTrue();
+  }
+
+  @Test
+  void v2NoStatus() {
+    KubernetesManifest hpa =
+        ManifestFetcher.getManifest("horizontalpodautoscaler/base-v2-with-behavior.yml");
+
+    assertThat(handler.status(hpa).getStable().getMessage()).isEqualTo("No status reported yet");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void v2ToleratesFieldsUnknownToTheClientModels() {
+    KubernetesManifest hpa =
+        ManifestFetcher.getManifest(
+            "horizontalpodautoscaler/base-v2-with-behavior.yml",
+            "horizontalpodautoscaler/waiting-for-scaleup.yml");
+    hpa.put("futureTopLevel", "x");
+    ((Map<String, Object>) hpa.get("spec")).put("futureSpecField", Map.of("enabled", true));
+    ((Map<String, Object>) hpa.getStatus()).put("futureStatusField", 1);
+
+    assertThat(handler.status(hpa).getStable().getMessage())
+        .isEqualTo("Waiting for HPA to complete a scale up, current: 2 desired: 3");
   }
 }

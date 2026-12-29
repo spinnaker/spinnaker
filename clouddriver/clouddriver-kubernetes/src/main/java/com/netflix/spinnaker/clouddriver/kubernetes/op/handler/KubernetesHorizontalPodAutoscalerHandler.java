@@ -25,17 +25,23 @@ import com.netflix.spinnaker.clouddriver.kubernetes.caching.agent.KubernetesCach
 import com.netflix.spinnaker.clouddriver.kubernetes.caching.agent.KubernetesCachingAgentFactory;
 import com.netflix.spinnaker.clouddriver.kubernetes.caching.agent.KubernetesCoreCachingAgent;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.SpinnakerKind;
+import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesApiVersion;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesKind;
 import com.netflix.spinnaker.clouddriver.kubernetes.description.manifest.KubernetesManifest;
 import com.netflix.spinnaker.clouddriver.kubernetes.model.Manifest.Status;
 import io.kubernetes.client.openapi.models.V1HorizontalPodAutoscaler;
 import io.kubernetes.client.openapi.models.V1HorizontalPodAutoscalerStatus;
+import io.kubernetes.client.openapi.models.V2HorizontalPodAutoscaler;
+import io.kubernetes.client.openapi.models.V2HorizontalPodAutoscalerStatus;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import org.springframework.stereotype.Component;
 
 @Component
 public class KubernetesHorizontalPodAutoscalerHandler extends KubernetesHandler {
+  private static final KubernetesApiVersion AUTOSCALING_V1 =
+      KubernetesApiVersion.fromString("autoscaling/v1");
+
   @Nonnull
   @Override
   protected ImmutableList<Replacer> artifactReplacers() {
@@ -66,19 +72,26 @@ public class KubernetesHorizontalPodAutoscalerHandler extends KubernetesHandler 
 
   @Override
   public Status status(KubernetesManifest manifest) {
-    V1HorizontalPodAutoscaler hpa =
-        KubernetesCacheDataConverter.getResource(manifest, V1HorizontalPodAutoscaler.class);
-    return status(hpa);
-  }
-
-  private Status status(V1HorizontalPodAutoscaler hpa) {
-    V1HorizontalPodAutoscalerStatus status = hpa.getStatus();
-    if (status == null) {
-      return Status.noneReported();
+    if (AUTOSCALING_V1.equals(manifest.getApiVersion())) {
+      V1HorizontalPodAutoscalerStatus status =
+          KubernetesCacheDataConverter.getResource(manifest, V1HorizontalPodAutoscaler.class)
+              .getStatus();
+      return status == null
+          ? Status.noneReported()
+          : status(status.getDesiredReplicas(), status.getCurrentReplicas());
     }
 
-    int desiredReplicas = defaultToZero(status.getDesiredReplicas());
-    int existing = defaultToZero(status.getCurrentReplicas());
+    V2HorizontalPodAutoscalerStatus status =
+        KubernetesCacheDataConverter.getResource(manifest, V2HorizontalPodAutoscaler.class)
+            .getStatus();
+    return status == null
+        ? Status.noneReported()
+        : status(status.getDesiredReplicas(), status.getCurrentReplicas());
+  }
+
+  private static Status status(@Nullable Integer desired, @Nullable Integer current) {
+    int desiredReplicas = defaultToZero(desired);
+    int existing = defaultToZero(current);
     if (desiredReplicas > existing) {
       return Status.defaultStatus()
           .unstable(

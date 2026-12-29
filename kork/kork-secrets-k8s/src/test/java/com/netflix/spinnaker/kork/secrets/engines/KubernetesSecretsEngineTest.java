@@ -18,16 +18,22 @@ package com.netflix.spinnaker.kork.secrets.engines;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.netflix.spinnaker.kork.secrets.EncryptedSecret;
+import com.sun.net.httpserver.HttpServer;
+import io.kubernetes.client.ProtoClient;
 import io.kubernetes.client.openapi.ApiClient;
 import io.kubernetes.client.openapi.ApiException;
 import io.kubernetes.client.openapi.apis.CoreV1Api;
 import io.kubernetes.client.openapi.models.V1Namespace;
 import io.kubernetes.client.openapi.models.V1ObjectMeta;
 import io.kubernetes.client.openapi.models.V1Secret;
+import io.kubernetes.client.proto.V1;
 import io.kubernetes.client.util.ClientBuilder;
 import io.kubernetes.client.util.KubeConfig;
 import java.io.IOException;
 import java.io.StringReader;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -74,13 +80,61 @@ public class KubernetesSecretsEngineTest {
     V1Namespace namespace = new V1Namespace();
     namespace.setMetadata(new V1ObjectMeta());
     namespace.getMetadata().setName("otherns");
-    coreV1Api.createNamespace(namespace, null, null, null, null);
+    coreV1Api.createNamespace(namespace).execute();
     createSecretInNamespace(expectedSecretValue, "otherns", "somesecret", "secret");
 
     byte[] secretValue =
         secretEngine.decrypt(
             EncryptedSecret.parse("encrypted:k8s!ns:otherns!n:somesecret!k:secret"));
     assertThat(new String(secretValue)).isEqualTo(expectedSecretValue);
+  }
+
+  @Test
+  void testThatToleratesFieldsUnknownToTheClientModels() throws Exception {
+    byte[] body =
+        """
+        {"apiVersion": "v1", "kind": "Secret", "futureField": {"a": [1]},
+         "metadata": {"name": "somesecret", "futureMetadataField": "x"},
+         "data": {"secret": "c29tZXZhbHVl"}}
+        """
+            .getBytes(StandardCharsets.UTF_8);
+    HttpServer server =
+        HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    server.createContext(
+        "/api/v1/namespaces/default/secrets/somesecret",
+        exchange -> {
+          exchange.getResponseHeaders().add("Content-Type", "application/json");
+          exchange.sendResponseHeaders(200, body.length);
+          exchange.getResponseBody().write(body);
+          exchange.close();
+        });
+    server.start();
+    try {
+      ApiClient client =
+          new ClientBuilder()
+              .setBasePath("http://localhost:" + server.getAddress().getPort())
+              .build();
+      byte[] secretValue =
+          new KubernetesSecretEngine(NAMESPACE, new CoreV1Api(client))
+              .decrypt(EncryptedSecret.parse("encrypted:k8s!n:somesecret!k:secret"));
+      assertThat(new String(secretValue, StandardCharsets.UTF_8)).isEqualTo("somevalue");
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  /**
+   * The client's protobuf classes are generated for a different protobuf release than the one
+   * Spinnaker resolves. Read an object as protobuf to check that the two work together.
+   */
+  @Test
+  void testThatClientProtobufClassesWorkWithTheResolvedProtobufRuntime() throws Exception {
+    ProtoClient.ObjectOrStatus<V1.Namespace> result =
+        new ProtoClient(coreV1Api.getApiClient())
+            .get(V1.Namespace.newBuilder(), "/api/v1/namespaces/" + NAMESPACE);
+
+    assertThat(result.object.getMetadata().getName()).isEqualTo(NAMESPACE);
+    assertThat(V1.Namespace.parseFrom(result.object.toByteArray())).isEqualTo(result.object);
   }
 
   private static void createSecretInNamespace(
@@ -93,7 +147,7 @@ public class KubernetesSecretsEngineTest {
     secret.putStringDataItem(secretKey, expectedSecretValue);
 
     try {
-      coreV1Api.createNamespacedSecret(namespace, secret, null, null, null, null);
+      coreV1Api.createNamespacedSecret(namespace, secret).execute();
     } catch (ApiException e) {
       System.err.println("Status code: " + e.getCode());
       System.err.println("Response body: " + e.getResponseBody());

@@ -18,13 +18,18 @@ package com.netflix.spinnaker.orca.clouddriver.pipeline.job
 
 import com.netflix.spinnaker.orca.api.preconfigured.jobs.PreconfiguredJobStageParameter
 import com.netflix.spinnaker.orca.clouddriver.service.JobService
+import com.netflix.spinnaker.orca.clouddriver.config.JobConfigurationProperties
 import com.netflix.spinnaker.orca.clouddriver.config.KubernetesPreconfiguredJobProperties
 import com.netflix.spinnaker.orca.clouddriver.tasks.job.DestroyJobTask
 import io.kubernetes.client.custom.Quantity
 import io.kubernetes.client.openapi.models.V1Container
+import io.kubernetes.client.openapi.models.V1EmptyDirVolumeSource
 import io.kubernetes.client.openapi.models.V1EnvVar
 import io.kubernetes.client.openapi.models.V1Job
 import io.kubernetes.client.openapi.models.V1ResourceRequirements
+import io.kubernetes.client.openapi.models.V1Volume
+import org.springframework.boot.context.properties.bind.Binder
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource
 import spock.lang.Specification
 
 import static com.netflix.spinnaker.orca.test.model.ExecutionBuilder.stage
@@ -308,5 +313,68 @@ class PreconfiguredJobStageSpec extends Specification {
     // verify that stage manifest has the correct requests and limits
     stage.getContext().get("manifest").spec.template.spec.containers[0].resources.requests.cpu == "100m"
     stage.getContext().get("manifest").spec.template.spec.containers[0].resources.limits.cpu == "100m"
+  }
+
+  def "manifest only contains the fields that were configured"() {
+    given:
+    def stage = stage {
+      type = "test"
+      context = [account: "test"]
+    }
+    def source = new MapConfigurationPropertySource([
+      "job.preconfigured.kubernetes[0].type": "test",
+      "job.preconfigured.kubernetes[0].label": "test",
+      "job.preconfigured.kubernetes[0].cloud-provider": "kubernetes",
+      "job.preconfigured.kubernetes[0].manifest.api-version": "batch/v1",
+      "job.preconfigured.kubernetes[0].manifest.kind": "Job",
+      "job.preconfigured.kubernetes[0].manifest.metadata.name": "my-job",
+      "job.preconfigured.kubernetes[0].manifest.metadata.labels.app": "my-app",
+      "job.preconfigured.kubernetes[0].manifest.spec.backoff-limit": "0",
+      "job.preconfigured.kubernetes[0].manifest.spec.template.spec.restart-policy": "Never",
+      "job.preconfigured.kubernetes[0].manifest.spec.template.spec.containers[0].name": "main",
+      "job.preconfigured.kubernetes[0].manifest.spec.template.spec.containers[0].image": "busybox",
+      "job.preconfigured.kubernetes[0].manifest.spec.template.spec.containers[0].command[0]": "true",
+      "job.preconfigured.kubernetes[0].manifest.spec.template.spec.containers[0].resources.limits.cpu": "100m",
+      "job.preconfigured.kubernetes[0].manifest.spec.template.spec.containers[0].env[0].name": "FOO",
+      "job.preconfigured.kubernetes[0].manifest.spec.template.spec.containers[0].env[0].value": "bar",
+    ])
+    def property = new Binder([source])
+      .bind("job.preconfigured", JobConfigurationProperties)
+      .get()
+      .kubernetes[0]
+    property.parameters = []
+    property.manifest.spec.template.spec.volumes = [
+      new V1Volume(name: "scratch", emptyDir: new V1EmptyDirVolumeSource())
+    ]
+    def jobService = Mock(JobService) {
+      1 * getPreconfiguredStages() >> [property]
+    }
+
+    when:
+    new PreconfiguredJobStage(Mock(DestroyJobTask), [], Optional.of(jobService)).buildTaskGraph(stage)
+
+    then:
+    stage.context.manifest == [
+      apiVersion: "batch/v1",
+      kind: "Job",
+      metadata: [name: "my-job", labels: [app: "my-app"]],
+      spec: [
+        backoffLimit: 0,
+        template: [
+          spec: [
+            restartPolicy: "Never",
+            containers: [[
+              name: "main",
+              image: "busybox",
+              command: ["true"],
+              resources: [limits: [cpu: "100m"]],
+              env: [[name: "FOO", value: "bar"]]
+            ]],
+            volumes: [[name: "scratch", emptyDir: [:]]]
+          ]
+        ]
+      ]
+    ]
+    stage.context.preconfiguredJobParameters == []
   }
 }
