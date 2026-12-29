@@ -139,6 +139,11 @@ export interface ISpinnakerSettings {
   newApplicationDefaults: INewApplicationDefaults;
   notifications: INotificationSettings;
   onDemandClusterThreshold: number;
+  /**
+   * Minimum time, in milliseconds, between automatic refreshes of an application's clusters. Only values above
+   * pollSchedule have an effect. When unset, clusters refresh on every poll.
+   */
+  clustersPollSchedule?: number;
   pagerDuty?: {
     accountName?: string;
     defaultDetails?: string;

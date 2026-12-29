@@ -1,6 +1,7 @@
-import type { Application } from './application.model';
+import { Application } from './application.model';
 import { ApplicationModelBuilder } from './applicationModel.builder';
 import type { ClusterService } from '../cluster/cluster.service';
+import { SETTINGS } from '../config/settings';
 import type { IEntityTag, IEntityTags, IInstanceCounts, ILoadBalancer, IServerGroup } from '../domain';
 import { registerLoadBalancerDataSource } from '../loadBalancer/loadBalancer.dataSource';
 import type { LoadBalancerReader } from '../loadBalancer/loadBalancer.read.service';
@@ -8,6 +9,7 @@ import { registerSecurityGroupDataSource } from '../securityGroup/securityGroup.
 import type { SecurityGroupReader } from '../securityGroup/securityGroupReader.service';
 import { registerServerGroupDataSource } from '../serverGroup/serverGroup.dataSource';
 import { nativePromiseService } from '../utils/nativePromiseService';
+import type { IDataSourceConfig } from './service/applicationDataSource';
 import { ApplicationDataSourceRegistry } from './service/ApplicationDataSourceRegistry';
 
 describe('Application Model', function () {
@@ -88,6 +90,165 @@ describe('Application Model', function () {
 
       expect(onRefresh).toHaveBeenCalledTimes(1);
       expect(onError).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('auto refresh', () => {
+    const POLL = 30000;
+    let tick: () => void;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(1_000_000);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Builds an application with one data source that is loaded, and whose auto-refresh is driven by tick(). */
+    async function setup(config: Partial<IDataSourceConfig<string[]>>, loadTimeMs = 0) {
+      const loader = vi.fn(() =>
+        loadTimeMs
+          ? new Promise<string[]>((resolve) => setTimeout(() => resolve(['a']), loadTimeMs))
+          : Promise.resolve(['a']),
+      );
+      const scheduler = {
+        subscribe: (next: () => void) => {
+          tick = next;
+          return { unsubscribe: () => undefined };
+        },
+        unsubscribe: () => undefined,
+      };
+      application = new Application('app', scheduler, [
+        { key: 'source', defaultData: [], loader, onLoad: (_app, data) => Promise.resolve(data), ...config },
+      ]);
+      application.enableAutoRefresh();
+      // let the data source's internal stream start before the first refresh
+      await vi.advanceTimersByTimeAsync(0);
+      application.refresh();
+      await vi.advanceTimersByTimeAsync(loadTimeMs);
+      expect(application.getDataSource('source').loaded).toBe(true);
+      loader.mockClear();
+      return loader;
+    }
+
+    async function tickAfter(ms: number) {
+      await vi.advanceTimersByTimeAsync(ms);
+      tick();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    [undefined, 0, NaN].forEach((refreshIntervalMs) => {
+      it(`refreshes on every tick, however early, when the interval is ${refreshIntervalMs}`, async () => {
+        const loader = await setup({ refreshIntervalMs });
+
+        await tickAfter(POLL - 5);
+        expect(loader).toHaveBeenCalledTimes(1);
+        await tickAfter(1);
+        expect(loader).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    [true, false].forEach((visible) => {
+      it(`skips a data source with visible=${visible} until its interval has passed`, async () => {
+        const loader = await setup({ visible, refreshIntervalMs: POLL * 2 });
+
+        await tickAfter(POLL);
+        expect(loader).not.toHaveBeenCalled();
+        await tickAfter(POLL);
+        expect(loader).toHaveBeenCalledTimes(1);
+        await tickAfter(POLL);
+        expect(loader).toHaveBeenCalledTimes(1);
+        await tickAfter(POLL);
+        expect(loader).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it('still refreshes other data sources and completes the cycle when one is skipped', async () => {
+      const loader = await setup({ refreshIntervalMs: POLL * 2 });
+      const otherRefresh = vi.fn(() => Promise.resolve());
+      application.dataSources.push({ visible: true, isAutoRefreshDue: () => true, refresh: otherRefresh } as any);
+      const onRefresh = vi.fn();
+      application.onRefresh(onRefresh);
+
+      await tickAfter(POLL);
+      expect(loader).not.toHaveBeenCalled();
+      expect(otherRefresh).toHaveBeenCalledTimes(1);
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('treats the interval as passed when the tick is slightly early', async () => {
+      const loader = await setup({ refreshIntervalMs: POLL * 2 });
+
+      await tickAfter(POLL * 2 - 20);
+      expect(loader).toHaveBeenCalledTimes(1);
+    });
+
+    it('measures the interval from the start of the previous fetch, not its end', async () => {
+      const loadTimeMs = 5000;
+      const loader = await setup({ refreshIntervalMs: POLL * 2 }, loadTimeMs);
+
+      await tickAfter(POLL * 2 - loadTimeMs);
+      expect(loader).toHaveBeenCalledTimes(1);
+    });
+
+    it('never skips a forced or manual refresh', async () => {
+      const loader = await setup({ refreshIntervalMs: POLL * 2 });
+
+      application.refresh(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(loader).toHaveBeenCalledTimes(1);
+
+      application.refresh();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(loader).toHaveBeenCalledTimes(2);
+
+      application.getDataSource('source').refresh();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(loader).toHaveBeenCalledTimes(3);
+    });
+
+    it('retries a failed load on the next tick', async () => {
+      const loader = await setup({ refreshIntervalMs: POLL * 2 });
+      loader.mockImplementationOnce(() => Promise.reject(new Error('failed')));
+      application.refresh(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(application.getDataSource('source').loadFailure).toBe(true);
+
+      await tickAfter(POLL);
+      expect(loader).toHaveBeenCalledTimes(2);
+    });
+
+    it('still clears a lazy data source that was deactivated before its interval passed', async () => {
+      await setup({ refreshIntervalMs: POLL * 2 });
+      const dataSource = application.getDataSource('source');
+      dataSource.lazy = true;
+      dataSource.deactivate();
+
+      await tickAfter(POLL);
+      expect(dataSource.loaded).toBe(false);
+      expect(dataSource.data).toEqual([]);
+    });
+  });
+
+  describe('clusters poll schedule', () => {
+    afterEach(() => SETTINGS.resetToOriginal());
+
+    function registeredInterval() {
+      ApplicationDataSourceRegistry.clearDataSources();
+      registerServerGroupDataSource(clusterService);
+      return ApplicationDataSourceRegistry.getDataSources().find(({ key }) => key === 'serverGroups').refreshIntervalMs;
+    }
+
+    it('sets no interval on server groups by default', () => {
+      delete SETTINGS.clustersPollSchedule;
+      expect(registeredInterval()).toBeUndefined();
+    });
+
+    it('uses clustersPollSchedule as the server group interval', () => {
+      SETTINGS.clustersPollSchedule = 120000;
+      expect(registeredInterval()).toBe(120000);
     });
   });
 

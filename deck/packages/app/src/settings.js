@@ -58,6 +58,8 @@ const multiBlockFailureMessagesEnabled =
   false;
 const onDemandClusterThreshold =
   import.meta.env.VITE_ON_DEMAND_CLUSTER_THRESHOLD || process.env.ON_DEMAND_CLUSTER_THRESHOLD || '350';
+// Unset by default, which refreshes clusters on every poll
+const clustersPollSchedule = import.meta.env.VITE_CLUSTERS_POLL_SCHEDULE || process.env.CLUSTERS_POLL_SCHEDULE;
 // Defaults to enabled; set STRATEGIES_ENABLED=false to skip fetching /strategyConfigs
 const strategiesEnabled = (import.meta.env.VITE_STRATEGIES_ENABLED || process.env.STRATEGIES_ENABLED) !== 'false';
 const reduxLoggerEnabled = import.meta.env.VITE_REDUX_LOGGER === 'true' || process.env.REDUX_LOGGER === 'true';
@@ -200,6 +202,7 @@ window.spinnakerSettings = {
     },
   },
   onDemandClusterThreshold: Number(onDemandClusterThreshold),
+  clustersPollSchedule: clustersPollSchedule ? Number(clustersPollSchedule) : undefined,
   pollSchedule: 30000,
   providers: {
     appengine: {

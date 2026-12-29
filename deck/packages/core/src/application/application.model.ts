@@ -170,10 +170,14 @@ export class Application {
    * one of the data sources fails to refresh
    */
   public refresh(forceRefresh?: boolean): Promise<any> {
+    return this.refreshDataSources(this.dataSources, forceRefresh);
+  }
+
+  private refreshDataSources(dataSources: ApplicationDataSource[], forceRefresh?: boolean): Promise<any> {
     // refresh hidden data sources but do not consider their results when determining when the refresh completes
-    this.dataSources.filter((ds) => !ds.visible).forEach((ds) => ds.refresh(forceRefresh));
+    dataSources.filter((ds) => !ds.visible).forEach((ds) => ds.refresh(forceRefresh));
     this.refreshListeners.forEach((cb) => cb());
-    return allPromises(this.dataSources.filter((ds) => ds.visible).map((source) => source.refresh(forceRefresh))).then(
+    return allPromises(dataSources.filter((ds) => ds.visible).map((source) => source.refresh(forceRefresh))).then(
       () => this.applicationLoadSuccess(),
       (error) => this.applicationLoadError(error),
     );
@@ -212,9 +216,14 @@ export class Application {
     return unsubscribe;
   }
 
-  /** Starts the overall application refresh cycle. */
+  /**
+   * Starts the overall application refresh cycle. Data sources with a "refreshIntervalMs" are skipped until it has
+   * passed; this applies only here, so calling "refresh()" always refreshes every data source.
+   */
   public enableAutoRefresh(): void {
-    this.dataLoader = this.scheduler.subscribe(() => this.refresh());
+    this.dataLoader = this.scheduler.subscribe(() =>
+      this.refreshDataSources(this.dataSources.filter((ds) => ds.isAutoRefreshDue())),
+    );
   }
 
   public disableAutoRefresh(): void {

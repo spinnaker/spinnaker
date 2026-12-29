@@ -211,7 +211,19 @@ export interface IDataSourceConfig<T> {
    * (Optional) Determines which second-level navigation menu this data source will belong to
    */
   category?: string;
+
+  /**
+   * (Optional) Minimum time, in milliseconds, between automatic refreshes of this data source. The application's
+   * auto-refresh runs every "pollSchedule" and skips this data source until the interval has passed, so a value at or
+   * below "pollSchedule" has no effect. Explicit calls to "refresh()" are never skipped.
+   *
+   * If omitted, the data source is refreshed on every auto-refresh
+   */
+  refreshIntervalMs?: number;
 }
+
+/** Allows for timer jitter, so that a tick arriving slightly early does not delay a refresh by a whole poll. */
+const REFRESH_INTERVAL_TOLERANCE_MS = 1000;
 
 export class ApplicationDataSource<T = any> implements IDataSourceConfig<T> {
   /** Index Signature */
@@ -241,6 +253,7 @@ export class ApplicationDataSource<T = any> implements IDataSourceConfig<T> {
   public visible = true;
   public hidden = false;
   public requiresDataSource: string;
+  public refreshIntervalMs?: number;
 
   /**
    * State flag that indicates whether the data source has been loaded. If the data source does not have a declared
@@ -301,6 +314,9 @@ export class ApplicationDataSource<T = any> implements IDataSourceConfig<T> {
    * @deprecated use the streams
    */
   public lastRefresh: number;
+
+  /** When the most recent fetch started. Unlike "lastRefresh", this does not depend on how long the fetch took. */
+  private lastFetchStarted = 0;
 
   /** This subject is used to cancel the internal subscription */
   private destroy$: Subject<void>;
@@ -566,10 +582,22 @@ export class ApplicationDataSource<T = any> implements IDataSourceConfig<T> {
     if (this.loading && !forceRefresh) {
       diagnosticLogger.info(`${this.key} still loading, skipping refresh`);
     } else {
+      this.lastFetchStarted = Date.now();
       this.fetchRequest$.next();
     }
 
     return promise;
+  }
+
+  /**
+   * Whether the application's auto-refresh should refresh this data source now. Always true unless "refreshIntervalMs"
+   * is set. A data source that is inactive, has not loaded, or failed its last load does not wait for the interval.
+   */
+  public isAutoRefreshDue(): boolean {
+    if (!(this.refreshIntervalMs > 0) || (this.lazy && !this.active) || !this.loaded || this.loadFailure) {
+      return true;
+    }
+    return Date.now() - this.lastFetchStarted >= this.refreshIntervalMs - REFRESH_INTERVAL_TOLERANCE_MS;
   }
 
   private addAlerts(): void {
