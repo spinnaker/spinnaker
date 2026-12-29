@@ -99,4 +99,20 @@ class ManifestContextTest {
     assertThat(context.getManifests().get(0).get("spec"))
         .isEqualTo(Collections.singletonMap("replicas", "3"));
   }
+
+  @Test
+  void skipWaitForStableDefaultsToFalse() throws IOException {
+    String json = "{\n" + "  \"source\": \"text\"\n" + "}";
+
+    PatchManifestContext context = new ObjectMapper().readValue(json, PatchManifestContext.class);
+    assertThat(context.isSkipWaitForStable()).isFalse();
+  }
+
+  @Test
+  void skipWaitForStableDeserializesWhenSet() throws IOException {
+    String json = "{\n" + "  \"source\": \"text\",\n" + "  \"skipWaitForStable\": true\n" + "}";
+
+    PatchManifestContext context = new ObjectMapper().readValue(json, PatchManifestContext.class);
+    assertThat(context.isSkipWaitForStable()).isTrue();
+  }
 }

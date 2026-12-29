@@ -44,6 +44,14 @@ public class PatchManifestContext implements ManifestContext {
 
   @Builder.Default private boolean skipExpressionEvaluation = false;
 
+  /**
+   * When {@code true}, the {@code patchManifest} stage will not append a {@code
+   * WaitForManifestStableTask} after the patch kato operation is monitored to completion. The patch
+   * will still be submitted to clouddriver, but the stage will not block waiting for the target
+   * manifest to reach a stable state. Defaults to {@code false} to preserve existing behavior.
+   */
+  @Builder.Default private boolean skipWaitForStable = false;
+
   @Builder.Default
   private PatchManifestContext.Options options = PatchManifestContext.Options.builder().build();
 
