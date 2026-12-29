@@ -324,10 +324,7 @@ final class KubernetesCredentialsTest {
     KubectlJobExecutor jobExecutor = mock(KubectlJobExecutor.class);
     when(jobExecutor.list(any(), any(), any(), any())).thenReturn(ImmutableList.of());
     when(jobExecutor.list(
-            any(),
-            eq(ImmutableList.of(KubernetesKind.CUSTOM_RESOURCE_DEFINITION)),
-            any(),
-            any()))
+            any(), eq(ImmutableList.of(KubernetesKind.CUSTOM_RESOURCE_DEFINITION)), any(), any()))
         .thenReturn(
             ImmutableList.of(crdManifest("Widget", "widgets"), crdManifest("Gadget", "gadgets")));
     KubernetesCredentials credentials = credentialsWithBuiltInKinds(jobExecutor);
