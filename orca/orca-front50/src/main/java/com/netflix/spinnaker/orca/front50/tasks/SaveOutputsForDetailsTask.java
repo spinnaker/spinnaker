@@ -22,6 +22,7 @@ import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus;
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution;
 import com.netflix.spinnaker.orca.front50.multiplepipelines.RunMultiplePipelinesOutputs;
 import java.util.List;
+import java.util.Map;
 import javax.annotation.Nonnull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,11 +43,36 @@ public class SaveOutputsForDetailsTask implements Task {
     List<RunMultiplePipelinesOutputs> multiplePipelinesOutputsList =
         (List<RunMultiplePipelinesOutputs>)
             stage.getContext().remove("runMultiplePipelinesOutputs");
+    warnAboutMissingIdentifiers(stage, multiplePipelinesOutputsList);
     stage.getOutputs().put("executionsList", multiplePipelinesOutputsList);
 
     return TaskResult.builder(ExecutionStatus.SUCCEEDED)
         .context(stage.getContext())
         .outputs(stage.getOutputs())
         .build();
+  }
+
+  /** Children without an identifier are still saved, so that they stay visible in the UI. */
+  private void warnAboutMissingIdentifiers(StageExecution stage, List<?> outputs) {
+    if (outputs == null) {
+      return;
+    }
+    for (Object output : outputs) {
+      // outputs saved by an earlier task are plain maps after the stage is reloaded
+      Object id;
+      Object identifier;
+      if (output instanceof RunMultiplePipelinesOutputs o) {
+        id = o.getId();
+        identifier = o.getExecutionIdentifier();
+      } else if (output instanceof Map<?, ?> map) {
+        id = map.get("id");
+        identifier = map.get("executionIdentifier");
+      } else {
+        continue;
+      }
+      if (identifier == null) {
+        logger.warn("executionIdentifier is null for execution {} of stage {}", id, stage.getId());
+      }
+    }
   }
 }

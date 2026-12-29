@@ -1052,6 +1052,38 @@ public class MonitorMultiplePipelinesTaskTest {
   }
 
   @Test
+  public void shouldPreferExecutionIdentifierFromContextOverParentTrigger() {
+    var stage =
+        monitorStage(
+            1,
+            childPipeline("child-1", ExecutionStatus.SUCCEEDED, "my-app"),
+            childPipeline("child-2", ExecutionStatus.SUCCEEDED, "other-app"));
+    stage.getContext().put("executionIdToIdentifier", Map.of("child-1", "my-app-from-context"));
+
+    newTask().execute(stage);
+
+    assertEquals(
+        List.of("my-app-from-context", "other-app-from-trigger"),
+        outputsFrom(stage.getContext().get("runMultiplePipelinesOutputs")).stream()
+            .map(RunMultiplePipelinesOutputs::getExecutionIdentifier)
+            .collect(Collectors.toList()));
+  }
+
+  @Test
+  public void shouldFinishWithoutExecutionIdentifierWhenItCannotBeDetermined() {
+    var child = childPipeline("child-1", ExecutionStatus.SUCCEEDED, "my-app");
+    child.setTrigger(new DefaultTrigger("manual"));
+    var stage = monitorStage(1, child);
+
+    var result = newTask().execute(stage);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, result.getStatus());
+    var output = outputsFrom(stage.getContext().get("runMultiplePipelinesOutputs")).get(0);
+    assertEquals("child-1", output.getId());
+    assertNull(output.getExecutionIdentifier());
+  }
+
+  @Test
   public void shouldPollEveryFifteenSecondsByDefault() {
     assertEquals(15_000L, newTask().getBackoffPeriod());
   }

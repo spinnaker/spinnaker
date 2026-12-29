@@ -10,6 +10,7 @@ import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl;
 import com.netflix.spinnaker.orca.pipeline.model.StageExecutionImpl;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -73,5 +74,20 @@ public class SaveOutputsForDetailsTaskTest {
 
     var executions = (List<RunMultiplePipelinesOutputs>) result.getOutputs().get("executionsList");
     assertEquals(testOutputId, executions.get(0).getId());
+  }
+
+  @Test
+  public void shouldKeepOutputsWithoutExecutionIdentifier() {
+    var typedOutput = new RunMultiplePipelinesOutputs();
+    typedOutput.setId("typed-output");
+    var outputs = List.of(typedOutput, Map.of("id", "reloaded-output"));
+    var context = new HashMap<String, Object>();
+    context.put("runMultiplePipelinesOutputs", outputs);
+    var stageExecution = new StageExecutionImpl(pipeline, "runMultiplePipelines", context);
+
+    var result = new SaveOutputsForDetailsTask().execute(stageExecution);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, result.getStatus());
+    assertEquals(outputs, result.getOutputs().get("executionsList"));
   }
 }

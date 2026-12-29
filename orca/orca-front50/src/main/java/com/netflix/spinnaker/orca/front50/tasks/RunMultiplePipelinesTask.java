@@ -30,10 +30,12 @@ import com.netflix.spinnaker.orca.front50.Front50Service;
 import com.netflix.spinnaker.orca.front50.multiplepipelines.App;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.Nonnull;
 import org.apache.commons.lang3.ObjectUtils;
 import org.slf4j.Logger;
@@ -89,6 +91,7 @@ public class RunMultiplePipelinesTask implements Task {
             Retrofit2SyncCall.execute(front50Service.getPipelines(application, false)));
     List<PipelineExecution> pipelineExecutions = Collections.synchronizedList(new ArrayList<>());
     List<String> pipelineExecutionsIds = Collections.synchronizedList(new ArrayList<>());
+    Map<String, String> executionIdToIdentifier = new ConcurrentHashMap<>();
     ExecutionStatus returnExecutionStatus = ExecutionStatus.SUCCEEDED;
 
     // create a linked list of Threads to join on main thread
@@ -101,7 +104,8 @@ public class RunMultiplePipelinesTask implements Task {
 
     // trigger pipelines in different Threads
     for (App app : executionForThisLevel) {
-      Runnable triggerThis = () -> triggerThread(app, stage, pipelines, pipelineExecutions);
+      Runnable triggerThis =
+          () -> triggerThread(app, stage, pipelines, pipelineExecutions, executionIdToIdentifier);
       threadList.add(new Thread(triggerThis));
     }
 
@@ -139,14 +143,30 @@ public class RunMultiplePipelinesTask implements Task {
     stage.getContext().put("orderOfExecutions", orderOfExecutions);
     stage.getContext().put("executionIds", pipelineExecutionsIds);
     stage.getContext().put("orderOfExecutionsSize", orderOfExecutions.size());
+    stage
+        .getContext()
+        .put("executionIdToIdentifier", mergeWithPreviousLevels(stage, executionIdToIdentifier));
     return TaskResult.builder(returnExecutionStatus).context(stage.getContext()).build();
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, String> mergeWithPreviousLevels(
+      StageExecution stage, Map<String, String> executionIdToIdentifier) {
+    Map<String, String> merged = new HashMap<>(executionIdToIdentifier);
+    Map<String, String> previousLevels =
+        (Map<String, String>) stage.getContext().get("executionIdToIdentifier");
+    if (previousLevels != null) {
+      merged.putAll(previousLevels);
+    }
+    return merged;
   }
 
   private void triggerThread(
       App app,
       StageExecution stage,
       List<Map<String, Object>> pipelines,
-      List<PipelineExecution> pipelineExecutions) {
+      List<PipelineExecution> pipelineExecutions,
+      Map<String, String> executionIdToIdentifier) {
     Map<String, Object> pipelineConfig =
         pipelines.stream()
             .filter(pipeline -> pipeline.get("name").equals(app.getChildPipeline()))
@@ -169,6 +189,10 @@ public class RunMultiplePipelinesTask implements Task {
         triggerInOrder.getPipelineExecution());
     if (ObjectUtils.isNotEmpty(triggerInOrder.getPipelineExecution())) {
       pipelineExecutions.add(triggerInOrder.getPipelineExecution());
+      if (app.getYamlIdentifier() != null) {
+        executionIdToIdentifier.put(
+            triggerInOrder.getPipelineExecution().getId(), app.getYamlIdentifier());
+      }
     }
     logger.info(
         "TriggerThread method completed pipelineExecutions list size is "

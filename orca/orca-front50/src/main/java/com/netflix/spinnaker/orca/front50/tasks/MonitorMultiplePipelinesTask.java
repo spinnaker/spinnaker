@@ -278,7 +278,7 @@ public class MonitorMultiplePipelinesTask implements OverridableTimeoutRetryable
     for (PipelineExecution childPipeline : childPipelines) {
       RunMultiplePipelinesOutputs output = new RunMultiplePipelinesOutputs();
       output.setId(childPipeline.getId());
-      output.setExecutionIdentifier(getExecutionIdentifier(childPipeline));
+      output.setExecutionIdentifier(getExecutionIdentifier(stage, childPipeline));
       output.setStartTime(childPipeline.getStartTime());
       output.setEndTime(childPipeline.getEndTime());
       output.setStatus(childPipeline.getStatus().toString());
@@ -287,12 +287,29 @@ public class MonitorMultiplePipelinesTask implements OverridableTimeoutRetryable
     }
   }
 
-  private String getExecutionIdentifier(PipelineExecution childPipeline) {
-    PipelineTrigger trigger = (PipelineTrigger) childPipeline.getTrigger();
-    Map<String, Object> parentTrigger =
-        objectMapper.convertValue(
-            trigger.getParentExecution().getTrigger(), new TypeReference<>() {});
-    return Objects.toString(parentTrigger.get("executionIdentifier"), null);
+  /**
+   * Returns the name that the child has in the YAML document, or null if it can't be determined.
+   */
+  private String getExecutionIdentifier(StageExecution stage, PipelineExecution childPipeline) {
+    Object identifier =
+        getValue(stage.getContext().get("executionIdToIdentifier"), childPipeline.getId());
+    if (identifier != null) {
+      return identifier.toString();
+    }
+
+    // Stages that triggered their children before executionIdToIdentifier was introduced only have
+    // the identifier in the child's parent trigger
+    try {
+      PipelineTrigger trigger = (PipelineTrigger) childPipeline.getTrigger();
+      Map<String, Object> parentTrigger =
+          objectMapper.convertValue(
+              trigger.getParentExecution().getTrigger(), new TypeReference<>() {});
+      return Objects.toString(parentTrigger.get("executionIdentifier"), null);
+    } catch (RuntimeException e) {
+      logger.warn(
+          "Unable to read the executionIdentifier of child pipeline {}", childPipeline.getId(), e);
+      return null;
+    }
   }
 
   /**

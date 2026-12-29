@@ -125,4 +125,54 @@ public class RunMultiplePipelinesTaskTest {
     assertTrue(executionIds.contains(childPipeline1.getId()));
     assertTrue(executionIds.contains(childPipeline2.getId()));
   }
+
+  @Test
+  public void shouldRecordTheIdentifierOfEachTriggeredChild() {
+    var stageExecution = new StageExecutionImpl(pipeline, "runMultiplePipelines", new HashMap<>());
+    pipeline.getStages().add(stageExecution);
+    stageExecution.getContext().put("levelNumber", 1);
+    stageExecution
+        .getContext()
+        .put(
+            "orderOfExecutions",
+            List.of(List.of(), List.of(app("app-1", "pipeline-1"), app("app-2", "pipeline-2"))));
+    stageExecution
+        .getContext()
+        .put("executionIdToIdentifier", Map.of("previous-level-id", "previous-app"));
+
+    when(front50Service.getPipelines(testApplication, false))
+        .thenReturn(
+            Calls.response(
+                List.<Map<String, Object>>of(
+                    new HashMap<>(Map.of("name", "pipeline-1")),
+                    new HashMap<>(Map.of("name", "pipeline-2")))));
+    // the children are triggered concurrently, so derive each id from the triggered pipeline
+    when(dependentPipelineStarter.trigger(any(), eq(testUser), any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              Map<String, Object> config = invocation.getArgument(0);
+              return new PipelineExecutionImpl(
+                  PIPELINE, "id-of-" + config.get("name"), testApplication);
+            });
+
+    var result =
+        new RunMultiplePipelinesTask(
+                Optional.of(front50Service), dependentPipelineStarter, objectMapper)
+            .execute(stageExecution);
+
+    assertEquals(ExecutionStatus.SUCCEEDED, result.getStatus());
+    assertEquals(
+        Map.of(
+            "previous-level-id", "previous-app",
+            "id-of-pipeline-1", "app-1",
+            "id-of-pipeline-2", "app-2"),
+        result.getContext().get("executionIdToIdentifier"));
+  }
+
+  private static Map<String, Object> app(String yamlIdentifier, String childPipeline) {
+    return Map.of(
+        "yamlIdentifier", yamlIdentifier,
+        "arguments", new HashMap<>(),
+        "child_pipeline", childPipeline);
+  }
 }
