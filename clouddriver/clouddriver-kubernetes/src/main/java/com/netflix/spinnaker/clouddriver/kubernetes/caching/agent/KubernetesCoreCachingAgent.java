@@ -83,6 +83,6 @@ public class KubernetesCoreCachingAgent extends KubernetesCachingAgent {
 
   @Override
   protected List<KubernetesKind> primaryKinds() {
-    return credentials.getGlobalKinds();
+    return credentials.getGlobalKinds(getCacheKindsFilter());
   }
 }

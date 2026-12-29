@@ -17,6 +17,7 @@
 package com.netflix.spinnaker.clouddriver.kubernetes.caching.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -69,7 +70,8 @@ public class KubernetesUnregisteredCustomResourceCachingAgentTest {
     managedAccount.setName(ACCOUNT);
 
     KubernetesCredentials credentials = mock(KubernetesCredentials.class);
-    when(credentials.getCrds()).thenReturn(ImmutableList.of(KubernetesKind.fromString(CRD_NAME)));
+    when(credentials.getCrds(any()))
+        .thenReturn(ImmutableList.of(KubernetesKind.fromString(CRD_NAME)));
     KubernetesCredentials.Factory credentialFactory = mock(KubernetesCredentials.Factory.class);
     when(credentialFactory.build(managedAccount)).thenReturn(credentials);
     return new KubernetesNamedAccountCredentials(managedAccount, credentialFactory);
