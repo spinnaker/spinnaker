@@ -32,7 +32,7 @@ export function Markdown(props: IMarkdownProps) {
   const { message, tag: tagProp, className: classNameProp, trim, tag = 'div', ...rest } = props;
 
   const parser = React.useMemo(() => new Parser(), []);
-  const renderer = React.useMemo(() => new HtmlRenderer(), []);
+  const renderer = React.useMemo(() => new HtmlRenderer({ softbreak: '<br />' }), []);
   const className = `Markdown ${classNameProp || ''}`;
 
   if (message == null) {
