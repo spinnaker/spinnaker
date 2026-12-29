@@ -23,6 +23,7 @@ import com.netflix.spinnaker.orca.api.pipeline.CancellableStage
 import com.netflix.spinnaker.orca.api.pipeline.graph.StageDefinitionBuilder
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.CANCELED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.NOT_STARTED
+import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.RUNNING
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SUCCEEDED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.TERMINAL
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType.PIPELINE
@@ -32,6 +33,7 @@ import com.netflix.spinnaker.orca.pipeline.DefaultStageDefinitionBuilderFactory
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository
 import com.netflix.spinnaker.orca.pipeline.util.StageNavigator
 import com.netflix.spinnaker.orca.q.CancelStage
+import com.netflix.spinnaker.orca.q.RescheduleExecution
 import com.netflix.spinnaker.orca.q.StageDefinitionBuildersProvider
 import com.netflix.spinnaker.orca.q.TasksProvider
 import com.netflix.spinnaker.orca.q.singleTaskStage
@@ -59,7 +61,11 @@ object CancelStageHandlerTest : SubjectSpek<CancelStageHandler>({
 
   val cancellableStage: CancelableStageDefinitionBuilder = mock()
   whenever(cancellableStage.type) doReturn "cancellable"
-  val stageResolver = DefaultStageResolver(StageDefinitionBuildersProvider(listOf(singleTaskStage, cancellableStage)))
+  val runMultiplePipelinesStage: CancelableStageDefinitionBuilder = mock()
+  whenever(runMultiplePipelinesStage.type) doReturn "runMultiplePipelines"
+  val stageResolver = DefaultStageResolver(
+    StageDefinitionBuildersProvider(listOf(singleTaskStage, cancellableStage, runMultiplePipelinesStage))
+  )
 
   subject(GROUP) {
     CancelStageHandler(
@@ -163,6 +169,48 @@ object CancelStageHandlerTest : SubjectSpek<CancelStageHandler>({
           verifyNoMoreInteractions(queue)
         }
       }
+    }
+  }
+
+  describe("cancelling a runMultiplePipelines stage") {
+    val runningChild = pipeline {
+      application = "whatever"
+      status = RUNNING
+    }
+    val completedChild = pipeline {
+      application = "whatever"
+      status = SUCCEEDED
+    }
+    val pipeline = pipeline {
+      application = "whatever"
+      stage {
+        type = "runMultiplePipelines"
+        refId = "1"
+        status = CANCELED
+        context["executionIds"] = listOf(completedChild.id, runningChild.id)
+      }
+    }
+    val message = CancelStage(PIPELINE, pipeline.id, pipeline.application, pipeline.stageByRef("1").id)
+
+    beforeGroup {
+      listOf(pipeline, runningChild, completedChild).forEach {
+        whenever(repository.retrieve(PIPELINE, it.id)) doReturn it
+      }
+    }
+
+    afterGroup(::resetMocks)
+
+    action("the handler receives a message") {
+      subject.handle(message)
+    }
+
+    it("invokes the cancel routine for the stage") {
+      verify(runMultiplePipelinesStage).cancel(pipeline.stageByRef("1"))
+    }
+
+    it("reschedules only the children that are still running") {
+      verify(queue).push(RescheduleExecution(runningChild))
+      verifyNoMoreInteractions(queue)
     }
   }
 })

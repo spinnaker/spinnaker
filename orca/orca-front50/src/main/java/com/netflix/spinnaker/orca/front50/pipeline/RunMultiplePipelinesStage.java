@@ -16,14 +16,23 @@
 
 package com.netflix.spinnaker.orca.front50.pipeline;
 
+import static com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType.PIPELINE;
+import static java.util.Collections.emptyMap;
+
+import com.netflix.spinnaker.orca.api.pipeline.CancellableStage;
 import com.netflix.spinnaker.orca.api.pipeline.graph.StageDefinitionBuilder;
 import com.netflix.spinnaker.orca.api.pipeline.graph.TaskNode;
+import com.netflix.spinnaker.orca.api.pipeline.models.PipelineExecution;
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution;
 import com.netflix.spinnaker.orca.front50.tasks.MonitorMultiplePipelinesTask;
 import com.netflix.spinnaker.orca.front50.tasks.ParsePipelinesYamlTask;
 import com.netflix.spinnaker.orca.front50.tasks.RunMultiplePipelinesTask;
 import com.netflix.spinnaker.orca.front50.tasks.SaveOutputsForDetailsTask;
+import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository;
+import java.util.List;
 import javax.annotation.Nonnull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -32,9 +41,17 @@ import org.springframework.stereotype.Component;
  * (https://github.com/armory-plugins/spinnaker-multiple-pipelines).
  */
 @Component
-public class RunMultiplePipelinesStage implements StageDefinitionBuilder {
+public class RunMultiplePipelinesStage implements StageDefinitionBuilder, CancellableStage {
 
   public static final String PIPELINE_CONFIG_TYPE = "runMultiplePipelines";
+
+  private final Logger log = LoggerFactory.getLogger(getClass());
+
+  private final ExecutionRepository executionRepository;
+
+  public RunMultiplePipelinesStage(ExecutionRepository executionRepository) {
+    this.executionRepository = executionRepository;
+  }
 
   @Override
   public void taskGraph(@Nonnull StageExecution stage, @Nonnull TaskNode.Builder builder) {
@@ -45,5 +62,40 @@ public class RunMultiplePipelinesStage implements StageDefinitionBuilder {
           sub.withTask("monitorMultiplePipelinesTask", MonitorMultiplePipelinesTask.class);
         });
     builder.withTask("saveOutputsForDetailsTask", SaveOutputsForDetailsTask.class);
+  }
+
+  /**
+   * Cancels the children of the current level. The children of earlier levels have already
+   * completed, and later levels are never triggered once the stage is canceled.
+   */
+  @Override
+  public CancellableStage.Result cancel(StageExecution stage) {
+    log.info(
+        "Cancelling stage (stageId: {}, executionId: {})",
+        stage.getId(),
+        stage.getExecution().getId());
+
+    if (stage.getContext().get("executionIds") instanceof List<?> executionIds) {
+      executionIds.stream()
+          .filter(String.class::isInstance)
+          .map(String.class::cast)
+          .forEach(executionId -> cancelChild(stage, executionId));
+    }
+
+    return new CancellableStage.Result(stage, emptyMap());
+  }
+
+  private void cancelChild(StageExecution stage, String executionId) {
+    try {
+      PipelineExecution childPipeline = executionRepository.retrieve(PIPELINE, executionId);
+      // This is also called when the stage has failed, so leave children that finished untouched
+      if (!childPipeline.isCanceled() && !childPipeline.getStatus().isComplete()) {
+        // flag the child pipeline as canceled (actual cancellation will happen asynchronously)
+        executionRepository.cancel(PIPELINE, executionId, "parent pipeline", null);
+      }
+    } catch (Exception e) {
+      // keep going, so that one failure doesn't leave the other children running
+      log.error("Failed to cancel child pipeline {} of stage {}", executionId, stage.getId(), e);
+    }
   }
 }
