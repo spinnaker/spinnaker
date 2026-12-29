@@ -22,8 +22,13 @@ pull_request_rules:
   - name: Automatically merge backports to releases on successful build
     conditions:
       - base~=^(release-)
-      - head~=^mergify\/bp\/
-      - "author=mergify[bot]"
+      - or:
+          - and:
+              - head~=^mergify\/bp\/
+              - "author=mergify[bot]"
+          - and:
+              - head~=^backport\/
+              - "author=github-actions[bot]"
     actions:
       queue:
         name: default

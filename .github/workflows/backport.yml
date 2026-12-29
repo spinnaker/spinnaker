@@ -1,0 +1,123 @@
+name: Backport
+
+# Request a backport with a `/backport <branch> [<branch>...]` comment on a pull
+# request, or by adding a `backport <branch>` label. Before the pull request is
+# merged, the comment adds the labels and the backport runs on merge. After the
+# merge, the comment backports straight away.
+on:
+  push:
+    branches:
+      - main
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  resolve:
+    if: >
+      startsWith(github.repository, 'spinnaker/') && (
+        github.event_name == 'push' || (
+          github.event.issue.pull_request &&
+          startsWith(github.event.comment.body, '/backport') &&
+          contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+        )
+      )
+    runs-on: ubuntu-latest
+    outputs:
+      pr_number: ${{ steps.push.outputs.pr_number || steps.comment.outputs.pr_number }}
+      target_branches: ${{ steps.comment.outputs.target_branches }}
+      use_labels: ${{ steps.push.outputs.use_labels }}
+    steps:
+      - name: Find the merged pull request and its backport labels
+        id: push
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" \
+            --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$SHA\")][0] // empty")
+          if [ -z "$pr" ]; then
+            echo "No merged pull request for $SHA"
+            exit 0
+          fi
+          if [ "$(jq '[.labels[].name | select(startswith("backport "))] | length' <<< "$pr")" -gt 0 ]; then
+            echo "pr_number=$(jq -r '.number' <<< "$pr")" >> "$GITHUB_OUTPUT"
+            echo "use_labels=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Parse the backport comment
+        id: comment
+        if: github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          read -r command branches <<< "$(printf '%s\n' "$COMMENT_BODY" | head -n1 | tr -d '\r')"
+          if [ "$command" != "/backport" ]; then
+            exit 0
+          fi
+          if [ -z "$branches" ]; then
+            gh pr comment "$PR_NUMBER" -R "$REPO" --body "Usage: \`/backport <branch> [<branch>...]\`"
+            exit 1
+          fi
+
+          targets=()
+          for branch in $branches; do
+            if ! git check-ref-format --branch "$branch" > /dev/null 2>&1 \
+              || ! gh api "repos/$REPO/branches/$branch" --silent 2> /dev/null; then
+              gh pr comment "$PR_NUMBER" -R "$REPO" --body "Cannot backport: branch \`$branch\` does not exist."
+              exit 1
+            fi
+            targets+=("$branch")
+          done
+
+          for branch in "${targets[@]}"; do
+            gh pr edit "$PR_NUMBER" -R "$REPO" --add-label "backport $branch"
+          done
+
+          if [ "$(gh pr view "$PR_NUMBER" -R "$REPO" --json state --jq '.state')" = "MERGED" ]; then
+            echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+            echo "target_branches=${targets[*]}" >> "$GITHUB_OUTPUT"
+          else
+            gh pr comment "$PR_NUMBER" -R "$REPO" \
+              --body "This pull request will be backported to ${targets[*]} once it is merged."
+          fi
+
+  backport:
+    needs: resolve
+    if: needs.resolve.outputs.pr_number != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create backport pull requests
+        uses: korthout/backport-action@9dce6d167545b056008566103faa694b173d3b3f # v5.1.0
+        with:
+          source_pr_number: ${{ needs.resolve.outputs.pr_number }}
+          target_branches: ${{ needs.resolve.outputs.target_branches }}
+          # A comment after the merge backports to the branches it names only,
+          # not to every branch labelled earlier.
+          label_pattern: ${{ needs.resolve.outputs.use_labels == 'true' && '^backport ([^ ]+)$' || '' }}
+          branch_name: backport/${target_branch}/pr-${pull_number}
+          pull_title: '${pull_title} (backport #${pull_number})'
+          pull_description: |
+            ${pull_description}
+
+            ---
+            Automatic backport of #${pull_number} to `${target_branch}`.
+
+            Checks do not start on pull requests that GitHub Actions opens. Close and reopen this pull request to run them.
+          merge_commits: skip
+          comment_style: summary
+          experimental: >
+            {
+              "conflict_resolution": "draft_commit_conflicts"
+            }
