@@ -15,6 +15,15 @@ describe('<Markdown />', () => {
     expect(node.querySelector('em').textContent).toBe('details');
   });
 
+  it('preserves single newlines within paragraphs', () => {
+    const node = render('first error\nsecond error\n\nDetails');
+
+    expect(Array.from(node.querySelectorAll('p'), (paragraph) => paragraph.innerHTML)).toEqual([
+      'first error<br>second error',
+      'Details',
+    ]);
+  });
+
   // Orca wraps text written by Kubernetes controllers in a code span (WaitForManifestStableTask
   // asInlineCode) so that failure messages show it literally.
   describe('code spans produced for cluster-written text', () => {
