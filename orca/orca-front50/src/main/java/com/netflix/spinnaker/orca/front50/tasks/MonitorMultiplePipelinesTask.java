@@ -25,6 +25,7 @@ import com.netflix.spinnaker.orca.api.pipeline.TaskResult;
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus;
 import com.netflix.spinnaker.orca.api.pipeline.models.PipelineExecution;
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution;
+import com.netflix.spinnaker.orca.config.ExecutionConfigurationProperties;
 import com.netflix.spinnaker.orca.front50.multiplepipelines.RunMultiplePipelinesOutputs;
 import com.netflix.spinnaker.orca.front50.pipeline.MonitorPipelineStage;
 import com.netflix.spinnaker.orca.front50.pipeline.RunMultiplePipelinesStage;
@@ -74,16 +75,21 @@ public class MonitorMultiplePipelinesTask implements OverridableTimeoutRetryable
 
   private final ExecutionRepository executionRepository;
   private final ObjectMapper objectMapper;
+  private final ExecutionConfigurationProperties executionConfigurationProperties;
 
   public MonitorMultiplePipelinesTask(
-      ExecutionRepository executionRepository, ObjectMapper objectMapper) {
+      ExecutionRepository executionRepository,
+      ObjectMapper objectMapper,
+      ExecutionConfigurationProperties executionConfigurationProperties) {
     this.executionRepository = executionRepository;
     this.objectMapper = objectMapper;
+    this.executionConfigurationProperties = executionConfigurationProperties;
   }
 
   @Override
   public long getBackoffPeriod() {
-    return TimeUnit.SECONDS.toMillis(15);
+    return TimeUnit.SECONDS.toMillis(
+        executionConfigurationProperties.getMultipleExecutions().getMonitorBackoffPeriodSeconds());
   }
 
   @Override

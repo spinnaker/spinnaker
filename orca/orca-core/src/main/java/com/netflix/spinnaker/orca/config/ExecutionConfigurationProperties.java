@@ -45,6 +45,9 @@ public class ExecutionConfigurationProperties {
   /** flag to include/exclude the set of allowed accounts in an execution context */
   private boolean includeAllowedAccounts = true;
 
+  /** settings for the runMultiplePipelines stage */
+  private MultipleExecutions multipleExecutions = new MultipleExecutions();
+
   /**
    * helper method that returns an {@link Optional<OrchestrationExecution>} object if the
    * orchestration execution provided as an input is in the allowed orchestration executions set.
@@ -57,6 +60,16 @@ public class ExecutionConfigurationProperties {
     return allowedOrchestrationExecutions.stream()
         .filter(type -> type.getName().equals(orchestrationExecutionType))
         .findAny();
+  }
+
+  /** settings for stages that run and monitor multiple child executions */
+  @Data
+  public static class MultipleExecutions {
+    /**
+     * how often the child executions are polled, in seconds. Each poll also saves the parent stage,
+     * so a longer interval means fewer writes to the execution repository.
+     */
+    private long monitorBackoffPeriodSeconds = 15;
   }
 
   /**

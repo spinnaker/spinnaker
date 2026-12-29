@@ -12,6 +12,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus;
 import com.netflix.spinnaker.orca.api.pipeline.models.PipelineExecution;
+import com.netflix.spinnaker.orca.config.ExecutionConfigurationProperties;
 import com.netflix.spinnaker.orca.front50.multiplepipelines.RunMultiplePipelinesOutputs;
 import com.netflix.spinnaker.orca.front50.pipeline.MonitorPipelineStage;
 import com.netflix.spinnaker.orca.jackson.OrcaObjectMapper;
@@ -33,6 +34,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
 @ExtendWith(MockitoExtension.class)
 public class MonitorMultiplePipelinesTaskTest {
@@ -42,6 +46,9 @@ public class MonitorMultiplePipelinesTaskTest {
   private PipelineExecutionImpl pipeline;
 
   private ExecutionRepository executionRepository;
+
+  private final ExecutionConfigurationProperties executionConfigurationProperties =
+      new ExecutionConfigurationProperties();
 
   private static final String testApplication = "test_app";
   private static final String testUser = "test_user";
@@ -56,7 +63,9 @@ public class MonitorMultiplePipelinesTaskTest {
 
   @Test
   public void shouldMonitorMultiplePipelinesTaskFinishSuccessfully() {
-    var task = new MonitorMultiplePipelinesTask(executionRepository, objectMapper);
+    var task =
+        new MonitorMultiplePipelinesTask(
+            executionRepository, objectMapper, executionConfigurationProperties);
 
     var context = new HashMap<String, Object>();
     context.put("levelNumber", 0);
@@ -76,7 +85,9 @@ public class MonitorMultiplePipelinesTaskTest {
   public void shouldMonitorMultiplePipelinesTaskFinishSuccessfullyWhenDeployManifestAndArtifact() {
     var testPipelineId = "test_pipeline_id";
 
-    var task = new MonitorMultiplePipelinesTask(executionRepository, objectMapper);
+    var task =
+        new MonitorMultiplePipelinesTask(
+            executionRepository, objectMapper, executionConfigurationProperties);
 
     var context = new HashMap<String, Object>();
     context.put("levelNumber", 0);
@@ -142,7 +153,9 @@ public class MonitorMultiplePipelinesTaskTest {
   public void shouldMonitorMultiplePipelinesTaskFinishSuccessfullyWhenDeployManifest() {
     var testPipelineId = "test_pipeline_id";
 
-    var task = new MonitorMultiplePipelinesTask(executionRepository, objectMapper);
+    var task =
+        new MonitorMultiplePipelinesTask(
+            executionRepository, objectMapper, executionConfigurationProperties);
 
     var context = new HashMap<String, Object>();
     context.put("levelNumber", 0);
@@ -376,7 +389,9 @@ public class MonitorMultiplePipelinesTaskTest {
     var testPipelineId1 = "test_child_1";
     var testPipelineId2 = "test_child_2";
 
-    var task = new MonitorMultiplePipelinesTask(executionRepository, objectMapper);
+    var task =
+        new MonitorMultiplePipelinesTask(
+            executionRepository, objectMapper, executionConfigurationProperties);
 
     var context = new HashMap<String, Object>();
     context.put("levelNumber", 0);
@@ -429,7 +444,9 @@ public class MonitorMultiplePipelinesTaskTest {
     var testPipelineId1 = "test_child_1";
     var testPipelineId2 = "test_child_2";
 
-    var task = new MonitorMultiplePipelinesTask(executionRepository, objectMapper);
+    var task =
+        new MonitorMultiplePipelinesTask(
+            executionRepository, objectMapper, executionConfigurationProperties);
 
     var context = new HashMap<String, Object>();
     context.put("levelNumber", 0);
@@ -483,7 +500,9 @@ public class MonitorMultiplePipelinesTaskTest {
     var testPipelineId1 = "test_child_1";
     var testPipelineId2 = "test_child_2";
 
-    var task = new MonitorMultiplePipelinesTask(executionRepository, objectMapper);
+    var task =
+        new MonitorMultiplePipelinesTask(
+            executionRepository, objectMapper, executionConfigurationProperties);
 
     var context = new HashMap<String, Object>();
     context.put("levelNumber", 0);
@@ -537,7 +556,9 @@ public class MonitorMultiplePipelinesTaskTest {
     var testPipelineId1 = "test_child_1";
     var testPipelineId2 = "test_child_2";
 
-    var task = new MonitorMultiplePipelinesTask(executionRepository, objectMapper);
+    var task =
+        new MonitorMultiplePipelinesTask(
+            executionRepository, objectMapper, executionConfigurationProperties);
 
     var context = new HashMap<String, Object>();
     context.put("levelNumber", 0);
@@ -699,7 +720,9 @@ public class MonitorMultiplePipelinesTaskTest {
   public void shouldMonitorMultiplePipelinesTaskFinishSuccessfullyWithTerminalAndLegacyStage() {
     var testPipelineId = "test_child";
 
-    var task = new MonitorMultiplePipelinesTask(executionRepository, objectMapper);
+    var task =
+        new MonitorMultiplePipelinesTask(
+            executionRepository, objectMapper, executionConfigurationProperties);
 
     var context = new HashMap<String, Object>();
     context.put("levelNumber", 0);
@@ -742,7 +765,9 @@ public class MonitorMultiplePipelinesTaskTest {
     var testPipelineId1 = "test_child_1";
     var testPipelineId2 = "test_child_2";
 
-    var task = new MonitorMultiplePipelinesTask(executionRepository, objectMapper);
+    var task =
+        new MonitorMultiplePipelinesTask(
+            executionRepository, objectMapper, executionConfigurationProperties);
 
     var context = new HashMap<String, Object>();
     context.put("levelNumber", 0);
@@ -795,7 +820,9 @@ public class MonitorMultiplePipelinesTaskTest {
     var testPipelineId1 = "test_child_1";
     var testPipelineId2 = "test_child_2";
 
-    var task = new MonitorMultiplePipelinesTask(executionRepository, objectMapper);
+    var task =
+        new MonitorMultiplePipelinesTask(
+            executionRepository, objectMapper, executionConfigurationProperties);
 
     var context = new HashMap<String, Object>();
     context.put("levelNumber", 0);
@@ -1024,8 +1051,24 @@ public class MonitorMultiplePipelinesTaskTest {
     assertEquals("my-app-from-trigger", output.getExecutionIdentifier());
   }
 
+  @Test
+  public void shouldPollEveryFifteenSecondsByDefault() {
+    assertEquals(15_000L, newTask().getBackoffPeriod());
+  }
+
+  @Test
+  public void shouldPollAtTheConfiguredInterval() {
+    var source =
+        new MapConfigurationPropertySource(
+            Map.of("executions.multiple-executions.monitor-backoff-period-seconds", "60"));
+    new Binder(source).bind("executions", Bindable.ofInstance(executionConfigurationProperties));
+
+    assertEquals(60_000L, newTask().getBackoffPeriod());
+  }
+
   private MonitorMultiplePipelinesTask newTask() {
-    return new MonitorMultiplePipelinesTask(executionRepository, OrcaObjectMapper.getInstance());
+    return new MonitorMultiplePipelinesTask(
+        executionRepository, OrcaObjectMapper.getInstance(), executionConfigurationProperties);
   }
 
   /** Builds a runMultiplePipelines stage at level 0 that monitors the given children. */
