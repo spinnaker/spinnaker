@@ -874,8 +874,8 @@ importers:
         specifier: 1.5.36
         version: 1.5.36
       '@types/commonmark':
-        specifier: 0.27.0
-        version: 0.27.0
+        specifier: 0.27.10
+        version: 0.27.10
       '@types/dompurify':
         specifier: ^2.3.3
         version: 2.4.0
@@ -3915,8 +3915,8 @@ packages:
   '@types/clipboard@1.5.36':
     resolution: {integrity: sha512-dvLNK0b8E4QRq2h/inCdPL80XIp7Db9qmMWbbPmv9LcRIc8HgZdEseZOg+CcfsJNXolVS6RAvVd2Dg+d9WJ2hg==}
 
-  '@types/commonmark@0.27.0':
-    resolution: {integrity: sha512-YXJ3f7C6epX698cV4pzqW1K11gzlQGrOqw/8CHTTzirpKmxgP0/afzczicOs9PV0ae11VCoRe7yJ21l/g1PQYA==}
+  '@types/commonmark@0.27.10':
+    resolution: {integrity: sha512-iEZobUnvlM+UX5fXWCmC4eQXwCs01Z8Xa1W0VjiWUF/XsNy4BHtskqJ9MyLZVMHbA0ezhyonCDqz3hMvsCm6Hg==}
 
   '@types/d3-array@2.12.8':
     resolution: {integrity: sha512-k+ozvEjpOc1etEyZYq/HnUtuuXuhc5OWgD2Dfvo1eLvuDTq3X2S+t8CaqNMzYxeGB6zhrQt+h8Lh8psRs3wMCA==}
@@ -12496,7 +12496,7 @@ snapshots:
 
   '@types/clipboard@1.5.36': {}
 
-  '@types/commonmark@0.27.0': {}
+  '@types/commonmark@0.27.10': {}
 
   '@types/d3-array@2.12.8': {}
 
