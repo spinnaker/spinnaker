@@ -24,6 +24,8 @@ import com.netflix.spinnaker.rosco.jobs.BakeRecipe;
 import com.netflix.spinnaker.rosco.jobs.JobExecutor;
 import com.netflix.spinnaker.rosco.manifests.BakeManifestEnvironment;
 import com.netflix.spinnaker.rosco.manifests.BakeManifestService;
+import com.netflix.spinnaker.rosco.manifests.config.RoscoManifestConfigurationProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.util.Base64;
 import org.springframework.stereotype.Component;
@@ -31,12 +33,16 @@ import org.springframework.stereotype.Component;
 @Component
 public class HelmfileBakeManifestService extends BakeManifestService<HelmfileBakeManifestRequest> {
   private final HelmfileTemplateUtils helmfileTemplateUtils;
+  private static final String TYPE = "helmfile";
   private static final ImmutableSet<String> supportedTemplates =
       ImmutableSet.of(TemplateRenderer.HELMFILE.toString());
 
   public HelmfileBakeManifestService(
-      HelmfileTemplateUtils helmTemplateUtils, JobExecutor jobExecutor) {
-    super(jobExecutor);
+      HelmfileTemplateUtils helmTemplateUtils,
+      JobExecutor jobExecutor,
+      MeterRegistry registry,
+      RoscoManifestConfigurationProperties manifestProperties) {
+    super(jobExecutor, registry, manifestProperties);
     this.helmfileTemplateUtils = helmTemplateUtils;
   }
 
@@ -48,6 +54,11 @@ public class HelmfileBakeManifestService extends BakeManifestService<HelmfileBak
   @Override
   public boolean handles(String type) {
     return supportedTemplates.contains(type);
+  }
+
+  @Override
+  public String getType() {
+    return TYPE;
   }
 
   public Artifact bake(HelmfileBakeManifestRequest helmfileBakeManifestRequest) throws IOException {

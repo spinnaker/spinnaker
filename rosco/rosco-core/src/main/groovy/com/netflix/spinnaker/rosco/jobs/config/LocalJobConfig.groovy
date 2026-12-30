@@ -19,19 +19,20 @@ package com.netflix.spinnaker.rosco.jobs.config
 import com.netflix.spinnaker.rosco.jobs.JobExecutor
 import com.netflix.spinnaker.rosco.jobs.local.JobExecutorLocal
 import groovy.util.logging.Slf4j
-import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 
 @Slf4j
 @Configuration
+@EnableConfigurationProperties(LocalJobConfigurationProperties)
 class LocalJobConfig {
 
   @Bean
   @ConditionalOnMissingBean(JobExecutor)
-  JobExecutor jobExecutorLocal() {
-    JobExecutor jobExecutor = new JobExecutorLocal()
+  JobExecutor jobExecutorLocal(LocalJobConfigurationProperties localJobProperties) {
+    JobExecutor jobExecutor = new JobExecutorLocal(localJobProperties: localJobProperties)
 
     Runtime.runtime.addShutdownHook(new Thread(new Runnable() {
       @Override

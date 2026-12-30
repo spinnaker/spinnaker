@@ -19,6 +19,7 @@ package com.netflix.spinnaker.rosco.jobs.local
 import com.netflix.spinnaker.rosco.api.BakeStatus
 import com.netflix.spinnaker.rosco.jobs.JobExecutor
 import com.netflix.spinnaker.rosco.jobs.JobRequest
+import com.netflix.spinnaker.rosco.jobs.config.LocalJobConfigurationProperties
 import groovy.util.logging.Slf4j
 import org.apache.commons.exec.CommandLine
 import org.apache.commons.exec.DefaultExecuteResultHandler
@@ -28,25 +29,24 @@ import org.apache.commons.exec.Executor
 import org.apache.commons.exec.PumpStreamHandler
 import org.apache.commons.exec.Watchdog
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.beans.factory.annotation.Value
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Tags
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.reactivex.rxjava3.core.Scheduler
 import jakarta.annotation.PostConstruct
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.function.ToDoubleFunction
 
 @Slf4j
 class JobExecutorLocal implements JobExecutor {
 
-  @Value('${rosco.jobs.local.timeout-minutes:10}')
-  long timeoutMinutes
-
   @Autowired
   MeterRegistry registry
 
-  Scheduler scheduler = Schedulers.computation()
+  LocalJobConfigurationProperties localJobProperties
+
+  Scheduler scheduler
   Map<String, Map> jobIdToHandlerMap = new ConcurrentHashMap<String, Map>()
 
   @Override
@@ -90,13 +90,13 @@ class JobExecutorLocal implements JobExecutor {
           }
 
           DefaultExecuteResultHandler resultHandler = new DefaultExecuteResultHandler()
-          ExecuteWatchdog watchdog = new ExecuteWatchdog(timeoutMinutes * 60 * 1000){
+          ExecuteWatchdog watchdog = new ExecuteWatchdog(localJobProperties.timeoutMinutes * 60 * 1000){
             @Override
             void timeoutOccured(Watchdog w) {
               // If a watchdog is passed in, this was an actual time-out. Otherwise, it is likely
               // the result of calling watchdog.destroyProcess().
               if (w) {
-                log.info("Job $jobId timed-out (after $timeoutMinutes minutes, executionId: $jobRequest.executionId)")
+                log.info("Job $jobId timed-out (after $localJobProperties.timeoutMinutes minutes, executionId: $jobRequest.executionId)")
 
                 cancelJob(jobId)
               }
@@ -120,7 +120,7 @@ class JobExecutorLocal implements JobExecutor {
           }
 
           // Give the job some time to spin up.
-          sleep(500)
+          sleep(localJobProperties.startupSleepMs)
 
           jobIdToHandlerMap.put(jobId, [
             handler: resultHandler,
@@ -226,7 +226,13 @@ class JobExecutorLocal implements JobExecutor {
   }
 
   @PostConstruct
-  void initializeMetrics() {
+  void init() {
+    int poolSize = localJobProperties.numThreads != null && localJobProperties.numThreads > 0
+        ? localJobProperties.numThreads
+        : Runtime.runtime.availableProcessors()
+    scheduler = Schedulers.from(Executors.newFixedThreadPool(poolSize))
+    log.info("JobExecutorLocal scheduler initialized with {} threads", poolSize)
+
     // We need to have at least one tag.
     registry.gauge("bakesActive", Tags.of("active", "true"), jobIdToHandlerMap, new ToDoubleFunction<Map>() {
 

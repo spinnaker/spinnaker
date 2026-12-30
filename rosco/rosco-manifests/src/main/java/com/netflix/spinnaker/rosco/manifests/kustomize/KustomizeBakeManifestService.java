@@ -24,6 +24,8 @@ import com.netflix.spinnaker.rosco.jobs.BakeRecipe;
 import com.netflix.spinnaker.rosco.jobs.JobExecutor;
 import com.netflix.spinnaker.rosco.manifests.BakeManifestEnvironment;
 import com.netflix.spinnaker.rosco.manifests.BakeManifestService;
+import com.netflix.spinnaker.rosco.manifests.config.RoscoManifestConfigurationProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.util.Base64;
 import org.springframework.stereotype.Component;
@@ -33,14 +35,19 @@ public class KustomizeBakeManifestService
     extends BakeManifestService<KustomizeBakeManifestRequest> {
   private final KustomizeTemplateUtils kustomizeTemplateUtils;
 
+  private static final String TYPE = "kustomize";
+
   @SuppressWarnings("deprecation")
   private static final ImmutableSet<String> supportedTemplates =
       ImmutableSet.of(
           TemplateRenderer.KUSTOMIZE4.toString(), TemplateRenderer.KUSTOMIZE5.toString());
 
   public KustomizeBakeManifestService(
-      KustomizeTemplateUtils kustomizeTemplateUtils, JobExecutor jobExecutor) {
-    super(jobExecutor);
+      KustomizeTemplateUtils kustomizeTemplateUtils,
+      JobExecutor jobExecutor,
+      MeterRegistry registry,
+      RoscoManifestConfigurationProperties manifestProperties) {
+    super(jobExecutor, registry, manifestProperties);
     this.kustomizeTemplateUtils = kustomizeTemplateUtils;
   }
 
@@ -52,6 +59,11 @@ public class KustomizeBakeManifestService
   @Override
   public boolean handles(String type) {
     return supportedTemplates.contains(type.toUpperCase());
+  }
+
+  @Override
+  public String getType() {
+    return TYPE;
   }
 
   public Artifact bake(KustomizeBakeManifestRequest kustomizeBakeManifestRequest)

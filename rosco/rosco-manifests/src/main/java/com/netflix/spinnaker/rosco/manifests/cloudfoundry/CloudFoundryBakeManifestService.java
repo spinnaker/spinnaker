@@ -25,6 +25,8 @@ import com.netflix.spinnaker.rosco.jobs.JobExecutor;
 import com.netflix.spinnaker.rosco.manifests.ArtifactDownloader;
 import com.netflix.spinnaker.rosco.manifests.BakeManifestRequest;
 import com.netflix.spinnaker.rosco.manifests.BakeManifestService;
+import com.netflix.spinnaker.rosco.manifests.config.RoscoManifestConfigurationProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -48,20 +50,29 @@ import org.yaml.snakeyaml.Yaml;
 public class CloudFoundryBakeManifestService
     extends BakeManifestService<CloudFoundryBakeManifestRequest> {
 
+  private static final String TYPE = "cf";
   private static final ImmutableSet<String> supportedTemplates =
       ImmutableSet.of(BakeManifestRequest.TemplateRenderer.CF.toString());
   private final ArtifactDownloader artifactDownloader;
 
   @Autowired
   public CloudFoundryBakeManifestService(
-      JobExecutor jobExecutor, ArtifactDownloader artifactDownloader) {
-    super(jobExecutor);
+      JobExecutor jobExecutor,
+      MeterRegistry registry,
+      RoscoManifestConfigurationProperties manifestProperties,
+      ArtifactDownloader artifactDownloader) {
+    super(jobExecutor, registry, manifestProperties);
     this.artifactDownloader = artifactDownloader;
   }
 
   @Override
   public boolean handles(String type) {
     return supportedTemplates.contains(type);
+  }
+
+  @Override
+  public String getType() {
+    return TYPE;
   }
 
   @Override
