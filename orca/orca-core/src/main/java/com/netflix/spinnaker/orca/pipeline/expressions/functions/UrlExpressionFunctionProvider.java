@@ -85,7 +85,11 @@ public class UrlExpressionFunctionProvider implements ExpressionFunctionProvider
         new FunctionDefinition(
             "readAllYaml",
             "Parses multi-doc YAML from a string to be accessed, list of parsed YAML can be accessed as objects",
-            new FunctionParameter(String.class, "value", "A String containing YAML text")));
+            new FunctionParameter(String.class, "value", "A String containing YAML text")),
+        new FunctionDefinition(
+            "mergeList",
+            "Merges multiple lists together, removing duplicates. Handles null and empty lists gracefully.",
+            new FunctionParameter(List.class, "lists", "A list containing the lists to merge")));
   }
 
   /**
@@ -172,6 +176,25 @@ public class UrlExpressionFunctionProvider implements ExpressionFunctionProvider
     } catch (Exception e) {
       throw new SpelHelperFunctionException(format("#propertiesFromUrl(%s) failed", url), e);
     }
+  }
+
+  /**
+   * Merges multiple lists together, removing duplicates. Handles null and empty lists gracefully.
+   *
+   * @param lists A list containing the lists to merge
+   * @return a new list containing unique elements from all provided lists
+   */
+  public static Object mergeList(List<List> lists) {
+    Set<Object> resultSet = new HashSet<>();
+    if (lists == null || lists.isEmpty()) {
+      return new ArrayList<>();
+    }
+    for (List list : lists) {
+      if (list != null && !list.isEmpty()) {
+        resultSet.addAll(list);
+      }
+    }
+    return new ArrayList<>(resultSet);
   }
 
   /**
