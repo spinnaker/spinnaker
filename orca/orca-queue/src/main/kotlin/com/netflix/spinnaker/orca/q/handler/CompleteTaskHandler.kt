@@ -20,10 +20,12 @@ import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.FAILED_CONTINUE
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.NOT_STARTED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.REDIRECT
+import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SKIPPED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SUCCEEDED
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution
 import com.netflix.spinnaker.orca.api.pipeline.models.TaskExecution
 import com.netflix.spinnaker.orca.events.TaskComplete
+import com.netflix.spinnaker.orca.ext.afterStages
 import com.netflix.spinnaker.orca.ext.isManuallySkipped
 import com.netflix.spinnaker.orca.ext.nextTask
 import com.netflix.spinnaker.orca.pipeline.StageDefinitionBuilderFactory
@@ -36,11 +38,13 @@ import com.netflix.spinnaker.orca.q.SkipStage
 import com.netflix.spinnaker.orca.q.StartTask
 import com.netflix.spinnaker.orca.q.get
 import com.netflix.spinnaker.orca.q.metrics.MetricsTagHelper
+import com.netflix.spinnaker.q.Message
 import com.netflix.spinnaker.q.Queue
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Tag
 import java.lang.Exception
 import java.time.Clock
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.context.ApplicationEventPublisher
@@ -59,6 +63,36 @@ class CompleteTaskHandler(
 
   override fun handle(message: CompleteTask) {
     message.withTask { stage, task ->
+      if (message.isRepeatFor(task)) {
+        // Idempotency guard: a redelivered CompleteTask must not re-mutate a task that
+        // has already been completed, nor publish or count its completion again.
+        //
+        // The "duplicate" vs "conflict" distinction is observable via the
+        // `orca.task.complete.suppressed` counter: a non-zero `kind=conflict` rate means two
+        // RunTask handlers raced and produced divergent outcomes.
+        val suppressionKind = if (task.status == message.status || task.status == NOT_STARTED) "duplicate" else "conflict"
+        registry.counter(
+          "orca.task.complete.suppressed",
+          "kind", suppressionKind,
+          "existingStatus", task.status.toString(),
+          "messageStatus", message.status.toString()
+        ).increment()
+
+        if (suppressionKind == "duplicate") {
+          log.debug(
+            "Ignoring duplicate CompleteTask for stage {} task {} (status {}); already complete",
+            stage.id, task.id, task.status
+          )
+        } else {
+          log.warn(
+            "Ignoring conflicting CompleteTask for stage {} task {} (existing status {}, message status {}); refusing to overwrite",
+            stage.id, task.id, task.status, message.status
+          )
+        }
+        stage.ensureFollowUp(task, message)
+        return@withTask
+      }
+
       task.status = message.status
       task.endTime = clock.millis()
       val mergedContextStage = stage.withMergedContext()
@@ -69,23 +103,78 @@ class CompleteTaskHandler(
       } else {
         repository.storeStage(mergedContextStage)
 
-        if (stage.isManuallySkipped()) {
-          queue.push(SkipStage(stage.topLevelStage))
-        } else if (shouldCompleteStage(task, message.status, message.originalStatus)) {
-          queue.push(CompleteStage(message))
-        } else {
-          mergedContextStage.nextTask(task).let {
-            if (it == null) {
-              queue.push(NoDownstreamTasks(message))
-            } else {
-              queue.push(StartTask(message, it.id))
-            }
-          }
-        }
+        queue.push(stage.followUp(task, message, message.originalStatus))
 
         publisher.publishEvent(TaskComplete(this, mergedContextStage, task))
       }
     }
+  }
+
+  /**
+   * @return `true` if this message's outcome, or another one, is already stored for [task].
+   */
+  private fun CompleteTask.isRepeatFor(task: TaskExecution): Boolean =
+    when {
+      // handleRedirect resets the task, so if it is not started the loop was already reset.
+      status == REDIRECT && task.status == NOT_STARTED -> true
+      // StartTaskHandler stores a task disabled by configuration as SKIPPED with no end time and
+      // relies on this handler to complete it.
+      status == SKIPPED && task.status == SKIPPED && task.endTime == null -> false
+      else -> task.status.isComplete
+    }
+
+  /**
+   * @return the message that moves the stage on from [task], based on the status stored for it.
+   */
+  private fun StageExecution.followUp(task: TaskExecution, message: CompleteTask, originalStatus: ExecutionStatus?): Message =
+    when {
+      isManuallySkipped() -> SkipStage(topLevelStage)
+      shouldCompleteStage(task, task.status, originalStatus) -> CompleteStage(message)
+      else -> nextTask(task)?.let { StartTask(message, it.id) } ?: NoDownstreamTasks(message)
+    }
+
+  /**
+   * The handler may have failed after storing the outcome of [task] but before pushing the message
+   * that follows it, so make sure that message exists, unless the stage has already moved on.
+   */
+  private fun StageExecution.ensureFollowUp(task: TaskExecution, message: CompleteTask) {
+    if (status.isComplete) {
+      return
+    }
+
+    if (task.status == NOT_STARTED) {
+      // the loop was reset by an earlier REDIRECT
+      tasks.first { it.isLoopStart }.let {
+        if (it.status == NOT_STARTED) {
+          queue.ensure(StartTask(message, it.id), Duration.ZERO)
+        }
+      }
+      return
+    }
+
+    // After stages are only planned by CompleteStageHandler. Another CompleteStage while they run
+    // would fail the stage.
+    val nextTaskStarted = nextTask(task).let { it != null && it.status != NOT_STARTED }
+    if (nextTaskStarted || afterStages().isNotEmpty()) {
+      return
+    }
+
+    if (isManuallySkipped()) {
+      if (!topLevelStage.status.isComplete) {
+        queue.ensure(SkipStage(topLevelStage), Duration.ZERO)
+      }
+      return
+    }
+
+    val sameStatus = task.status == message.status
+    if (!sameStatus && task.status == FAILED_CONTINUE && !task.isStageEnd) {
+      // Whether to run the next task depends on the original status, which is not stored. Leave it
+      // to the message that stored this status, which is redelivered if it failed.
+      log.warn("Not ensuring the message that follows stage {} task {}; its original status is unknown", id, task.id)
+      return
+    }
+
+    queue.ensure(followUp(task, message, if (sameStatus) message.originalStatus else null), Duration.ZERO)
   }
 
   fun shouldCompleteStage(task: TaskExecution, status: ExecutionStatus, originalStatus: ExecutionStatus?): Boolean {

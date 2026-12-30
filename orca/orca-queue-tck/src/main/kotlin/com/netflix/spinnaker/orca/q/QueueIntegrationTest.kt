@@ -42,6 +42,7 @@ import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType.PIPELINE
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution
 import com.netflix.spinnaker.orca.api.test.pipeline
 import com.netflix.spinnaker.orca.api.test.stage
+import com.netflix.spinnaker.orca.api.test.task
 import com.netflix.spinnaker.orca.config.OrcaConfiguration
 import com.netflix.spinnaker.orca.exceptions.DefaultExceptionHandler
 import com.netflix.spinnaker.orca.ext.withTask
@@ -65,6 +66,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.reset
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.time.Clock
@@ -877,6 +879,74 @@ abstract class QueueIntegrationTest {
       assertThat(stageByRef("1").status).isEqualTo(CANCELED)
       assertThat(stageByRef("1").tasks.all { it.status == CANCELED })
     }
+  }
+
+  @Test
+  fun `can run a stage whose task is disabled by configuration`() {
+    val pipeline = pipeline {
+      application = "spinnaker"
+      stage {
+        refId = "1"
+        type = "dummy"
+      }
+    }
+    repository.store(pipeline)
+
+    whenever(dummyTask.isEnabledPropertyName) doReturn "tasks.disabledDummyTask.enabled"
+    System.setProperty("tasks.disabledDummyTask.enabled", "false")
+    try {
+      context.runToCompletion(pipeline, runner::start, repository)
+    } finally {
+      System.clearProperty("tasks.disabledDummyTask.enabled")
+    }
+
+    repository.retrieve(PIPELINE, pipeline.id).apply {
+      assertThat(status).isEqualTo(SUCCEEDED)
+      assertThat(stageByRef("1").status).isEqualTo(SUCCEEDED)
+      assertThat(stageByRef("1").tasks.first().status).isEqualTo(SKIPPED)
+      assertThat(stageByRef("1").tasks.first().endTime).isNotNull()
+    }
+    verify(dummyTask, never()).execute(any())
+  }
+
+  @Test
+  fun `a redelivered CompleteTask continues a stage whose next message was never pushed`() {
+    val taskEndTime = now().minusSeconds(10).toEpochMilli()
+    val pipeline = pipeline {
+      application = "spinnaker"
+      status = RUNNING
+      stage {
+        refId = "1"
+        type = "dummy"
+        status = RUNNING
+        startTime = now().minusSeconds(30).toEpochMilli()
+        task {
+          id = "1"
+          implementingClass = DummyTask::class.java.name
+          status = SUCCEEDED
+          endTime = taskEndTime
+        }
+        task {
+          id = "2"
+          implementingClass = DummyTask::class.java.name
+          isStageEnd = true
+        }
+      }
+    }
+    repository.store(pipeline)
+
+    whenever(dummyTask.execute(any())) doReturn TaskResult.SUCCEEDED
+
+    val stage = pipeline.stageByRef("1")
+    val message = CompleteTask(PIPELINE, pipeline.id, "spinnaker", stage.id, "1", SUCCEEDED, SUCCEEDED)
+    context.runToCompletion(pipeline, { queue.push(message) }, repository)
+
+    repository.retrieve(PIPELINE, pipeline.id).apply {
+      assertThat(status).isEqualTo(SUCCEEDED)
+      assertThat(stageByRef("1").tasks.map { it.status }).containsExactly(SUCCEEDED, SUCCEEDED)
+      assertThat(stageByRef("1").tasks.first().endTime).isEqualTo(taskEndTime)
+    }
+    verify(dummyTask, times(1)).execute(any())
   }
 }
 

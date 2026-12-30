@@ -23,6 +23,7 @@ import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.CANCELED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.FAILED_CONTINUE
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.NOT_STARTED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.REDIRECT
+import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.RUNNING
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SKIPPED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.STOPPED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SUCCEEDED
@@ -72,10 +73,11 @@ object CompleteTaskHandlerTest : SubjectSpek<CompleteTaskHandler>({
   val repository: ExecutionRepository = mock()
   val publisher: ApplicationEventPublisher = mock()
   val clock = fixedClock()
+  val registry = SimpleMeterRegistry()
   val stageResolver = DefaultStageResolver(StageDefinitionBuildersProvider(emptyList()))
 
   subject(GROUP) {
-    CompleteTaskHandler(queue, repository, DefaultStageDefinitionBuilderFactory(stageResolver), ContextParameterProcessor(), publisher, clock, SimpleMeterRegistry())
+    CompleteTaskHandler(queue, repository, DefaultStageDefinitionBuilderFactory(stageResolver), ContextParameterProcessor(), publisher, clock, registry)
   }
 
   fun resetMocks() = reset(queue, repository, publisher)
@@ -222,6 +224,7 @@ object CompleteTaskHandlerTest : SubjectSpek<CompleteTaskHandler>({
               tasks[0].status = SUCCEEDED
               tasks[1].status = SUCCEEDED
               tasks[2].status = SUCCEEDED
+              tasks[3].status = RUNNING
             }
 
             whenever(repository.retrieve(PIPELINE, pipeline.id)) doReturn pipeline
@@ -426,6 +429,107 @@ object CompleteTaskHandlerTest : SubjectSpek<CompleteTaskHandler>({
 
       it("skips the parent stage") {
         verify(queue).push(SkipStage(pipeline.stageByRef("1")))
+      }
+    }
+  }
+
+  describe("idempotency for redelivered CompleteTask messages") {
+    given("a CompleteTask redelivered for a task already in the same complete status") {
+      val pipeline = pipeline {
+        stage {
+          type = singleTaskStage.type
+          singleTaskStage.buildTasks(this, NoOpTaskImplementationResolver())
+          tasks.first().status = SUCCEEDED
+          tasks.first().endTime = clock.millis() - 1234L
+        }
+      }
+      val message = CompleteTask(
+        pipeline.type,
+        pipeline.id,
+        pipeline.application,
+        pipeline.stages.first().id,
+        "1",
+        SUCCEEDED,
+        SUCCEEDED
+      )
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      action("the handler receives a duplicate CompleteTask") {
+        subject.handle(message)
+      }
+
+      it("does not re-store the stage or push downstream messages") {
+        verify(repository, never()).storeStage(any())
+        verify(queue, never()).push(any<StartTask>())
+        verify(queue, never()).push(any<CompleteStage>())
+        verify(publisher, never()).publishEvent(any<TaskComplete>())
+      }
+
+      it("increments the suppressed-completion counter with kind=duplicate") {
+        // Tag combination is unique to this test, so a strict `isEqualTo(1)` is safe
+        // regardless of execution order across the spec.
+        val count = registry.counter(
+          "orca.task.complete.suppressed",
+          "kind", "duplicate",
+          "existingStatus", "SUCCEEDED",
+          "messageStatus", "SUCCEEDED"
+        ).count()
+        assertThat(count).isEqualTo(1.0)
+      }
+    }
+
+    given("a CompleteTask redelivered with a conflicting status for an already-complete task") {
+      val pipeline = pipeline {
+        stage {
+          type = singleTaskStage.type
+          singleTaskStage.buildTasks(this, NoOpTaskImplementationResolver())
+          tasks.first().status = SUCCEEDED
+          tasks.first().endTime = clock.millis() - 1234L
+        }
+      }
+      val message = CompleteTask(
+        pipeline.type,
+        pipeline.id,
+        pipeline.application,
+        pipeline.stages.first().id,
+        "1",
+        TERMINAL,
+        TERMINAL
+      )
+
+      beforeGroup {
+        whenever(repository.retrieve(PIPELINE, message.executionId)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      action("the handler receives a conflicting CompleteTask") {
+        subject.handle(message)
+      }
+
+      it("refuses to overwrite the existing terminal status") {
+        verify(repository, never()).storeStage(any())
+        verify(queue, never()).push(any<CompleteStage>())
+        verify(publisher, never()).publishEvent(any<TaskComplete>())
+        assertThat(pipeline.stages.first().tasks.first().status).isEqualTo(SUCCEEDED)
+      }
+
+      it("increments the suppressed-completion counter with kind=conflict") {
+        // A non-zero rate of `kind=conflict` in production strongly suggests the
+        // per-stage lock TTL is shorter than some Task body, letting two RunTask
+        // handlers race and produce divergent outcomes.
+        val count = registry.counter(
+          "orca.task.complete.suppressed",
+          "kind", "conflict",
+          "existingStatus", "SUCCEEDED",
+          "messageStatus", "TERMINAL"
+        ).count()
+        assertThat(count).isEqualTo(1.0)
       }
     }
   }
