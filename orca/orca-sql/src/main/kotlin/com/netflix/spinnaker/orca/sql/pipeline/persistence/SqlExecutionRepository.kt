@@ -1216,8 +1216,13 @@ class SqlExecutionRepository(
     val status = stage.status.toString()
     val compressed = compressionProperties.isWriteEnabled() && body.length > compressionProperties.bodyCompressionThreshold
     val updatedAt: Any = if (stageUpdatedAtOnChangeOnly && compressed) {
-      `when`(field("status").eq(status).and(field("body").eq("")), field("updated_at", Long::class.java))
-        .otherwise(currentTimeMillis())
+      // Qualified with the table name, because jOOQ also gives the inserted row an alias, which makes
+      // bare column names ambiguous.
+      `when`(
+        field("{0}.status", String::class.java, stageTable).eq(status)
+          .and(field("{0}.body", String::class.java, stageTable).eq("")),
+        field("{0}.updated_at", Long::class.java, stageTable)
+      ).otherwise(currentTimeMillis())
     } else {
       currentTimeMillis()
     }
