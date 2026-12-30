@@ -18,6 +18,7 @@ package com.netflix.spinnaker.orca.sql
 import com.netflix.spinnaker.kork.sql.config.SqlProperties
 import javax.sql.DataSource
 import liquibase.integration.spring.SpringLiquibase
+import org.slf4j.LoggerFactory
 import org.springframework.jdbc.datasource.SingleConnectionDataSource
 
 /**
@@ -36,6 +37,8 @@ class SpringLiquibaseProxy(
   private val sqlProperties: SqlProperties
 ) : SpringLiquibase() {
 
+  private val managedDataSources = mutableListOf<SingleConnectionDataSource>()
+
   init {
     changeLog = "classpath:db/changelog-master.yml"
     dataSource = createDataSource()
@@ -46,28 +49,32 @@ class SpringLiquibaseProxy(
    * expects things to be done for cleanup purposes, etc.
    */
   override fun afterPropertiesSet() {
-    // First do the OSS migrations
-    super.afterPropertiesSet()
+    try {
+      // First do the OSS migrations
+      super.afterPropertiesSet()
 
-    SpringLiquibase().apply {
-      changeLog = "classpath:db/changelog-keiko.yml"
-      dataSource = createDataSource()
-      resourceLoader = this@SpringLiquibaseProxy.resourceLoader
-    }.afterPropertiesSet()
+      SpringLiquibase().apply {
+        changeLog = "classpath:db/changelog-keiko.yml"
+        dataSource = createDataSource()
+        resourceLoader = this@SpringLiquibaseProxy.resourceLoader
+      }.afterPropertiesSet()
 
-    // Then if anything else has been defined, do that afterwards
-    sqlProperties.migration.additionalChangeLogs
-      .filter { !it.isEmpty() }
-      .map {
-        SpringLiquibase().apply {
-          changeLog = "classpath:$it"
-          dataSource = createDataSource()
-          resourceLoader = this@SpringLiquibaseProxy.resourceLoader
+      // Then if anything else has been defined, do that afterwards
+      sqlProperties.migration.additionalChangeLogs
+        .filter { !it.isEmpty() }
+        .map {
+          SpringLiquibase().apply {
+            changeLog = "classpath:$it"
+            dataSource = createDataSource()
+            resourceLoader = this@SpringLiquibaseProxy.resourceLoader
+          }
         }
-      }
-      .forEach {
-        it.afterPropertiesSet()
-      }
+        .forEach {
+          it.afterPropertiesSet()
+        }
+    } finally {
+      destroyDataSources()
+    }
   }
 
   private fun createDataSource(): DataSource =
@@ -76,6 +83,22 @@ class SpringLiquibaseProxy(
       if (driver != null) {
         ds.setDriverClassName(driver)
       }
+      managedDataSources.add(ds)
       ds
     }
+
+  private fun destroyDataSources() {
+    managedDataSources.forEach { ds ->
+      try {
+        ds.destroy()
+      } catch (e: Exception) {
+        logger.warn("Failed to close migration DataSource", e)
+      }
+    }
+    managedDataSources.clear()
+  }
+
+  companion object {
+    private val logger = LoggerFactory.getLogger(SpringLiquibaseProxy::class.java)
+  }
 }

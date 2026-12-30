@@ -38,10 +38,10 @@ import org.assertj.core.api.Assertions.assertThat
   classes = [StartupTestApp::class],
   properties = [
     "sql.enabled=true",
-    "sql.migration.jdbcUrl=jdbc:h2:mem:test",
+    "sql.migration.jdbcUrl=jdbc:h2:mem:test;DB_CLOSE_DELAY=-1",
     "sql.migration.dialect=H2",
     "sql.migration.duplicateFileMode=WARN",
-    "sql.connectionPool.jdbcUrl=jdbc:h2:mem:test",
+    "sql.connectionPool.jdbcUrl=jdbc:h2:mem:test;DB_CLOSE_DELAY=-1",
     "sql.connectionPool.dialect=H2"
   ]
 )
