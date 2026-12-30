@@ -26,7 +26,9 @@ import dev.minutest.junit.JUnit5Minutests
 import dev.minutest.rootContext
 import org.jooq.DSLContext
 import org.jooq.Record
+import org.jooq.SQLDialect
 import strikt.api.expectThat
+import strikt.assertions.isEqualTo
 import strikt.assertions.isFalse
 import strikt.assertions.isTrue
 
@@ -69,6 +71,34 @@ class SqlHealthcheckQueueActivatorTest : JUnit5Minutests {
         subject.performWrite()
 
         expectThat(subject.enabled).isTrue()
+      }
+    }
+
+    context("a postgres connection") {
+      test("a writable database enables activator") {
+        val subject = SqlHealthcheckActivator(dslContext, SimpleMeterRegistry(), healthyThreshold = 1)
+        whenever(record.get(0)) doReturn "off"
+        whenever(dslContext.family()) doReturn SQLDialect.POSTGRES
+        whenever(dslContext.fetchOne("SHOW transaction_read_only")) doReturn record
+
+        subject.performWrite()
+
+        expectThat(subject.enabled).isTrue()
+      }
+
+      test("a read-only database disables activator") {
+        val subject = SqlHealthcheckActivator(dslContext, SimpleMeterRegistry(), unhealthyThreshold = 1).apply {
+          _enabled.set(true)
+        }
+        whenever(record.get(0)) doReturn "on"
+        whenever(dslContext.family()) doReturn SQLDialect.POSTGRES
+        whenever(dslContext.fetchOne("SHOW transaction_read_only")) doReturn record
+
+        subject.performWrite()
+
+        expectThat(subject.enabled).isFalse()
+        expectThat(subject.healthException?.message)
+          .isEqualTo("Database is in read-only mode (transaction_read_only = on)")
       }
     }
   }

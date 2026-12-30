@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.jooq.DSLContext
+import org.jooq.SQLDialect
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 
@@ -28,9 +29,10 @@ import org.springframework.scheduling.annotation.Scheduled
  * Continually verifies database connectivity and write-readiness to detect
  * primary failures and deactivate queue processing as a result.
  *
- * Uses SELECT @@global.read_only to detect failover without DML overhead,
- * avoiding unnecessary undo log entries, InnoDB purge work, and history
- * list growth from the previous DELETE-based approach.
+ * Uses SELECT @@global.read_only (SHOW transaction_read_only on Postgres) to
+ * detect failover without DML overhead, avoiding unnecessary undo log entries,
+ * InnoDB purge work, and history list growth from the previous DELETE-based
+ * approach.
  *
  * Behaves quite like load balancer healthchecks. By default, this activator
  * will fail fast and be slow to come healthy again.
@@ -59,10 +61,18 @@ class SqlHealthcheckActivator(
   @Scheduled(fixedDelay = 1_000)
   fun performWrite() {
     try {
-      val record = jooq.fetchOne("SELECT @@global.read_only")
-      val isReadOnly = record?.get(0)?.toString()
-      if (isReadOnly != "0") {
-        throw Exception("Database is in read-only mode (@@global.read_only = $isReadOnly)")
+      if (jooq.family() == SQLDialect.POSTGRES) {
+        val record = jooq.fetchOne("SHOW transaction_read_only")
+        val isReadOnly = record?.get(0)?.toString()
+        if (isReadOnly != "off") {
+          throw Exception("Database is in read-only mode (transaction_read_only = $isReadOnly)")
+        }
+      } else {
+        val record = jooq.fetchOne("SELECT @@global.read_only")
+        val isReadOnly = record?.get(0)?.toString()
+        if (isReadOnly != "0") {
+          throw Exception("Database is in read-only mode (@@global.read_only = $isReadOnly)")
+        }
       }
 
       if (!_enabled.get()) {

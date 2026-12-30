@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.jooq.DSLContext
+import org.jooq.SQLDialect
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 
@@ -64,7 +65,8 @@ class SqlHealthProvider(
    * Perform a single connectivity check.
    *
    * For writer instances, verifies the database is not in read-only mode by checking
-   * @@global.read_only, which detects primary failover without any DML overhead.
+   * @@global.read_only (transaction_read_only on Postgres), which detects primary failover
+   * without any DML overhead.
    * For read replicas, performs a lightweight SELECT to verify connectivity.
    */
   @Suppress("TooGenericExceptionThrown")
@@ -73,6 +75,12 @@ class SqlHealthProvider(
     try {
       if (readOnly) {
         jooq.fetchOne("SELECT 1")
+      } else if (jooq.family() == SQLDialect.POSTGRES) {
+        val record = jooq.fetchOne("SHOW transaction_read_only")
+        val isReadOnly = record?.get(0)?.toString()
+        if (isReadOnly != "off") {
+          throw Exception("Database is in read-only mode (transaction_read_only = $isReadOnly)")
+        }
       } else {
         val record = jooq.fetchOne("SELECT @@global.read_only")
         val isReadOnly = record?.get(0)?.toString()
