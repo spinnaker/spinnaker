@@ -77,7 +77,6 @@ public class WaitForManifestStableTask
 
     WaitForManifestStableContext context = stage.mapTo(WaitForManifestStableContext.class);
 
-    List<String> messages = context.getMessages();
     List<String> failureMessages = context.getFailureMessages();
     List<Map<String, String>> stableManifests = context.getStableManifests();
     List<Map<String, String>> failedManifests = context.getFailedManifests();
@@ -130,13 +129,11 @@ public class WaitForManifestStableTask
         if (status.getFailed().isState()) {
           failedManifests.add(manifestNameAndLocation);
           String failureMessage = identifier + ": " + asInlineCode(status.getFailed().getMessage());
-          messages.add(failureMessage);
           failureMessages.add(failureMessage);
         } else if (status.getStable().isState()) {
           stableManifests.add(manifestNameAndLocation);
         } else {
           anyIncomplete = true;
-          messages.add(identifier + ": waiting for manifest to stabilize");
         }
 
         if (!manifest.getWarnings().isEmpty()) {
@@ -151,7 +148,6 @@ public class WaitForManifestStableTask
 
     ImmutableMap.Builder<String, Object> builder =
         ImmutableMap.<String, Object>builder()
-            .put("messages", messages)
             .put("stableManifests", stableManifests)
             .put("failedManifests", failedManifests);
 

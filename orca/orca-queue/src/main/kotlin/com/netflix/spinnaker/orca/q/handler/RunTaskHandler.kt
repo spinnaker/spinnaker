@@ -16,6 +16,8 @@
 
 package com.netflix.spinnaker.orca.q.handler
 
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.netflix.spinnaker.kork.dynamicconfig.DynamicConfigService
 import com.netflix.spinnaker.kork.exceptions.UserException
 import com.netflix.spinnaker.kork.lock.LockManager.LockCleanupException
@@ -66,6 +68,7 @@ import io.micrometer.core.instrument.Tag
 import io.micrometer.core.instrument.Tags
 import org.apache.commons.lang3.time.DurationFormatUtils
 import org.slf4j.MDC
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Component
 import java.lang.Deprecated
 import java.time.Clock
@@ -74,6 +77,7 @@ import java.time.Duration.ZERO
 import java.time.Instant
 import java.time.temporal.TemporalAmount
 import java.util.concurrent.TimeUnit
+import java.util.function.Supplier
 import kotlin.Exception
 import kotlin.IllegalStateException
 import kotlin.Int
@@ -102,6 +106,7 @@ class RunTaskHandler(
   private val registry: MeterRegistry,
   private val dynamicConfigService: DynamicConfigService,
   private val retriableLock: RetriableLock,
+  @Qualifier("mapper") private val objectMapper: ObjectMapper,
 ) : OrcaMessageHandler<RunTask>, ExpressionAware, AuthenticationAware {
 
   /**
@@ -164,41 +169,47 @@ class RunTaskHandler(
                   }
                 }
 
+                var contextSnapshot: Map<String, Any?>? = null
+                var outputsSnapshot: Map<String, Any?>? = null
+
                 if (taskResult == null) {
-                  taskResult = task.execute(stage.withMergedContext())
+                  stage.withMergedContext()
+                  contextSnapshot = HashMap(stage.context)
+                  outputsSnapshot = HashMap(stage.outputs)
+                  taskResult = task.execute(stage)
                   taskExecutionInterceptors.forEach { t -> taskResult = t.afterTaskExecution(task, stage, taskResult) }
                 }
 
                 taskResult!!.let { result: TaskResult ->
                   when (result.status) {
                     RUNNING -> {
-                      stage.processTaskOutput(result)
+                      stage.processTaskOutput(result, contextSnapshot, outputsSnapshot, taskModel.implementingClass)
                       queue.push(message, task.backoffPeriod(taskModel, stage))
                       trackResult(stage, thisInvocationStartTimeMs, taskModel, result.status)
                     }
 
                     SUCCEEDED, REDIRECT, SKIPPED, FAILED_CONTINUE, STOPPED -> {
-                      stage.processTaskOutput(result)
+                      stage.processTaskOutput(result, contextSnapshot, outputsSnapshot, taskModel.implementingClass)
                       queue.push(CompleteTask(message, result.status))
                       trackResult(stage, thisInvocationStartTimeMs, taskModel, result.status)
                     }
 
                     CANCELED -> {
-                      stage.processTaskOutput(result.mergeOutputs(task.onCancelWithResult(stage)))
+                      stage.processTaskOutput(result.mergeOutputs(task.onCancelWithResult(stage)), contextSnapshot, outputsSnapshot, taskModel.implementingClass)
                       val status = stage.failureStatus(default = result.status)
                       queue.push(CompleteTask(message, status, result.status))
                       trackResult(stage, thisInvocationStartTimeMs, taskModel, status)
                     }
 
                     TERMINAL -> {
-                      stage.processTaskOutput(result)
+                      stage.processTaskOutput(result, contextSnapshot, outputsSnapshot, taskModel.implementingClass)
                       val status = stage.failureStatus(default = result.status)
                       queue.push(CompleteTask(message, status, result.status))
                       trackResult(stage, thisInvocationStartTimeMs, taskModel, status)
                     }
 
                     else -> {
-                      stage.processTaskOutput(result)
+                      stage.processTaskOutput(result, contextSnapshot, outputsSnapshot, taskModel.implementingClass)
                       TODO("Unhandled task status ${result.status}")
                     }
                   }
@@ -465,12 +476,84 @@ class RunTaskHandler(
     } else ZERO
   }
 
-  private fun StageExecution.processTaskOutput(result: TaskResult) {
+  /**
+   * Decides whether the stage differs from the snapshots taken before the task ran.
+   *
+   * The snapshots hold what Jackson read from the database (LinkedHashMap, ArrayList, String),
+   * but tasks may return values that serialize identically yet are different Java types (POJOs,
+   * Sets, enums), so plain equals() reports a change that would never show up in the stored JSON.
+   * Fast path: if the maps are equal, nothing changed and no conversion is needed. Otherwise compare
+   * key by key, converting to JSON only the values that are not already equal.
+   */
+  private fun StageExecution.hasChanged(
+    contextSnapshot: Map<String, Any?>,
+    outputsSnapshot: Map<String, Any?>,
+    taskType: String
+  ): Boolean {
+    return registry.timer("task.storeStage.changeCheck", "taskType", taskType).record(Supplier<Boolean> {
+      // The snapshot (HashMap) MUST be the equals() receiver (left operand of !=).
+      // After withMergedContext(), stage.context is a Kotlin delegate object whose
+      // equals() inherits from Any (identity comparison). Putting the HashMap on the
+      // left ensures proper map-content comparison via HashMap.equals().
+      val changed = if (contextSnapshot == context && outputsSnapshot == outputs) {
+        false
+      } else {
+        try {
+          // The same mapper SqlExecutionRepository.storeStage uses, so null handling matches what is persisted.
+          mapChanged(contextSnapshot, context, objectMapper) || mapChanged(outputsSnapshot, outputs, objectMapper)
+        } catch (e: Exception) {
+          log.debug("Unable to compare stage {} in serialized form, treating it as changed", id, e)
+          true
+        }
+      }
+      if (!changed) {
+        registry.counter("task.storeStage.skipped", "taskType", taskType).increment()
+      }
+      changed
+    })!!
+  }
+
+  private fun mapChanged(before: Map<String, Any?>, after: Map<String, Any?>, mapper: ObjectMapper): Boolean {
+    if (before.size != after.size) {
+      return true
+    }
+    // Iterate entries, not after[key]: after withMergedContext() the context's get() re-evaluates
+    // expressions and returns live objects for "trigger"/"execution", whereas entries are the raw
+    // values the snapshot copied.
+    return after.entries.any { (key, b) ->
+      if (!before.containsKey(key)) {
+        true
+      } else {
+        val a = before[key]
+        !(a === b || a == b) && mapper.valueToTree<JsonNode>(a) != mapper.valueToTree<JsonNode>(b)
+      }
+    }
+  }
+
+  private fun StageExecution.processTaskOutput(
+    result: TaskResult,
+    contextSnapshot: Map<String, Any?>? = null,
+    outputsSnapshot: Map<String, Any?>? = null,
+    taskType: String = "unknown"
+  ) {
     val filteredOutputs = result.outputs.filterKeys { it != "stageTimeoutMs" }
     if (result.context.isNotEmpty() || filteredOutputs.isNotEmpty()) {
       context.putAll(result.context)
       outputs.putAll(filteredOutputs)
-      repository.storeStage(this)
+
+      if (contextSnapshot != null && outputsSnapshot != null) {
+        val changed = hasChanged(contextSnapshot, outputsSnapshot, taskType)
+        if (changed) {
+          repository.storeStage(this)
+        } else {
+          log.debug(
+            "Skipping storeStage for stage {} - task output unchanged",
+            id
+          )
+        }
+      } else {
+        repository.storeStage(this)
+      }
     }
   }
 

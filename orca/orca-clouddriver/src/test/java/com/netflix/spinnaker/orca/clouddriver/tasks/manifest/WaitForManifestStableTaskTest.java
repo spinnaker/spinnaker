@@ -61,7 +61,7 @@ final class WaitForManifestStableTaskTest {
 
     TaskResult result = task.execute(myStage);
     AssertionsForClassTypes.assertThat(result.getStatus()).isEqualTo(ExecutionStatus.TERMINAL);
-    assertThat(getMessages(result)).containsExactly(failedMessage(MANIFEST_1));
+    assertThat(getMessages(result)).isEmpty();
     assertThat(getErrors(result)).containsExactly(failedMessage(MANIFEST_1));
   }
 
@@ -78,7 +78,7 @@ final class WaitForManifestStableTaskTest {
 
     TaskResult result = task.execute(myStage);
     AssertionsForClassTypes.assertThat(result.getStatus()).isEqualTo(ExecutionStatus.TERMINAL);
-    assertThat(getMessages(result)).containsExactly(failedMessage(MANIFEST_1));
+    assertThat(getMessages(result)).isEmpty();
     assertThat(getErrors(result)).containsExactly(failedMessage(MANIFEST_1));
   }
 
@@ -95,7 +95,7 @@ final class WaitForManifestStableTaskTest {
 
     TaskResult result = task.execute(myStage);
     AssertionsForClassTypes.assertThat(result.getStatus()).isEqualTo(ExecutionStatus.RUNNING);
-    assertThat(getMessages(result)).containsExactly(waitingToStabilizeMessage(MANIFEST_1));
+    assertThat(getMessages(result)).isEmpty();
     assertThat(getErrors(result)).isEmpty();
   }
 
@@ -129,8 +129,50 @@ final class WaitForManifestStableTaskTest {
 
     TaskResult result = task.execute(myStage);
     AssertionsForClassTypes.assertThat(result.getStatus()).isEqualTo(ExecutionStatus.RUNNING);
-    assertThat(getMessages(result)).containsExactly(waitingToStabilizeMessage(MANIFEST_1));
+    assertThat(getMessages(result)).isEmpty();
     assertThat(getErrors(result)).isEmpty();
+  }
+
+  @Test
+  void repeatedPollsWithNoStateChangeProduceIdenticalContext() {
+    OortService oortService = mock(OortService.class);
+    WaitForManifestStableTask task = new WaitForManifestStableTask(oortService);
+
+    StageExecutionImpl myStage =
+        createStageWithManifests(
+            ImmutableMap.of(NAMESPACE, ImmutableList.of(MANIFEST_1, MANIFEST_2)));
+
+    when(oortService.getManifest(ACCOUNT, NAMESPACE, MANIFEST_1, false))
+        .thenReturn(Calls.response(manifestBuilder().stable(false).failed(false).build()));
+    when(oortService.getManifest(ACCOUNT, NAMESPACE, MANIFEST_2, false))
+        .thenReturn(Calls.response(manifestBuilder().stable(false).failed(false).build()));
+
+    TaskResult firstResult = task.execute(myStage);
+    AssertionsForClassTypes.assertThat(firstResult.getStatus()).isEqualTo(ExecutionStatus.RUNNING);
+    assertThat(getMessages(firstResult)).isEmpty();
+
+    // Re-stub with fresh Call objects (Retrofit mocks are single-use)
+    reset(oortService);
+    when(oortService.getManifest(ACCOUNT, NAMESPACE, MANIFEST_1, false))
+        .thenReturn(Calls.response(manifestBuilder().stable(false).failed(false).build()));
+    when(oortService.getManifest(ACCOUNT, NAMESPACE, MANIFEST_2, false))
+        .thenReturn(Calls.response(manifestBuilder().stable(false).failed(false).build()));
+
+    // Simulate a second poll with the same manifest states by merging the first result's
+    // context back into the stage (as RunTaskHandler.processTaskOutput does).
+    TaskResult secondResult =
+        task.execute(
+            createStageWithContext(
+                ImmutableMap.<String, Object>builder()
+                    .putAll(myStage.getContext())
+                    .putAll(firstResult.getContext())
+                    .build()));
+
+    AssertionsForClassTypes.assertThat(secondResult.getStatus()).isEqualTo(ExecutionStatus.RUNNING);
+
+    // The context should be identical across polls when no manifests change state,
+    // enabling the dirty-check in processTaskOutput to skip redundant DB writes.
+    assertThat(secondResult.getContext()).isEqualTo(firstResult.getContext());
   }
 
   @Test
@@ -182,7 +224,7 @@ final class WaitForManifestStableTaskTest {
 
     TaskResult result = task.execute(myStage);
     AssertionsForClassTypes.assertThat(result.getStatus()).isEqualTo(ExecutionStatus.RUNNING);
-    assertThat(getMessages(result)).containsExactly(waitingToStabilizeMessage(MANIFEST_2));
+    assertThat(getMessages(result)).isEmpty();
     assertThat(getErrors(result)).isEmpty();
 
     reset(oortService);
@@ -198,7 +240,7 @@ final class WaitForManifestStableTaskTest {
                     .putAll(result.getContext())
                     .build()));
     AssertionsForClassTypes.assertThat(result.getStatus()).isEqualTo(ExecutionStatus.SUCCEEDED);
-    assertThat(getMessages(result)).containsExactly(waitingToStabilizeMessage(MANIFEST_2));
+    assertThat(getMessages(result)).isEmpty();
     assertThat(getErrors(result)).isEmpty();
   }
 
@@ -218,8 +260,7 @@ final class WaitForManifestStableTaskTest {
 
     TaskResult result = task.execute(myStage);
     AssertionsForClassTypes.assertThat(result.getStatus()).isEqualTo(ExecutionStatus.RUNNING);
-    assertThat(getMessages(result))
-        .containsExactly(failedMessage(MANIFEST_1), waitingToStabilizeMessage(MANIFEST_2));
+    assertThat(getMessages(result)).isEmpty();
     assertThat(getErrors(result)).containsExactly(failedMessage(MANIFEST_1));
 
     reset(oortService);
@@ -236,8 +277,7 @@ final class WaitForManifestStableTaskTest {
                     .build()));
 
     AssertionsForClassTypes.assertThat(result.getStatus()).isEqualTo(ExecutionStatus.TERMINAL);
-    assertThat(getMessages(result))
-        .containsExactly(failedMessage(MANIFEST_1), waitingToStabilizeMessage(MANIFEST_2));
+    assertThat(getMessages(result)).isEmpty();
     assertThat(getErrors(result)).containsExactly(failedMessage(MANIFEST_1));
   }
 
@@ -257,8 +297,8 @@ final class WaitForManifestStableTaskTest {
 
     TaskResult result = task.execute(myStage);
     AssertionsForClassTypes.assertThat(result.getStatus()).isEqualTo(ExecutionStatus.RUNNING);
-    assertThat(getMessages(result))
-        .containsExactly(failedMessage(MANIFEST_1), waitingToStabilizeMessage(MANIFEST_2));
+    assertThat(getMessages(result)).isEmpty();
+    assertThat(getErrors(result)).containsExactly(failedMessage(MANIFEST_1));
 
     reset(oortService);
 
@@ -273,8 +313,8 @@ final class WaitForManifestStableTaskTest {
                     .putAll(result.getContext())
                     .build()));
     AssertionsForClassTypes.assertThat(result.getStatus()).isEqualTo(ExecutionStatus.TERMINAL);
-    assertThat(getMessages(result))
-        .containsExactly(failedMessage(MANIFEST_1), waitingToStabilizeMessage(MANIFEST_2));
+    assertThat(getMessages(result)).isEmpty();
+    assertThat(getErrors(result)).containsExactly(failedMessage(MANIFEST_1));
   }
 
   @Test
@@ -360,7 +400,7 @@ final class WaitForManifestStableTaskTest {
             "'%s' in '%s' for account %s: `Degraded: [details](https://example.com) ![x](https://example.com/x.png)`",
             MANIFEST_1, NAMESPACE, ACCOUNT);
     AssertionsForClassTypes.assertThat(result.getStatus()).isEqualTo(ExecutionStatus.TERMINAL);
-    assertThat(getMessages(result)).containsExactly(expected);
+    assertThat(getMessages(result)).isEmpty();
     assertThat(getErrors(result)).containsExactly(expected);
   }
 
@@ -385,12 +425,6 @@ final class WaitForManifestStableTaskTest {
         .isEqualTo("`first second`");
     assertThat(WaitForManifestStableTask.asInlineCode(null)).isNull();
     assertThat(WaitForManifestStableTask.asInlineCode("  ")).isEqualTo("  ");
-  }
-
-  private static String waitingToStabilizeMessage(String manifest) {
-    return String.format(
-        "'%s' in '%s' for account %s: waiting for manifest to stabilize",
-        manifest, NAMESPACE, ACCOUNT);
   }
 
   private static String failedMessage(String manifest) {

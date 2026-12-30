@@ -33,6 +33,7 @@ import com.netflix.spinnaker.orca.api.test.pipeline
 import com.netflix.spinnaker.orca.api.test.stage
 import com.netflix.spinnaker.orca.api.test.task
 import com.netflix.spinnaker.orca.exceptions.ExceptionHandler
+import com.netflix.spinnaker.orca.jackson.OrcaObjectMapper
 import com.netflix.spinnaker.orca.lock.RetriableLock
 import com.netflix.spinnaker.orca.pipeline.DefaultStageDefinitionBuilderFactory
 import com.netflix.spinnaker.orca.pipeline.RestrictExecutionDuringTimeWindow
@@ -63,6 +64,17 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlin.collections.set
 import kotlin.reflect.jvm.jvmName
+
+/** A POJO whose equals() looks only at id and that has no hashCode(). */
+class SamplePojo(val id: String, val count: Int) {
+  override fun equals(other: Any?) = other is SamplePojo && other.id == id
+}
+
+/** Fails to serialize, to exercise the "conversion throws" path. */
+class UnserializablePojo {
+  val boom: String
+    get() = throw IllegalStateException("cannot serialize")
+}
 
 object RunTaskHandlerTest : SubjectSpek<RunTaskHandler>({
 
@@ -115,7 +127,8 @@ object RunTaskHandlerTest : SubjectSpek<RunTaskHandler>({
       taskExecutionInterceptors,
       SimpleMeterRegistry(),
       dynamicConfigService,
-      retriableLock
+      retriableLock,
+      OrcaObjectMapper.getInstance()
     )
   }
 
@@ -229,7 +242,7 @@ object RunTaskHandlerTest : SubjectSpek<RunTaskHandler>({
 
       and("outputs a stageTimeoutMs value") {
         val outputs = mapOf(
-          "foo" to "covfefe",
+          "foo" to "covfefe with a timeout",
           "stageTimeoutMs" to Long.MAX_VALUE
         )
         val taskResult = TaskResult.builder(SUCCEEDED).outputs(outputs).build()
@@ -257,6 +270,243 @@ object RunTaskHandlerTest : SubjectSpek<RunTaskHandler>({
                 .doesNotContainKey("stageTimeoutMs")
             }
           )
+        }
+      }
+
+      and("has context updates identical to existing stage context") {
+        val existingContext = mutableMapOf<String, Any>("foo" to "covfefe")
+        val pipelineWithExisting = pipeline {
+          stage {
+            type = "whatever"
+            context = existingContext
+            task {
+              id = "1"
+              startTime = clock.instant().toEpochMilli()
+            }
+          }
+        }
+        val stageWithExisting = pipelineWithExisting.stages.first()
+        val msgWithExisting = RunTask(pipelineWithExisting.type, pipelineWithExisting.id, "foo", stageWithExisting.id, "1", DummyTask::class.java)
+        val taskResult = TaskResult.builder(SUCCEEDED).context(mapOf("foo" to "covfefe")).build()
+
+        beforeGroup {
+          tasks.forEach { whenever(it.extensionClass) doReturn it::class.java }
+          taskExecutionInterceptors.forEach { whenever(it.beforeTaskExecution(task, stageWithExisting)) doReturn stageWithExisting }
+          taskExecutionInterceptors.forEach { whenever(it.afterTaskExecution(task, stageWithExisting, taskResult)) doReturn taskResult }
+          whenever(task.execute(any())) doReturn taskResult
+          whenever(repository.retrieve(PIPELINE, msgWithExisting.executionId)) doReturn pipelineWithExisting
+          setupRetriableLock(true, retriableLock)
+        }
+
+        afterGroup(::resetMocks)
+
+        action("the handler receives a message") {
+          subject.handle(msgWithExisting)
+        }
+
+        it("does not store the stage when context is unchanged") {
+          verify(repository, never()).storeStage(any())
+        }
+      }
+
+      and("has output updates identical to existing stage outputs") {
+        val existingOutputs = mutableMapOf<String, Any>("bar" to "baz")
+        val pipelineWithExisting = pipeline {
+          stage {
+            type = "whatever"
+            outputs = existingOutputs
+            task {
+              id = "1"
+              startTime = clock.instant().toEpochMilli()
+            }
+          }
+        }
+        val stageWithExisting = pipelineWithExisting.stages.first()
+        val msgWithExisting = RunTask(pipelineWithExisting.type, pipelineWithExisting.id, "foo", stageWithExisting.id, "1", DummyTask::class.java)
+        val taskResult = TaskResult.builder(SUCCEEDED).outputs(mapOf("bar" to "baz")).build()
+
+        beforeGroup {
+          tasks.forEach { whenever(it.extensionClass) doReturn it::class.java }
+          taskExecutionInterceptors.forEach { whenever(it.beforeTaskExecution(task, stageWithExisting)) doReturn stageWithExisting }
+          taskExecutionInterceptors.forEach { whenever(it.afterTaskExecution(task, stageWithExisting, taskResult)) doReturn taskResult }
+          whenever(task.execute(any())) doReturn taskResult
+          whenever(repository.retrieve(PIPELINE, msgWithExisting.executionId)) doReturn pipelineWithExisting
+          setupRetriableLock(true, retriableLock)
+        }
+
+        afterGroup(::resetMocks)
+
+        action("the handler receives a message") {
+          subject.handle(msgWithExisting)
+        }
+
+        it("does not store the stage when outputs are unchanged") {
+          verify(repository, never()).storeStage(any())
+        }
+      }
+
+      and("task mutates stage context directly and returns the same reference") {
+        val existingContext = mutableMapOf<String, Any>("foo" to "covfefe")
+        val pipelineWithMutation = pipeline {
+          stage {
+            type = "whatever"
+            context = existingContext
+            task {
+              id = "1"
+              startTime = clock.instant().toEpochMilli()
+            }
+          }
+        }
+        val stageWithMutation = pipelineWithMutation.stages.first()
+        val msgWithMutation = RunTask(pipelineWithMutation.type, pipelineWithMutation.id, "foo", stageWithMutation.id, "1", DummyTask::class.java)
+
+        beforeGroup {
+          tasks.forEach { whenever(it.extensionClass) doReturn it::class.java }
+          whenever(task.execute(any())) doAnswer {
+            val stageArg = it.getArgument<StageExecution>(0)
+            stageArg.context["newKey"] = "newValue"
+            TaskResult.builder(SUCCEEDED).context(stageArg.context).build()
+          }
+          taskExecutionInterceptors.forEach { whenever(it.beforeTaskExecution(eq(task), any())) doAnswer { invocation -> invocation.getArgument(1) } }
+          taskExecutionInterceptors.forEach { whenever(it.afterTaskExecution(eq(task), any(), any())) doAnswer { invocation -> invocation.getArgument(2) } }
+          whenever(repository.retrieve(PIPELINE, msgWithMutation.executionId)) doReturn pipelineWithMutation
+          setupRetriableLock(true, retriableLock)
+        }
+
+        afterGroup(::resetMocks)
+
+        action("the handler receives a message") {
+          subject.handle(msgWithMutation)
+        }
+
+        it("still persists the stage because the context was mutated") {
+          verify(repository).storeStage(
+            check {
+              assertThat(it.context).containsEntry("newKey", "newValue")
+            }
+          )
+        }
+      }
+    }
+
+    describe("comparing task output with the stored stage in serialized form") {
+      // What the database hands back: LinkedHashMap / ArrayList / String values.
+      fun loadedFromJson(json: String): MutableMap<String, Any> =
+        OrcaObjectMapper.getInstance().readValue(json, object : com.fasterxml.jackson.core.type.TypeReference<MutableMap<String, Any>>() {})
+
+      val storedJson = """
+        {"pojo": {"id": "x", "count": 1}, "ids": ["a", "b"], "statuses": {"a": "RUNNING"}, "nested": {"list": [1, 2]}}
+      """
+
+      fun equalInJsonTerms(statuses: Map<String, Any> = mapOf("a" to RUNNING)): Map<String, Any?> = mapOf(
+        "pojo" to SamplePojo("x", 1),
+        "ids" to linkedSetOf("a", "b"),
+        "statuses" to statuses,
+        "nested" to mapOf("list" to listOf(1, 2))
+      )
+
+      fun setup(existing: MutableMap<String, Any>, taskBody: (StageExecution) -> TaskResult): Pair<RunTask, StageExecution> {
+        val pipeline = pipeline {
+          stage {
+            type = "whatever"
+            context = existing
+            task {
+              id = "1"
+              startTime = clock.instant().toEpochMilli()
+            }
+          }
+        }
+        val msg = RunTask(pipeline.type, pipeline.id, "foo", pipeline.stages.first().id, "1", DummyTask::class.java)
+        tasks.forEach { whenever(it.extensionClass) doReturn it::class.java }
+        whenever(task.execute(any())) doAnswer { taskBody(it.getArgument(0)) }
+        taskExecutionInterceptors.forEach { whenever(it.beforeTaskExecution(eq(task), any())) doAnswer { invocation -> invocation.getArgument(1) } }
+        taskExecutionInterceptors.forEach { whenever(it.afterTaskExecution(eq(task), any(), any())) doAnswer { invocation -> invocation.getArgument(2) } }
+        whenever(repository.retrieve(PIPELINE, msg.executionId)) doReturn pipeline
+        setupRetriableLock(true, retriableLock)
+        return msg to pipeline.stages.first()
+      }
+
+      @Suppress("UNCHECKED_CAST")
+      fun succeedWith(context: Map<String, Any?>) = TaskResult.builder(SUCCEEDED).context(context as Map<String, Any>).build()
+
+      and("the task returns a POJO, a Set and enums equal to the stored JSON values") {
+        var msg: RunTask? = null
+        beforeGroup { msg = setup(loadedFromJson(storedJson)) { succeedWith(equalInJsonTerms()) }.first }
+        afterGroup(::resetMocks)
+        action("the handler receives a message") { subject.handle(msg!!) }
+
+        it("does not store the stage") {
+          verify(repository, never()).storeStage(any())
+        }
+      }
+
+      and("one nested value differs") {
+        var msg: RunTask? = null
+        beforeGroup { msg = setup(loadedFromJson(storedJson)) { succeedWith(equalInJsonTerms(mapOf("a" to TERMINAL))) }.first }
+        afterGroup(::resetMocks)
+        action("the handler receives a message") { subject.handle(msg!!) }
+
+        it("stores the stage") {
+          verify(repository).storeStage(any())
+        }
+      }
+
+      and("the task adds a new key") {
+        var msg: RunTask? = null
+        beforeGroup { msg = setup(loadedFromJson(storedJson)) { succeedWith(equalInJsonTerms() + ("added" to "value")) }.first }
+        afterGroup(::resetMocks)
+        action("the handler receives a message") { subject.handle(msg!!) }
+
+        it("stores the stage") {
+          verify(repository).storeStage(any())
+        }
+      }
+
+      and("the task removes a key from the stage context and returns otherwise equal values") {
+        var msg: RunTask? = null
+        beforeGroup {
+          msg = setup(loadedFromJson(storedJson)) { stage ->
+            stage.context.remove("nested")
+            succeedWith(equalInJsonTerms() - "nested")
+          }.first
+        }
+        afterGroup(::resetMocks)
+        action("the handler receives a message") { subject.handle(msg!!) }
+
+        it("stores the stage") {
+          verify(repository).storeStage(
+            check {
+              assertThat(it.context).doesNotContainKey("nested")
+            }
+          )
+        }
+      }
+
+      and("converting a value to JSON throws") {
+        var msg: RunTask? = null
+        beforeGroup {
+          msg = setup(loadedFromJson("""{"bad": "x"}""")) { succeedWith(mapOf("bad" to UnserializablePojo())) }.first
+        }
+        afterGroup(::resetMocks)
+        action("the handler receives a message") { subject.handle(msg!!) }
+
+        it("treats the stage as changed and stores it") {
+          verify(repository).storeStage(any())
+        }
+      }
+
+      and("a nested null in the stored JSON is absent from the task result") {
+        var msg: RunTask? = null
+        beforeGroup {
+          msg = setup(loadedFromJson("""{"x": {"id": "x", "extra": null}}""")) {
+            succeedWith(mapOf("x" to mapOf("id" to "x")))
+          }.first
+        }
+        afterGroup(::resetMocks)
+        action("the handler receives a message") { subject.handle(msg!!) }
+
+        it("does not store the stage because nulls are not persisted") {
+          verify(repository, never()).storeStage(any())
         }
       }
     }
@@ -368,7 +618,7 @@ object RunTaskHandlerTest : SubjectSpek<RunTaskHandler>({
 
       and("outputs a stageTimeoutMs value") {
         val outputs = mapOf(
-          "foo" to "covfefe",
+          "foo" to "covfefe with a timeout",
           "stageTimeoutMs" to Long.MAX_VALUE
         )
         val taskResult = TaskResult.builder(SUCCEEDED).outputs(outputs).build()

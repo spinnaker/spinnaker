@@ -51,6 +51,7 @@ import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution;
 import com.netflix.spinnaker.orca.api.pipeline.models.TaskExecution;
 import com.netflix.spinnaker.orca.exceptions.DefaultExceptionHandler;
 import com.netflix.spinnaker.orca.exceptions.ExceptionHandler;
+import com.netflix.spinnaker.orca.jackson.OrcaObjectMapper;
 import com.netflix.spinnaker.orca.lock.RetriableLock;
 import com.netflix.spinnaker.orca.lock.RunOnRedisLockAcquired;
 import com.netflix.spinnaker.orca.pipeline.StageDefinitionBuilderFactory;
@@ -308,7 +309,8 @@ class RunTaskHandlerExceptionHandlerTest {
         taskExecutionInterceptors,
         new SimpleMeterRegistry(),
         dynamicConfigService,
-        retriableLock);
+        retriableLock,
+        OrcaObjectMapper.getInstance());
   }
 
   private QueueProcessor processor(
