@@ -39,11 +39,11 @@ sql:
   connectionPools:
     default:
       default: true
-      jdbcUrl: jdbc:tc:mysql:8.0.40://somehostname:someport/clouddriver?user=root?password=&
+      jdbcUrl: jdbc:tc:mysql:8.0.40://somehostname:someport/clouddriver?user=root?password=&TC_DAEMON=true
     tasks:
-      jdbcUrl: jdbc:tc:mysql:8.0.40://somehostname:someport/clouddriver?user=root?password=&
+      jdbcUrl: jdbc:tc:mysql:8.0.40://somehostname:someport/clouddriver?user=root?password=&TC_DAEMON=true
   migration:
-    jdbcUrl: jdbc:tc:mysql:8.0.40://somehostname:someport/clouddriver?user=root?password=&
+    jdbcUrl: jdbc:tc:mysql:8.0.40://somehostname:someport/clouddriver?user=root?password=&TC_DAEMON=true
 
 redis:
   enabled: false
