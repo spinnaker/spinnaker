@@ -24,13 +24,24 @@ import java.util.Collections;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import redis.clients.jedis.exceptions.JedisException;
 
 /**
  * Handles transient Redis/Jedis connection exceptions and marks them as retryable. This prevents
  * pipelines from getting permanently stuck when a momentary Redis hiccup occurs during queue
  * operations.
+ *
+ * <p>Annotated with {@link Ordered#HIGHEST_PRECEDENCE} so it is consulted before the catch-all
+ * {@link com.netflix.spinnaker.orca.exceptions.DefaultExceptionHandler} (which is at {@link
+ * Ordered#LOWEST_PRECEDENCE} and {@code handles(Exception)} returns {@code true} for everything).
+ * Without this ordering, {@code OrcaMessageHandler.shouldRetry}'s {@code find { it.handles(ex) }}
+ * call can resolve to {@code DefaultExceptionHandler} first and incorrectly mark a transient Redis
+ * failure as non-retryable, causing handlers (e.g. {@code StartStageHandler}) to take their
+ * permanent-failure branch and wedge the pipeline.
  */
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class JedisExceptionHandler implements ExceptionHandler {
   private static final Logger log = LoggerFactory.getLogger(JedisExceptionHandler.class);
 
