@@ -25,8 +25,7 @@ import org.mockito.kotlin.whenever
 import dev.minutest.junit.JUnit5Minutests
 import dev.minutest.rootContext
 import org.jooq.DSLContext
-import org.jooq.DeleteUsingStep
-import org.jooq.Table
+import org.jooq.Record
 import strikt.api.expectThat
 import strikt.assertions.isFalse
 import strikt.assertions.isTrue
@@ -36,10 +35,10 @@ class SqlHealthcheckQueueActivatorTest : JUnit5Minutests {
   fun tests() = rootContext<Unit> {
 
     val dslContext = mock<DSLContext>()
-    val query = mock<DeleteUsingStep<*>>()
+    val record = mock<Record>()
 
     after {
-      reset(dslContext, query)
+      reset(dslContext, record)
     }
 
     context("a healthy current state") {
@@ -47,8 +46,8 @@ class SqlHealthcheckQueueActivatorTest : JUnit5Minutests {
         _enabled.set(true)
       }
 
-      test("successive write failures") {
-        whenever(dslContext.delete(isA<Table<*>>())) doThrow RuntimeException("oh no")
+      test("successive check failures disable activator") {
+        whenever(dslContext.fetchOne(isA<String>())) doThrow RuntimeException("oh no")
 
         subject.performWrite()
         subject.performWrite()
@@ -62,8 +61,9 @@ class SqlHealthcheckQueueActivatorTest : JUnit5Minutests {
         _enabled.set(false)
       }
 
-      test("successive write failures") {
-        whenever(dslContext.delete(isA<Table<*>>())) doReturn query
+      test("successive healthy checks enable activator") {
+        whenever(record.get(0)) doReturn 0
+        whenever(dslContext.fetchOne(isA<String>())) doReturn record
 
         subject.performWrite()
         subject.performWrite()

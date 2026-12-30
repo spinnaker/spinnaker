@@ -21,13 +21,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.jooq.DSLContext
-import org.jooq.impl.DSL.table
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 
 /**
- * Continually performs writes to the SQL backend in order to detect master
- * failures and to deactivate queue processing as a result.
+ * Continually verifies database connectivity and write-readiness to detect
+ * primary failures and deactivate queue processing as a result.
+ *
+ * Uses SELECT @@global.read_only to detect failover without DML overhead,
+ * avoiding unnecessary undo log entries, InnoDB purge work, and history
+ * list growth from the previous DELETE-based approach.
  *
  * Behaves quite like load balancer healthchecks. By default, this activator
  * will fail fast and be slow to come healthy again.
@@ -56,8 +59,11 @@ class SqlHealthcheckActivator(
   @Scheduled(fixedDelay = 1_000)
   fun performWrite() {
     try {
-      // THIS IS VERY ADVANCED
-      jooq.delete(table("healthcheck")).execute()
+      val record = jooq.fetchOne("SELECT @@global.read_only")
+      val isReadOnly = record?.get(0)?.toString()
+      if (isReadOnly != "0") {
+        throw Exception("Database is in read-only mode (@@global.read_only = $isReadOnly)")
+      }
 
       if (!_enabled.get()) {
         if (healthyCounter.incrementAndGet() >= healthyThreshold) {
