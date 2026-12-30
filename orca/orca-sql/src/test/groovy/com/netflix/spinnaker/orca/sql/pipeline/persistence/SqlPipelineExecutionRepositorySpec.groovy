@@ -123,7 +123,8 @@ abstract class SqlPipelineExecutionRepositorySpec extends PipelineExecutionRepos
         new ExecutionCompressionProperties(enabled: compression),
         false,
         Mock(DataSource),
-        enforceForeignPartition)
+        enforceForeignPartition,
+        false)
   }
 
   def "can store a new pipeline"() {
