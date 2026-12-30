@@ -24,6 +24,7 @@ import com.netflix.spinnaker.config.ExecutionCompressionProperties
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType
 import com.netflix.spinnaker.orca.api.pipeline.models.PipelineExecution
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution
+import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl
 import java.sql.ResultSet
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.field
@@ -40,7 +41,9 @@ class ExecutionMapper(
   private val mapper: ObjectMapper,
   private val stageBatchSize: Int,
   private val compressionProperties: ExecutionCompressionProperties,
-  private val pipelineRefEnabled: Boolean
+  private val pipelineRefEnabled: Boolean,
+  private val stageStoreRouter: StageStoreRouter? = null,
+  private val useStoreReader: Boolean = false
 ) {
 
   private val log = LoggerFactory.getLogger(javaClass)
@@ -81,6 +84,7 @@ class ExecutionMapper(
     val legacyMap = mutableMapOf<String, String>()
     val unreadableExecutionIds = mutableSetOf<String>()
 
+    val readStageStore = stageStoreRouter != null && rs.hasColumn("stage_store")
     while (rs.next()) {
       val body = getDecompressedBody(rs)
       if (body.isEmpty()) continue
@@ -98,9 +102,19 @@ class ExecutionMapper(
         continue
       }
 
+      if (stageStoreRouter != null && !readStageStore && execution.type == ExecutionType.PIPELINE) {
+        throw IllegalStateException(
+          "Pipeline executions were selected without the stage_store column; stages could be read from the wrong database"
+        )
+      }
+
       execution.setSize(body.length.toLong())
       results.add(execution)
       execution.partition = rs.getString("partition")
+      if (readStageStore && execution is PipelineExecutionImpl) {
+        execution.stageStore = rs.getString("stage_store")
+        execution.isStageStoreResolved = true
+      }
 
       if (id != execution.id) {
         // Map legacyId executions to their current ULID
@@ -113,15 +127,10 @@ class ExecutionMapper(
       val type = results[0].type
 
       results.chunked(stageBatchSize) { executions ->
-        val executionIds: List<String> = executions.map {
-          if (legacyMap.containsKey(it.id)) {
-            legacyMap[it.id]!!
-          } else {
-            it.id
-          }
-        }
+        fun executionKey(execution: PipelineExecution): String =
+          legacyMap[execution.id] ?: execution.id
 
-        context.selectExecutionStages(type, executionIds, compressionProperties).let { stageResultSet ->
+        fun attachStages(stageResultSet: ResultSet) {
           while (stageResultSet.next()) {
             val execution = executionMap.getValue(stageResultSet.getString("execution_id"))
             if (execution.id in unreadableExecutionIds) continue
@@ -140,6 +149,35 @@ class ExecutionMapper(
           }
         }
 
+        val router = stageStoreRouter
+        if (router == null) {
+          val executionIds = executions.map { executionKey(it) }
+          attachStages(context.selectExecutionStages(type, executionIds, compressionProperties))
+        } else {
+          // One stage query per recorded store in this chunk, plus the main database when any execution
+          // stays there. An empty main group is skipped so a fully routed chunk does not query the main
+          // stage table. When nothing is routed, the recorded name is null for every execution and this
+          // is exactly one main query.
+          val byStore = executions.groupBy { recordedStageStoreName(it) }
+          val mainExecutions = byStore[null].orEmpty()
+          if (mainExecutions.isNotEmpty()) {
+            attachStages(
+              context.selectExecutionStages(type, mainExecutions.map { executionKey(it) }, compressionProperties)
+            )
+          }
+          byStore.forEach { (storeName, grouped) ->
+            if (storeName == null || grouped.isEmpty()) {
+              return@forEach
+            }
+            val store = router.requireStore(grouped.first().id, storeName)
+            router.inStoreRead(store, useStoreReader) { root ->
+              attachStages(
+                root.selectExecutionStages(type, grouped.map { executionKey(it) }, compressionProperties)
+              )
+            }
+          }
+        }
+
         executions.forEach { execution ->
           execution.stages.sortBy { it.refId }
         }
@@ -151,6 +189,25 @@ class ExecutionMapper(
       results.removeAll { it.id in unreadableExecutionIds }
     }
     return results
+  }
+
+  /** Recorded `pipelines.stage_store`, or null for the main database (including an unresolved row). */
+  private fun recordedStageStoreName(execution: PipelineExecution): String? {
+    val impl = execution as? PipelineExecutionImpl ?: return null
+    if (!impl.isStageStoreResolved) {
+      return null
+    }
+    return impl.stageStore
+  }
+
+  private fun ResultSet.hasColumn(name: String): Boolean {
+    val metadata = metaData
+    for (index in 1..metadata.columnCount) {
+      if (name.equals(metadata.getColumnLabel(index), ignoreCase = true)) {
+        return true
+      }
+    }
+    return false
   }
 
   private fun mapStage(rs: ResultSet, parent: PipelineExecution) {
@@ -184,10 +241,25 @@ class ExecutionMapper(
 
   @VisibleForTesting
   fun fetchParentExecution(type: ExecutionType, trigger: PipelineRefTrigger, context: DSLContext): PipelineExecution? {
+    val fields = selectExecutionFields(compressionProperties).let { base ->
+      if (stageStoreRouter != null && type == ExecutionType.PIPELINE) {
+        base + field("stage_store")
+      } else {
+        base
+      }
+    }
     return context
-      .selectExecution(type, compressionProperties)
+      .selectExecution(type, compressionProperties, fields)
       .where(field("id").eq(trigger.parentExecutionId))
-      .fetchExecutions(mapper, 200, compressionProperties, context, pipelineRefEnabled)
+      .fetchExecutions(
+        mapper,
+        200,
+        compressionProperties,
+        context,
+        pipelineRefEnabled,
+        stageStoreRouter,
+        useStoreReader
+      )
       .firstOrNull()
   }
 }

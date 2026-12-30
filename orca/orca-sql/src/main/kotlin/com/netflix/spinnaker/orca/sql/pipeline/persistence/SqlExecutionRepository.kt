@@ -22,6 +22,7 @@ import com.netflix.spinnaker.kork.core.RetrySupport
 import com.netflix.spinnaker.kork.exceptions.ConfigurationException
 import com.netflix.spinnaker.kork.exceptions.SystemException
 import com.netflix.spinnaker.kork.sql.config.RetryProperties
+import com.netflix.spinnaker.kork.sql.routing.NamedDatabaseContextHolder
 import com.netflix.spinnaker.kork.sql.routing.withPool
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.BUFFERED
@@ -44,6 +45,7 @@ import com.netflix.spinnaker.orca.interlink.events.PatchStageInterlinkEvent
 import com.netflix.spinnaker.orca.interlink.events.PauseInterlinkEvent
 import com.netflix.spinnaker.orca.interlink.events.RestartStageInterlinkEvent
 import com.netflix.spinnaker.orca.interlink.events.ResumeInterlinkEvent
+import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionNotFoundException
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository.ExecutionComparator
@@ -78,6 +80,8 @@ import org.jooq.impl.DSL.timestampSub
 import org.jooq.impl.DSL.value
 import org.slf4j.LoggerFactory
 import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.composite.CompositeMeterRegistry
 import io.reactivex.rxjava3.core.Observable
 import java.io.ByteArrayOutputStream
 import java.lang.System.currentTimeMillis
@@ -129,7 +133,9 @@ class SqlExecutionRepository(
   private val compressionProperties: ExecutionCompressionProperties,
   private val pipelineRefEnabled: Boolean,
   private val dataSource: DataSource,
-  private val enforceForeignPartition: Boolean = true
+  private val enforceForeignPartition: Boolean = true,
+  private val registry: MeterRegistry = CompositeMeterRegistry(),
+  private val stageStoreRouter: StageStoreRouter? = null
 ) : ExecutionRepository, ExecutionStatisticsRepository {
   companion object {
     val ulid = SpinULID(SecureRandom())
@@ -174,12 +180,60 @@ class SqlExecutionRepository(
   }
 
   override fun store(execution: PipelineExecution) {
-    withPool(poolName) {
-      jooq.transactional { storeExecutionInternal(it, execution, true) }
+    val router = stageStoreRouter
+    val store = resolveStageStore(execution)
+    if (router != null && store != null) {
+      // Foreign executions must not touch a store. Stage rows commit before the pipelines row,
+      // and never inside the main transaction: a transaction-scoped context is pinned to one connection.
+      validateHandledPartitionOrThrow(execution)
+      val stages = execution.stages.toList()
+      router.inStoreTransaction(store) { ctx ->
+        storeExecutionStages(ctx, execution, stages, execution.id)
+      }
+      try {
+        withPool(poolName) {
+          jooq.transactional { storeExecutionInternal(it, execution, storeStages = false) }
+        }
+      } catch (e: Exception) {
+        log.error(
+          "Stages for execution {} were written to stage store {} but the main write failed; they may be left behind",
+          execution.id,
+          store.name,
+          e
+        )
+        registry.counter("sql.stageStores.mainWriteFailures", "store", store.name).increment()
+        throw e
+      }
+    } else {
+      withPool(poolName) {
+        jooq.transactional { storeExecutionInternal(it, execution, true) }
+      }
     }
   }
 
   override fun storeStage(stage: StageExecution) {
+    val router = stageStoreRouter
+    val store = resolveStageStore(stage.execution)
+    if (router != null && store != null) {
+      if (!checksForeignPartition) {
+        router.inStoreTransaction(store) { ctx -> storeStageInternal(ctx, stage) }
+      } else {
+        // doForeignAwareByPartition skips the block for a foreign or missing execution. Nothing is written then.
+        var ranLocally = false
+        doForeignAwareByPartition(
+          stage.execution.type,
+          stage.execution.id,
+          { PatchStageInterlinkEvent(stage.execution.type, stage.execution.id, stage.id, mapper.writeValueAsString(stage)) }
+        ) {
+          ranLocally = true
+        }
+        if (ranLocally) {
+          router.inStoreTransaction(store) { ctx -> storeStageInternal(ctx, stage) }
+        }
+      }
+      return
+    }
+
     doForeignAwareByPartition(
       stage.execution.type,
       stage.execution.id,
@@ -196,9 +250,19 @@ class SqlExecutionRepository(
   override fun removeStage(execution: PipelineExecution, stageId: String) {
     validateHandledPartitionOrThrow(execution)
 
-    withPool(poolName) {
-      jooq.delete(execution.type.stagesTableName)
-        .where(stageId.toWhereCondition()).execute()
+    val router = stageStoreRouter
+    val store = resolveStageStore(execution)
+    if (router != null && store != null) {
+      router.inStoreTransaction(store) { ctx ->
+        ctx.delete(execution.type.stagesTableName)
+          .where(stageId.toWhereCondition())
+          .execute()
+      }
+    } else {
+      withPool(poolName) {
+        jooq.delete(execution.type.stagesTableName)
+          .where(stageId.toWhereCondition()).execute()
+      }
     }
   }
 
@@ -396,10 +460,19 @@ class SqlExecutionRepository(
   }
 
   override fun delete(type: ExecutionType, id: String) {
+    var ranLocally = false
+    var recordedStores = emptyMap<String, List<String>>()
     doForeignAwareByPartition(type, id, { DeleteInterlinkEvent(type, id) }) { dslContext ->
       val (ulid, _) = mapLegacyId(dslContext, type.tableName, id)
 
+      ranLocally = true
+      recordedStores = recordedStageStores(dslContext, type, listOf(ulid))
       deleteInternal(dslContext, type, listOf(ulid))
+    }
+
+    // doForeignAwareByPartition skips the block for a foreign or missing execution.
+    if (ranLocally) {
+      deleteStagesFromStores(type, recordedStores)
     }
 
     cleanupOldDeletedExecutions()
@@ -410,9 +483,13 @@ class SqlExecutionRepository(
    * NOTE: this method explicitly does not check if the execution is foreign or not.
    */
   override fun delete(type: ExecutionType, idsToDelete: List<String>) {
+    var recordedStores = emptyMap<String, List<String>>()
     jooq.transactional { tx ->
+      recordedStores = recordedStageStores(tx, type, idsToDelete)
       deleteInternal(tx, type, idsToDelete)
     }
+
+    deleteStagesFromStores(type, recordedStores)
 
     cleanupOldDeletedExecutions()
   }
@@ -450,6 +527,74 @@ class SqlExecutionRepository(
 
     insertQueryBuilder
       .execute()
+  }
+
+  /**
+   * `id` to `stage_store` for pipeline rows that record a store, read on [ctx] before those rows
+   * are deleted. Empty when this repository has no router, [type] is not a pipeline, or no id
+   * records a store. Names that are not configured are included, so the caller can count them as
+   * delete failures. Ids with a null stage_store are omitted so the caller makes no store queries
+   * for them.
+   */
+  private fun recordedStageStores(
+    ctx: DSLContext,
+    type: ExecutionType,
+    ids: List<String>
+  ): Map<String, List<String>> {
+    val router = stageStoreRouter
+    if (type != PIPELINE || router == null || ids.isEmpty()) {
+      return emptyMap()
+    }
+    val grouped = linkedMapOf<String, MutableList<String>>()
+    ctx.select(field("id", String::class.java), field("stage_store", String::class.java))
+      .from(PIPELINE.tableName)
+      .where(field("id").`in`(*ids.toTypedArray()))
+      .and(field("stage_store").isNotNull)
+      .fetch()
+      .forEach { row ->
+        val name = row.get(field("stage_store", String::class.java)) ?: return@forEach
+        val id = row.get(field("id", String::class.java))
+        grouped.getOrPut(name) { mutableListOf() }.add(id)
+      }
+    return grouped
+  }
+
+  /**
+   * Deletes stage rows for the stores recorded on the pipelines rows.
+   * Runs after the main transaction has committed. A store that is not configured or that fails is
+   * logged and counted; it does not fail the caller, and the other stores are still cleaned. The compressed table cascades. Ids with no recorded store
+   * are absent from [idsByStoreName].
+   */
+  private fun deleteStagesFromStores(type: ExecutionType, idsByStoreName: Map<String, List<String>>) {
+    val router = stageStoreRouter
+    if (type == ORCHESTRATION || router == null || idsByStoreName.isEmpty()) {
+      return
+    }
+
+    idsByStoreName.forEach { (name, storeIds) ->
+      val store = router.store(name)
+      if (store == null) {
+        log.error(
+          "Failed to delete stages from store {} for executions {}: stage store is not configured",
+          name,
+          storeIds
+        )
+        registry.counter("sql.stageStores.deleteFailures", "store", name).increment()
+        return@forEach
+      }
+      try {
+        var deleted = 0
+        router.inStoreTransaction(store) { ctx ->
+          deleted = ctx.delete(type.stagesTableName)
+            .where(field("execution_id").`in`(*storeIds.toTypedArray()))
+            .execute()
+        }
+        registry.counter("sql.stageStores.deletedStages", "store", store.name).increment(deleted.toDouble())
+      } catch (e: Exception) {
+        log.error("Failed to delete stages from store {} for executions {}", store.name, storeIds, e)
+        registry.counter("sql.stageStores.deleteFailures", "store", store.name).increment()
+      }
+    }
   }
 
   private fun cleanupOldDeletedExecutions() {
@@ -501,7 +646,7 @@ class SqlExecutionRepository(
     withPool(readPoolName) {
       val select = jooq.selectExecutions(
         type,
-        fields = selectExecutionFields(compressionProperties) + field("status"),
+        fields = executionFields(type) + field("status"),
         conditions = {
           if (partition.isNullOrEmpty()) {
             it.statusIn(criteria.statuses)
@@ -523,7 +668,10 @@ class SqlExecutionRepository(
       )
 
       return Observable.fromIterable(
-        select.fetchExecutions(skipUnreadableExecutions = criteria.skipUnreadableExecutions)
+        select.fetchExecutions(
+          skipUnreadableExecutions = criteria.skipUnreadableExecutions,
+          useStoreReader = true
+        )
       )
     }
   }
@@ -676,7 +824,7 @@ class SqlExecutionRepository(
     queryTimeoutSeconds: Int
   ): Collection<PipelineExecution> {
     withPool(readPoolName) {
-      val selectFrom = jooq.select(selectExecutionFields(compressionProperties)).from(PIPELINE.tableName)
+      val selectFrom = jooq.select(executionFields(PIPELINE)).from(PIPELINE.tableName)
       if (compressionProperties.enabled) {
         selectFrom.leftOuterJoin(PIPELINE.tableName.compressedExecTable).using(field("id"))
       }
@@ -686,7 +834,7 @@ class SqlExecutionRepository(
         .fetch()
 
       log.debug("getting stage information for all the executions found so far")
-      return ExecutionMapper(mapper, stageReadSize,compressionProperties, pipelineRefEnabled).map(baseQuery.intoResultSet(), jooq)
+      return executionMapper(useStoreReader = true).map(baseQuery.intoResultSet(), jooq)
     }
   }
 
@@ -701,6 +849,7 @@ class SqlExecutionRepository(
       val select = if (criteria.statuses.isEmpty() || criteria.statuses.size == ExecutionStatus.values().size) {
         jooq.selectExecutions(
           PIPELINE,
+          fields = executionFields(PIPELINE),
           usingIndex = "pipeline_config_id_idx",
           conditions = {
             it.where(field("config_id").eq(pipelineConfigId))
@@ -717,6 +866,7 @@ class SqlExecutionRepository(
         // appears to be used reliably without hinting.
         jooq.selectExecutions(
           PIPELINE,
+          fields = executionFields(PIPELINE),
           conditions = {
             it.where(field("config_id").eq(pipelineConfigId))
               .statusIn(criteria.statuses)
@@ -729,7 +879,7 @@ class SqlExecutionRepository(
         )
       }
 
-      return Observable.fromIterable(select.fetchExecutions())
+      return Observable.fromIterable(select.fetchExecutions(useStoreReader = true))
     }
   }
 
@@ -741,6 +891,7 @@ class SqlExecutionRepository(
     withPool(readPoolName) {
       val select = jooq.selectExecutions(
         PIPELINE,
+        fields = executionFields(PIPELINE),
         usingIndex = "pipelines_execution_name_idx",
         conditions = {
           it.where(field("application").eq(application))
@@ -754,7 +905,7 @@ class SqlExecutionRepository(
         }
       )
 
-      return Observable.fromIterable(select.fetchExecutions())
+      return Observable.fromIterable(select.fetchExecutions(useStoreReader = true))
     }
   }
 
@@ -797,7 +948,7 @@ class SqlExecutionRepository(
 
           ordered.offset((criteria.page - 1) * criteria.pageSize).limit(criteria.pageSize)
         }
-      ).fetchExecutions().toMutableList()
+      ).fetchExecutions(useStoreReader = true).toMutableList()
     }
   }
 
@@ -843,7 +994,7 @@ class SqlExecutionRepository(
 
   override fun retrievePipelineForCorrelationId(correlationId: String): PipelineExecution {
     withPool(poolName) {
-      val execution = jooq.selectExecution(PIPELINE, compressionProperties)
+      val execution = jooq.selectExecution(PIPELINE, compressionProperties, executionFields(PIPELINE))
         .where(
           field("id").eq(
             field(
@@ -965,7 +1116,7 @@ class SqlExecutionRepository(
     executionCriteria: ExecutionCriteria
   ): List<PipelineExecution> {
     withPool(readPoolName) {
-      val select = jooq.select(selectExecutionFields(compressionProperties))
+      val select = jooq.select(executionFields(PIPELINE))
         .from(PIPELINE.tableName)
         .join(
           jooq.selectExecutions(
@@ -1012,7 +1163,7 @@ class SqlExecutionRepository(
             else -> field("id").asc()
           }
         )
-      return select.fetchExecutions().toList()
+      return select.fetchExecutions(useStoreReader = true).toList()
     }
   }
 
@@ -1086,6 +1237,36 @@ class SqlExecutionRepository(
     }
   }
 
+  /**
+   * Deletes this execution's stages that are no longer part of it, then upserts [stages].
+   * Shared by the main-database path and a stage store. The caller owns the transaction on [ctx].
+   */
+  private fun storeExecutionStages(
+    ctx: DSLContext,
+    execution: PipelineExecution,
+    stages: List<StageExecution>,
+    executionId: String
+  ) {
+    val stageTableName = execution.type.stagesTableName
+    val stageIds = stages.map { it.id }.toTypedArray()
+
+    // Remove stages that are no longer part of the execution. This
+    // would happen while restarting a completed or paused execution
+    // and synthetics need to be cleaned up.
+    withPool(poolName) {
+      ctx.deleteFrom(stageTableName)
+        .where(field("execution_id").eq(executionId))
+        .apply {
+          if (!stageIds.isEmpty()) {
+            and(field("id").notIn(*stageIds))
+              .and(field("legacy_id").notIn(*stageIds).or(field("legacy_id").isNull))
+          }
+        }.execute()
+    }
+
+    stages.forEach { storeStageInternal(ctx, it, executionId) }
+  }
+
   private fun storeExecutionInternal(ctx: DSLContext, execution: PipelineExecution, storeStages: Boolean = false) {
     validateHandledPartitionOrThrow(execution)
 
@@ -1095,7 +1276,6 @@ class SqlExecutionRepository(
 
     try {
       val tableName = execution.type.tableName
-      val stageTableName = execution.type.stagesTableName
       val status = execution.status.toString()
       val body = mapper.writeValueAsString(execution)
       val bodySize = body.length.toLong()
@@ -1124,6 +1304,17 @@ class SqlExecutionRepository(
         field("canceled") to execution.isCanceled,
         field("updated_at") to currentTimeMillis()
       )
+
+      if (execution.type == PIPELINE) {
+        // Recorded once, on insert. Updates must not move an execution between stores.
+        // Null stays the column default, which means the main database.
+        val stageStoreName = (execution as? PipelineExecutionImpl)
+          ?.takeIf { stageStoreRouter != null && it.isStageStoreResolved }
+          ?.stageStore
+        if (stageStoreName != null) {
+          insertPairs[field("stage_store")] = stageStoreName
+        }
+      }
 
       // Skip nulls. jOOQ mis-casts them when updating in the Postgres dialect.
       val startTime = execution.startTime
@@ -1158,23 +1349,7 @@ class SqlExecutionRepository(
       storeCorrelationIdInternal(ctx, execution)
 
       if (storeStages) {
-        val stageIds = stages.map { it.id }.toTypedArray()
-
-        // Remove stages that are no longer part of the execution. This
-        // would happen while restarting a completed or paused execution
-        // and synthetics need to be cleaned up.
-        withPool(poolName) {
-          ctx.deleteFrom(stageTableName)
-            .where(field("execution_id").eq(executionId))
-            .apply {
-              if (!stageIds.isEmpty()) {
-                and(field("id").notIn(*stageIds))
-                  .and(field("legacy_id").notIn(*stageIds).or(field("legacy_id").isNull))
-              }
-            }.execute()
-        }
-
-        stages.forEach { storeStageInternal(ctx, it, executionId) }
+        storeExecutionStages(ctx, execution, stages, executionId)
       }
     } finally {
       withListener { onUpsert(execution) }
@@ -1423,7 +1598,7 @@ class SqlExecutionRepository(
     id: String
   ): PipelineExecution? {
     withPool(poolName) {
-      val select = ctx.selectExecution(type, compressionProperties).where(id.toWhereCondition())
+      val select = ctx.selectExecution(type, compressionProperties, executionFields(type)).where(id.toWhereCondition())
       return select.fetchExecution(ctx)
     }
   }
@@ -1436,9 +1611,77 @@ class SqlExecutionRepository(
   ): PipelineExecution? {
     val selectPool = if (requireLatestVersion) poolName else readPoolName
     withPool(selectPool) {
-      val select = ctx.selectExecution(type, compressionProperties).where(id.toWhereCondition())
-      return select.fetchExecution(ctx)
+      val select = ctx.selectExecution(type, compressionProperties, executionFields(type)).where(id.toWhereCondition())
+      return select.fetchExecution(ctx, useStoreReader = !requireLatestVersion)
     }
+  }
+
+  /**
+   * Columns loaded for [type]. Pipelines also select `stage_store` when a router is configured.
+   * The column is omitted entirely when the router is null: the secondary repository's database
+   * may not have it.
+   */
+  private fun executionFields(type: ExecutionType): List<Field<Any>> {
+    val fields = selectExecutionFields(compressionProperties)
+    if (stageStoreRouter != null && type == PIPELINE) {
+      return fields + field("stage_store")
+    }
+    return fields
+  }
+
+  /**
+   * The store that holds [execution]'s stages.
+   *
+   * Null when this repository does not route (including the secondary repository, whose router is
+   * null), when [execution] is not a pipeline, or when the recorded store is the main database.
+   * A recorded name that is not configured is an error: the stages are not in this database.
+   * The decision is cached on a [PipelineExecutionImpl].
+   */
+  private fun resolveStageStore(execution: PipelineExecution): StageStoreRouter.StageStore? {
+    val router = stageStoreRouter ?: return null
+    if (execution.type != PIPELINE) {
+      return null
+    }
+
+    val impl = execution as? PipelineExecutionImpl
+    val name = if (impl != null && impl.isStageStoreResolved) {
+      impl.stageStore
+    } else {
+      val resolvedName = lookupStageStoreName(execution)
+      if (impl != null) {
+        impl.stageStore = resolvedName
+        impl.isStageStoreResolved = true
+      }
+      resolvedName
+    }
+    if (name == null) {
+      return null
+    }
+    return router.requireStore(execution.id, name)
+  }
+
+  /**
+   * `pipelines.stage_store` for an existing row, or the route decision when the row does not exist
+   * yet. Runs on the main writer. Restores the caller's pool: kork [withPool] clears it.
+   */
+  private fun lookupStageStoreName(execution: PipelineExecution): String? {
+    val previous = NamedDatabaseContextHolder.get()
+    try {
+      val row = withPool(poolName) {
+        jooq.select(field("stage_store", String::class.java))
+          .from(PIPELINE.tableName)
+          .where(field("id").eq(execution.id))
+          .fetchOne()
+      }
+      if (row != null) {
+        return row.get(field("stage_store", String::class.java))
+      }
+    } finally {
+      if (previous != null) {
+        NamedDatabaseContextHolder.set(previous)
+      }
+    }
+    return stageStoreRouter?.storeFor(execution)?.name
   }
 
   private fun selectExecutions(
@@ -1450,6 +1693,7 @@ class SqlExecutionRepository(
     withPool(readPoolName) {
       val select = jooq.selectExecutions(
         type,
+        fields = executionFields(type),
         conditions = {
           if (cursor == null) {
             if (where == null) {
@@ -1471,7 +1715,7 @@ class SqlExecutionRepository(
         }
       )
 
-      return select.fetchExecutions()
+      return select.fetchExecutions(useStoreReader = true)
     }
   }
 
@@ -1524,14 +1768,27 @@ class SqlExecutionRepository(
       .let { seek(it) }
   }
 
+  private fun executionMapper(useStoreReader: Boolean) =
+    ExecutionMapper(
+      mapper,
+      stageReadSize,
+      compressionProperties,
+      pipelineRefEnabled,
+      stageStoreRouter,
+      useStoreReader
+    )
+
   private fun SelectForUpdateStep<out Record>.fetchExecutions(
     ctx: DSLContext = jooq,
-    skipUnreadableExecutions: Boolean = false
-  ) = ExecutionMapper(mapper, stageReadSize, compressionProperties, pipelineRefEnabled)
+    skipUnreadableExecutions: Boolean = false,
+    useStoreReader: Boolean = false
+  ) = executionMapper(useStoreReader)
     .map(fetch().intoResultSet(), ctx, skipUnreadableExecutions)
 
-  private fun SelectForUpdateStep<out Record>.fetchExecution(ctx: DSLContext = jooq) =
-    fetchExecutions(ctx).firstOrNull()
+  private fun SelectForUpdateStep<out Record>.fetchExecution(
+    ctx: DSLContext = jooq,
+    useStoreReader: Boolean = false
+  ) = fetchExecutions(ctx, useStoreReader = useStoreReader).firstOrNull()
 
   private fun fetchExecutions(nextPage: (Int, String?) -> Iterable<PipelineExecution>) =
     object : Iterable<PipelineExecution> {

@@ -16,6 +16,7 @@
 package com.netflix.spinnaker.config
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.netflix.spinnaker.kork.core.RetrySupport
 import com.netflix.spinnaker.kork.dynamicconfig.DynamicConfigService
 import com.netflix.spinnaker.kork.sql.config.DefaultSqlConfiguration
 import com.netflix.spinnaker.kork.sql.config.SqlProperties
@@ -35,6 +36,9 @@ import com.netflix.spinnaker.orca.sql.SqlHealthIndicator
 import com.netflix.spinnaker.orca.sql.SqlHealthcheckActivator
 import com.netflix.spinnaker.orca.sql.pipeline.persistence.ExecutionStatisticsRepository
 import com.netflix.spinnaker.orca.sql.pipeline.persistence.SqlExecutionRepository
+import com.netflix.spinnaker.orca.sql.pipeline.persistence.StageStoreRouter
+import com.netflix.spinnaker.orca.sql.pipeline.persistence.stageStorePoolNames
+import com.netflix.spinnaker.orca.sql.pipeline.persistence.validateStageStores
 import com.netflix.spinnaker.orca.sql.telemetry.SqlActiveExecutionsMonitor
 import io.micrometer.core.instrument.MeterRegistry
 import java.time.Clock
@@ -55,10 +59,16 @@ import org.springframework.context.annotation.ComponentScan
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
+import org.springframework.core.io.ResourceLoader
 
 @Configuration
 @ConditionalOnProperty("sql.enabled")
-@EnableConfigurationProperties(OrcaSqlProperties::class, ExecutionCompressionProperties::class, PipelineRefProperties::class)
+@EnableConfigurationProperties(
+  OrcaSqlProperties::class,
+  ExecutionCompressionProperties::class,
+  PipelineRefProperties::class,
+  StageStoreProperties::class
+)
 @Import(DefaultSqlConfiguration::class)
 @ComponentScan("com.netflix.spinnaker.orca.sql")
 
@@ -78,7 +88,8 @@ class SqlConfiguration {
     executionRepositoryListeners: Collection<ExecutionRepositoryListener>,
     compressionProperties: ExecutionCompressionProperties,
     pipelineRefProperties: PipelineRefProperties,
-    dataSource: DataSource
+    dataSource: DataSource,
+    stageStoreRouter: StageStoreRouter
   ) =
     SqlExecutionRepository(
       orcaSqlProperties.partitionName,
@@ -92,7 +103,9 @@ class SqlConfiguration {
       compressionProperties = compressionProperties,
       pipelineRefEnabled = pipelineRefProperties.enabled,
       dataSource = dataSource,
-      enforceForeignPartition = orcaSqlProperties.enforceForeignPartition
+      enforceForeignPartition = orcaSqlProperties.enforceForeignPartition,
+      registry = registry,
+      stageStoreRouter = stageStoreRouter
     ).let {
       InstrumentedProxy.proxy(registry, it, "sql.executions", mapOf(Pair("repository", "primary"))) as ExecutionRepository
     }
@@ -125,6 +138,54 @@ class SqlConfiguration {
     ).let {
       InstrumentedProxy.proxy(registry, it, "sql.executions", mapOf(Pair("repository", "secondary"))) as ExecutionRepository
     }
+
+  @ConditionalOnProperty("execution-repository.sql.enabled")
+  @Bean
+  fun stageStoreMigrations(
+    stageStoreProperties: StageStoreProperties,
+    resourceLoader: ResourceLoader,
+    @Value("\${sql.read-only:false}") sqlReadOnly: Boolean
+  ) = StageStoreMigrations(stageStoreProperties, resourceLoader, sqlReadOnly)
+
+  /**
+   * [stageStoreMigrations] is a parameter so each store's schema exists before the router is used.
+   * The secondary repository is never given this router.
+   */
+  @ConditionalOnProperty("execution-repository.sql.enabled")
+  @Bean
+  fun stageStoreRouter(
+    stageStoreProperties: StageStoreProperties,
+    jooq: DSLContext,
+    sqlProperties: SqlProperties,
+    dataSource: DataSource,
+    stageStoreMigrations: StageStoreMigrations,
+    @Value("\${execution-repository.sql.secondary.enabled:false}") secondaryExecutionRepositoryEnabled: Boolean,
+    @Value("\${pollers.peering.enabled:false}") peeringEnabled: Boolean,
+    registry: MeterRegistry
+  ): StageStoreRouter {
+    validateStageStores(
+      stageStoreProperties,
+      stageStorePoolNames(dataSource),
+      secondaryExecutionRepositoryEnabled,
+      peeringEnabled
+    )
+    if (stageStoreProperties.stores.isNotEmpty()) {
+      log.info(
+        "Stage stores configured (routing new executions: {}; {} stores, {} routes) after {}",
+        stageStoreProperties.stores.filterValues { it.routeNewExecutions }.keys.sorted(),
+        stageStoreProperties.stores.size,
+        stageStoreProperties.routes.size,
+        stageStoreMigrations.javaClass.simpleName
+      )
+    }
+    return StageStoreRouter.create(
+      stageStoreProperties,
+      jooq,
+      RetrySupport(),
+      sqlProperties.retries.transactions,
+      registry
+    )
+  }
 
   @ConditionalOnProperty("monitor.active-executions.redis", havingValue = "false")
   @Bean
