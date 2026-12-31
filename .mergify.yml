@@ -1,16 +1,29 @@
+shared:
+  # it-test only runs when a pull request changes the paths in the pull_request
+  # filter of .github/workflows/clouddriver-integration-tests.yml. Keep these
+  # patterns in sync with that filter.
+  it_test_condition: &it_test_condition
+    or:
+      - check-success=it-test
+      - and:
+          - -files~=^clouddriver/
+          - -files~=^fiat/
+          - -files~=^kork/
+          - -files=.github/workflows/clouddriver-integration-tests.yml
+
 queue_rules:
   - name: default
     merge_method: squash
     queue_conditions:
       - check-success=build
-      - check-success=it-test
+      - *it_test_condition
 
   - name: no-squash-queue
     merge_method: merge
     queue_conditions:
       - label=no-squash
       - check-success=build
-      - check-success=it-test
+      - *it_test_condition
 
 pull_request_rules:
   - name: Make sure PRs are up to date before merging
