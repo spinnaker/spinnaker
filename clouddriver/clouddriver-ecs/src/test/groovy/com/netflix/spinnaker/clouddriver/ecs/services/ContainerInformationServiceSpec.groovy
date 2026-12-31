@@ -162,6 +162,17 @@ class ContainerInformationServiceSpec extends Specification {
     retrievedHealthStatus == expectedHealthStatus
   }
 
+  def 'stopping task reports draining platform health even with unknown health check'() {
+    given:
+    def task = new Task(lastStatus: 'RUNNING', desiredStatus: 'STOPPED', healthStatus: 'UNKNOWN')
+
+    when:
+    def health = service.getHealthStatus('task-id', task, null, true, 'test-account', 'us-west-1')
+
+    then:
+    health.find { it.type == 'ecs' }.state == 'Draining'
+  }
+
   def 'should return correct health status based on last task status with no health checks defined'() {
     setup:
     def taskId = 'task-id'
