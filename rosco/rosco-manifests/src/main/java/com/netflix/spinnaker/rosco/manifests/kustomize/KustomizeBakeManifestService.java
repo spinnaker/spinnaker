@@ -28,9 +28,11 @@ import com.netflix.spinnaker.rosco.manifests.config.RoscoManifestConfigurationPr
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.util.Base64;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 @Component
+@Slf4j
 public class KustomizeBakeManifestService
     extends BakeManifestService<KustomizeBakeManifestRequest> {
   private final KustomizeTemplateUtils kustomizeTemplateUtils;
@@ -68,6 +70,12 @@ public class KustomizeBakeManifestService
 
   public Artifact bake(KustomizeBakeManifestRequest kustomizeBakeManifestRequest)
       throws IOException {
+    if (TemplateRenderer.KUSTOMIZE4.equals(kustomizeBakeManifestRequest.getTemplateRenderer())) {
+      log.warn(
+          "The KUSTOMIZE4 template renderer is deprecated and will be removed in 2027.1.x. "
+              + "Migrate to KUSTOMIZE5.");
+    }
+
     try (BakeManifestEnvironment env = BakeManifestEnvironment.create()) {
       BakeRecipe recipe = kustomizeTemplateUtils.buildBakeRecipe(env, kustomizeBakeManifestRequest);
 
