@@ -47,6 +47,7 @@ public record AuthUserResponse(
     boolean enabled,
     boolean isAdmin,
     boolean canMintApiTokens,
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean redirectOnLogout,
     // Lifetime fields are omitted (not nulled) when api-tokens are disabled, matching legacy.
     @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxUserTokenLifetimeDays,
     @JsonInclude(JsonInclude.Include.NON_NULL) Integer maxServiceAccountTokenLifetimeDays) {
@@ -61,6 +62,7 @@ public record AuthUserResponse(
       Collection<String> roles,
       boolean isAdmin,
       boolean canMintApiTokens,
+      boolean redirectOnLogout,
       Integer maxUserTokenLifetimeDays,
       Integer maxServiceAccountTokenLifetimeDays) {
     Object principal = authentication.getPrincipal();
@@ -98,6 +100,7 @@ public record AuthUserResponse(
         details == null || details.isEnabled(),
         isAdmin,
         canMintApiTokens,
+        redirectOnLogout,
         maxUserTokenLifetimeDays,
         maxServiceAccountTokenLifetimeDays);
   }

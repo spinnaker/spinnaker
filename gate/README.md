@@ -17,6 +17,17 @@ providers, use the `includeProviders` flag (run from the monorepo root):
 ```
  You can view the list of all providers in `gradle.properties`.
 
+### OIDC logout
+
+When an OIDC provider advertises an `end_session_endpoint`, logging out of Deck also
+ends the provider's SSO session. This can affect other applications sharing that session.
+Set `services.deck.baseUrl` to Deck's public URL and register that exact URL, including
+any trailing slash, as a post-logout redirect URI with the provider. Deploy Gate and
+Deck together so the browser follows the provider redirect during logout.
+
+If the provider has no logout endpoint, Gate finishes logout locally. A rejected login
+ends at a local error page. To try a different account, sign out at the provider first.
+
 ### Debugging
 
 To start the JVM in debug mode, set the Java system property `DEBUG=true` (run from the monorepo root):
