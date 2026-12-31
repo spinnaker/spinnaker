@@ -57,71 +57,88 @@ class CompleteExecutionHandler(
   private val retryDelay = Duration.ofMillis(retryDelayMs)
 
   override fun handle(message: CompleteExecution) {
-    message.withExecution { execution ->
-      if (execution.status.isComplete) {
-        log.info("Execution ${execution.id} already completed with ${execution.status} status")
+    message.withExecution { loaded ->
+      if (loaded.determineFinalStatus() == null) {
+        onNotCompleted(message, loaded)
       } else {
-        message.determineFinalStatus(execution) { status ->
-          execution.updateStatus(status)
-          repository.updateStatus(execution)
-          val executionContextSize = execution.getTotalSize()
-          if (executionContextSize.isPresent) {
-            log.info("completed pipeline execution size: {},{},{},{},{}",
-              kv("application", execution.application),
-              kv("pipelineName", execution.name),
-              kv("pipelineConfigId", execution.pipelineConfigId),
-              kv("pipelineExecutionId", execution.id),
-              kv("size", executionContextSize.get()))
-          }
-          publisher.publishEvent(ExecutionComplete(this, execution))
-
-          registry.counter(
-            "executions.completed",
-            "status", status.name,
-            "executionType", execution.type.name,
-            "application", execution.application,
-            "origin", execution.origin ?: "unknown"
-          ).increment()
-          if (status != SUCCEEDED) {
-            execution
-              .topLevelStages
-              .filter { it.status == RUNNING }
-              .forEach {
-              queue.push(CancelStage(it))
-            }
-          }
+        // The execution may have been canceled or restarted since it was loaded. Decide again based
+        // on its latest state, so that storing the final status doesn't undo that.
+        val completed = repository.computeStatus(loaded.type, loaded.id) { it.determineFinalStatus() }
+        if (completed != null) {
+          onCompleted(completed)
+        } else {
+          onNotCompleted(message, repository.retrieve(loaded.type, loaded.id, true))
         }
-      }
-      log.debug("Execution ${execution.id} is with ${execution.status} status and  Disabled concurrent executions is ${execution.isLimitConcurrent}")
-      if (execution.status != RUNNING) {
-        execution.pipelineConfigId?.let {
-          queue.push(StartWaitingExecutions(it, purgeQueue = !execution.isKeepWaitingPipelines))
-        }
-      } else {
-          log.debug("Not starting waiting executions as execution ${execution.id} is currently RUNNING.")
       }
     }
   }
 
+  private fun onCompleted(execution: PipelineExecution) {
+    val executionContextSize = execution.getTotalSize()
+    if (executionContextSize.isPresent) {
+      log.info("completed pipeline execution size: {},{},{},{},{}",
+        kv("application", execution.application),
+        kv("pipelineName", execution.name),
+        kv("pipelineConfigId", execution.pipelineConfigId),
+        kv("pipelineExecutionId", execution.id),
+        kv("size", executionContextSize.get()))
+    }
+    publisher.publishEvent(ExecutionComplete(this, execution))
 
-  private fun CompleteExecution.determineFinalStatus(
-    execution: PipelineExecution,
-    block: (ExecutionStatus) -> Unit
-  ) {
-    execution.topLevelStages.let { stages ->
-      if (stages.map { it.status }.all { it in setOf(SUCCEEDED, SKIPPED, FAILED_CONTINUE) }) {
-        block.invoke(SUCCEEDED)
-      } else if (stages.any { it.status == TERMINAL }) {
-        block.invoke(TERMINAL)
-      } else if (stages.any { it.status == CANCELED }) {
-        block.invoke(CANCELED)
-      } else if (stages.any { it.status == STOPPED } && !stages.otherBranchesIncomplete()) {
-        block.invoke(if (execution.shouldOverrideSuccess()) TERMINAL else SUCCEEDED)
-      } else {
-        val attempts = getAttribute<AttemptsAttribute>()?.attempts ?: 0
-        log.info("Re-queuing $this as the execution is not yet complete (attempts: $attempts)")
-        queue.push(this, retryDelay)
+    registry.counter(
+      "executions.completed",
+      "status", execution.status.name,
+      "executionType", execution.type.name,
+      "application", execution.application,
+      "origin", execution.origin ?: "unknown"
+    ).increment()
+    if (execution.status != SUCCEEDED) {
+      execution
+        .topLevelStages
+        .filter { it.status == RUNNING }
+        .forEach {
+          queue.push(CancelStage(it))
+        }
+    }
+    startWaitingExecutions(execution)
+  }
+
+  /** Handles an execution that already has a final status, or can't get one yet. */
+  private fun onNotCompleted(message: CompleteExecution, execution: PipelineExecution) {
+    if (execution.status.isComplete) {
+      log.info("Execution ${execution.id} already completed with ${execution.status} status")
+    } else {
+      val attempts = message.getAttribute<AttemptsAttribute>()?.attempts ?: 0
+      log.info("Re-queuing $message as the execution is not yet complete (attempts: $attempts)")
+      queue.push(message, retryDelay)
+    }
+    startWaitingExecutions(execution)
+  }
+
+  private fun startWaitingExecutions(execution: PipelineExecution) {
+    log.debug("Execution ${execution.id} is with ${execution.status} status and  Disabled concurrent executions is ${execution.isLimitConcurrent}")
+    if (execution.status != RUNNING) {
+      execution.pipelineConfigId?.let {
+        queue.push(StartWaitingExecutions(it, purgeQueue = !execution.isKeepWaitingPipelines))
       }
+    } else {
+      log.debug("Not starting waiting executions as execution ${execution.id} is currently RUNNING.")
+    }
+  }
+
+  /**
+   * @return the final status, or null if the execution already has one or is not yet complete
+   */
+  private fun PipelineExecution.determineFinalStatus(): ExecutionStatus? {
+    val stages = topLevelStages
+    return when {
+      status.isComplete -> null
+      stages.all { it.status in setOf(SUCCEEDED, SKIPPED, FAILED_CONTINUE) } -> SUCCEEDED
+      stages.any { it.status == TERMINAL } -> TERMINAL
+      stages.any { it.status == CANCELED } -> CANCELED
+      stages.any { it.status == STOPPED } && !stages.otherBranchesIncomplete() ->
+        if (shouldOverrideSuccess()) TERMINAL else SUCCEEDED
+      else -> null
     }
   }
 

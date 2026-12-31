@@ -83,6 +83,7 @@ import java.io.ByteArrayOutputStream
 import java.lang.System.currentTimeMillis
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
+import java.util.function.Function
 import java.util.stream.Collectors.toList
 import javax.sql.DataSource
 import kotlin.collections.Collection
@@ -379,6 +380,38 @@ class SqlExecutionRepository(
           updated = true
         }
       }
+    }
+    return updated
+  }
+
+  override fun computeStatus(
+    type: ExecutionType,
+    id: String,
+    statusFunction: Function<PipelineExecution, ExecutionStatus?>
+  ): PipelineExecution? {
+    var found = false
+    var updated: PipelineExecution? = null
+    withPool(poolName) {
+      jooq.transactional { ctx ->
+        updated = null
+        // Take the lock before reading the execution, so that the reads see what the previous
+        // holder of the lock committed.
+        ctx.select(field("id"))
+          .from(type.tableName)
+          .where(id.toWhereCondition())
+          .forUpdate()
+          .fetch()
+        val execution = selectExecution(ctx, type, id)
+        found = execution != null
+        execution?.let(statusFunction::apply)?.let { status ->
+          execution.updateStatus(status)
+          storeExecutionInternal(ctx, execution)
+          updated = execution
+        }
+      }
+    }
+    if (!found) {
+      throw ExecutionNotFoundException("No $type found for $id")
     }
     return updated
   }
