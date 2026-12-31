@@ -29,6 +29,8 @@ import com.netflix.spinnaker.cats.cache.DefaultCacheData;
 import com.netflix.spinnaker.cats.mem.InMemoryCache;
 import com.netflix.spinnaker.cats.provider.DefaultProviderCache;
 import com.netflix.spinnaker.clouddriver.ecs.cache.Keys;
+import com.netflix.spinnaker.clouddriver.ecs.model.EcsTask;
+import com.netflix.spinnaker.clouddriver.model.HealthState;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
 import java.util.Collection;
@@ -45,6 +47,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.services.ecs.model.DescribeTasksRequest;
 import software.amazon.awssdk.services.ecs.model.DescribeTasksResponse;
+import software.amazon.awssdk.services.ecs.model.DesiredStatus;
 import software.amazon.awssdk.services.ecs.model.ListClustersRequest;
 import software.amazon.awssdk.services.ecs.model.ListClustersResponse;
 import software.amazon.awssdk.services.ecs.model.ListTasksRequest;
@@ -92,11 +95,73 @@ public class TaskCachingAgentTest extends CommonCachingAgent {
   }
 
   @Test
+  public void retainsStoppingTasksButNotCompletedTasks() {
+    when(ecs.listClusters(any(ListClustersRequest.class)))
+        .thenReturn(ListClustersResponse.builder().clusterArns(CLUSTER_ARN_1).build());
+    when(ecs.listTasks(any(ListTasksRequest.class)))
+        .thenAnswer(
+            invocation -> {
+              ListTasksRequest request = invocation.getArgument(0);
+              if (request.desiredStatus() == DesiredStatus.RUNNING) {
+                return ListTasksResponse.builder().taskArns(TASK_ARN_1).build();
+              }
+              return ListTasksResponse.builder().taskArns(TASK_ARN_1, TASK_ARN_2).build();
+            });
+    Task stopping =
+        Task.builder()
+            .taskArn(TASK_ARN_1)
+            .desiredStatus("STOPPED")
+            .lastStatus("DEACTIVATING")
+            .build();
+    Task stopped =
+        Task.builder().taskArn(TASK_ARN_2).desiredStatus("STOPPED").lastStatus("STOPPED").build();
+    when(ecs.describeTasks(any(DescribeTasksRequest.class)))
+        .thenAnswer(
+            invocation -> {
+              DescribeTasksRequest request = invocation.getArgument(0);
+              return DescribeTasksResponse.builder()
+                  .tasks(
+                      request.tasks().size() == 1 ? List.of(stopping) : List.of(stopping, stopped))
+                  .build();
+            });
+
+    assertThat(agent.getItems(ecs, providerCache)).containsExactly(stopping);
+    EcsTask instance =
+        new EcsTask(
+            "id",
+            null,
+            "DEACTIVATING",
+            "STOPPED",
+            "UNKNOWN",
+            null,
+            Collections.emptyList(),
+            null,
+            null,
+            true);
+    assertThat(instance.getHealthState()).isEqualTo(HealthState.Draining);
+  }
+
+  @Test
+  public void removesTaskThatStopsBetweenQueries() {
+    when(ecs.listClusters(any(ListClustersRequest.class)))
+        .thenReturn(ListClustersResponse.builder().clusterArns(CLUSTER_ARN_1).build());
+    when(ecs.listTasks(any(ListTasksRequest.class)))
+        .thenReturn(ListTasksResponse.builder().taskArns(TASK_ARN_1).build());
+    Task running = Task.builder().taskArn(TASK_ARN_1).lastStatus("RUNNING").build();
+    Task stopped = Task.builder().taskArn(TASK_ARN_1).lastStatus("STOPPED").build();
+    when(ecs.describeTasks(any(DescribeTasksRequest.class)))
+        .thenReturn(DescribeTasksResponse.builder().tasks(running).build())
+        .thenReturn(DescribeTasksResponse.builder().tasks(stopped).build());
+
+    assertThat(agent.getItems(ecs, providerCache)).isEmpty();
+  }
+
+  @Test
   public void shouldGenerateFreshData() {
     // Given
     List<String> taskIDs = new LinkedList<>();
     taskIDs.add(TASK_ID_1);
-    taskIDs.add(TASK_ID_1);
+    taskIDs.add(TASK_ID_2);
 
     List<String> taskArns = new LinkedList<>();
     taskArns.add(TASK_ARN_1);
@@ -148,14 +213,10 @@ public class TaskCachingAgentTest extends CommonCachingAgent {
         "Expected there to be 2 CacheData, instead there is  "
             + dataMap.get(TASKS.toString()).size());
 
+    assertThat(dataMap.get(TASKS.toString()))
+        .extracting(CacheData::getId)
+        .containsExactlyInAnyOrderElementsOf(keys);
     for (CacheData cacheData : dataMap.get(TASKS.toString())) {
-      assertTrue(
-          keys.contains(cacheData.getId()),
-          "Expected the key to be one of the following keys: "
-              + keys.toString()
-              + ". The key is: "
-              + cacheData.getId()
-              + ".");
       assertTrue(
           taskArns.contains(cacheData.getAttributes().get("taskArn")),
           "Expected the task ARN to be one of the following ARNs: "
