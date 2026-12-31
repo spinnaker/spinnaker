@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.io.Resources;
@@ -44,6 +45,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -62,6 +64,15 @@ class KubernetesJobProviderTest {
 
     doReturn(mockCredentials).when(accountCredentials).getCredentials();
     doReturn(accountCredentials).when(credentialsProvider).getCredentials(anyString());
+  }
+
+  @Test
+  void cancelJobDoesNothing() {
+    KubernetesJobProvider kubernetesJobProvider =
+        new KubernetesJobProvider(credentialsProvider, mockManifestProvider, false);
+
+    assertDoesNotThrow(() -> kubernetesJobProvider.cancelJob("mock_account", "a", "job b"));
+    verifyNoInteractions(mockManifestProvider);
   }
 
   @ParameterizedTest

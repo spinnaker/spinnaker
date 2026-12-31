@@ -35,7 +35,6 @@ import java.util.*;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import lombok.Getter;
-import org.apache.commons.lang3.NotImplementedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -214,10 +213,13 @@ public class KubernetesJobProvider implements JobProvider<KubernetesJobStatus> {
     return props;
   }
 
+  /**
+   * Does nothing. Clouddriver calls every job provider, so throwing here fails the cancel request
+   * for every provider. A canceled Kubernetes Run Job stage deletes its Job with a deleteManifest
+   * operation instead.
+   */
   @Override
-  public void cancelJob(String account, String location, String id) {
-    throw new NotImplementedException("cancelJob is not implemented for the Kubernetes provider");
-  }
+  public void cancelJob(String account, String location, String id) {}
 
   private Optional<V1Job> getKubernetesJob(String account, String location, String id) {
     log.debug("Getting kubernetesJob for account {} at {} with id {}", account, location, id);
