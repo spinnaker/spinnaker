@@ -29,6 +29,8 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.netflix.spinnaker.kork.core.RetrySupport;
 import com.netflix.spinnaker.kork.exceptions.ConfigurationException;
+import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerHttpException;
+import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerNetworkException;
 import com.netflix.spinnaker.orca.api.pipeline.TaskResult;
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus;
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType;
@@ -52,6 +54,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import okhttp3.MediaType;
+import okhttp3.Request;
 import okhttp3.ResponseBody;
 import org.apache.commons.io.IOUtils;
 import org.assertj.core.api.AssertionsForClassTypes;
@@ -60,6 +63,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import retrofit2.Response;
+import retrofit2.Retrofit;
+import retrofit2.converter.jackson.JacksonConverterFactory;
 import retrofit2.mock.Calls;
 
 public final class WaitOnJobCompletionTest {
@@ -89,6 +95,11 @@ public final class WaitOnJobCompletionTest {
         .getWaitOnJobCompletionTask()
         .setExcludeKeysFromOutputs(Set.of("completionDetails"));
 
+    // Real capturer wired to the same mockKatoRestService so kato-level stubs drive both paths.
+    KubernetesJobLogCapturer capturer =
+        new KubernetesJobLogCapturer(
+            mockKatoRestService, retrySupport, objectMapper, configProperties);
+
     task =
         new WaitOnJobCompletion(
             mockKatoRestService,
@@ -97,7 +108,8 @@ public final class WaitOnJobCompletionTest {
             mockJobUtils,
             mockFront50Service,
             configProperties,
-            mockExecutionRepository);
+            mockExecutionRepository,
+            capturer);
   }
 
   @Test
@@ -448,6 +460,235 @@ public final class WaitOnJobCompletionTest {
                     + " invalid syntax"));
   }
 
+  @Test
+  void podFallbackTransientClouddriverError_isRethrownForRetry() throws IOException {
+    when(mockKatoRestService.collectJob("test-app", "test-account", "test", "job testrep"))
+        .thenReturn(
+            Calls.response(
+                createJobStatusFromResource(
+                    "kubernetes/successful-runjob-status-with-multiple-pods.json")));
+    when(mockKatoRestService.getFileContents(
+            "test-app", "test-account", "test", "job testrep", "testrep"))
+        .thenReturn(Calls.response(Map.of()));
+    SpinnakerHttpException unavailable = makeSpinnakerHttpException(503);
+    when(mockKatoRestService.getFileContentsFromKubernetesPod(
+            "test-app", "test-account", "test", "testrep-rn5qt", "testrep"))
+        .thenThrow(unavailable);
+
+    StageExecution stage =
+        createStageFromResource(
+            "clouddriver/tasks/job/kubernetes/runjob-stage-context-with-property-file.json");
+    SpinnakerHttpException thrown =
+        assertThrows(SpinnakerHttpException.class, () -> task.execute(stage));
+
+    // The raw clouddriver exception reaches SpinnakerServerExceptionHandler, which retries 503s.
+    assertThat(thrown).isSameAs(unavailable);
+  }
+
+  private SpinnakerHttpException stubTransientPodFallbackFailure() throws IOException {
+    when(mockKatoRestService.collectJob("test-app", "test-account", "test", "job testrep"))
+        .thenAnswer(
+            i ->
+                Calls.response(
+                    createJobStatusFromResource(
+                        "kubernetes/successful-runjob-status-with-multiple-pods.json")));
+    when(mockKatoRestService.getFileContents(
+            "test-app", "test-account", "test", "job testrep", "testrep"))
+        .thenAnswer(i -> Calls.response(Map.of()));
+    SpinnakerHttpException unavailable = makeSpinnakerHttpException(503);
+    when(mockKatoRestService.getFileContentsFromKubernetesPod(
+            "test-app", "test-account", "test", "testrep-rn5qt", "testrep"))
+        .thenThrow(unavailable);
+    return unavailable;
+  }
+
+  @Test
+  void podFallbackTransientClouddriverError_isBoundedByRetryCounter() throws IOException {
+    stubTransientPodFallbackFailure();
+    StageExecution stage =
+        createStageFromResource(
+            "clouddriver/tasks/job/kubernetes/runjob-stage-context-with-property-file.json");
+
+    for (int i = 1; i <= KubernetesJobLogCapturer.MAX_CAPTURE_RETRIES; i++) {
+      assertThrows(SpinnakerHttpException.class, () -> task.execute(stage));
+      assertThat(stage.getContext().get("propertyFileCaptureRetries"))
+          .isEqualTo(Map.of("job", "job testrep", "attempts", i));
+    }
+
+    ConfigurationException thrown =
+        assertThrows(ConfigurationException.class, () -> task.execute(stage));
+    assertThat(thrown.getMessage()).contains("Error: status=503");
+  }
+
+  @Test
+  void captureRetryCounterFromDifferentJob_isIgnored() throws IOException {
+    stubTransientPodFallbackFailure();
+    StageExecution stage =
+        createStageFromResource(
+            "clouddriver/tasks/job/kubernetes/runjob-stage-context-with-property-file.json");
+    stage
+        .getContext()
+        .put(
+            "propertyFileCaptureRetries",
+            Map.of("job", "job other", "attempts", KubernetesJobLogCapturer.MAX_CAPTURE_RETRIES));
+
+    assertThrows(SpinnakerHttpException.class, () -> task.execute(stage));
+    assertThat(stage.getContext().get("propertyFileCaptureRetries"))
+        .isEqualTo(Map.of("job", "job testrep", "attempts", 1));
+  }
+
+  @Test
+  void captureRetryCounter_isClearedOnSuccessfulCapture() throws IOException {
+    when(mockKatoRestService.collectJob("test-app", "test-account", "test", "job testrep"))
+        .thenReturn(
+            Calls.response(
+                createJobStatusFromResource(
+                    "kubernetes/successful-runjob-status-with-multiple-pods.json")));
+    when(mockKatoRestService.getFileContents(
+            "test-app", "test-account", "test", "job testrep", "testrep"))
+        .thenReturn(Calls.response(Map.of("key", "value")));
+    StageExecution stage =
+        createStageFromResource(
+            "clouddriver/tasks/job/kubernetes/runjob-stage-context-with-property-file.json");
+    stage
+        .getContext()
+        .put("propertyFileCaptureRetries", Map.of("job", "job testrep", "attempts", 3));
+
+    TaskResult result = task.execute(stage);
+
+    AssertionsForClassTypes.assertThat(result.getStatus()).isEqualTo(ExecutionStatus.SUCCEEDED);
+    assertThat(stage.getContext()).doesNotContainKey("propertyFileCaptureRetries");
+  }
+
+  @Test
+  void podFallbackNotFound_throwsConfigurationException() throws IOException {
+    when(mockKatoRestService.collectJob("test-app", "test-account", "test", "job testrep"))
+        .thenReturn(
+            Calls.response(
+                createJobStatusFromResource(
+                    "kubernetes/successful-runjob-status-with-multiple-pods.json")));
+    when(mockKatoRestService.getFileContents(
+            "test-app", "test-account", "test", "job testrep", "testrep"))
+        .thenReturn(Calls.response(Map.of()));
+    when(mockKatoRestService.getFileContentsFromKubernetesPod(
+            "test-app", "test-account", "test", "testrep-rn5qt", "testrep"))
+        .thenThrow(makeSpinnakerHttpException(404));
+
+    StageExecution stage =
+        createStageFromResource(
+            "clouddriver/tasks/job/kubernetes/runjob-stage-context-with-property-file.json");
+    ConfigurationException thrown =
+        assertThrows(ConfigurationException.class, () -> task.execute(stage));
+
+    assertThat(thrown.getMessage()).contains("Error: status=404");
+  }
+
+  @ParameterizedTest(name = "{index} ==> status = {0}")
+  @ValueSource(ints = {403, 500})
+  void podFallbackNonRetryableClouddriverError_throwsConfigurationException(int status)
+      throws IOException {
+    when(mockKatoRestService.collectJob("test-app", "test-account", "test", "job testrep"))
+        .thenReturn(
+            Calls.response(
+                createJobStatusFromResource(
+                    "kubernetes/successful-runjob-status-with-multiple-pods.json")));
+    when(mockKatoRestService.getFileContents(
+            "test-app", "test-account", "test", "job testrep", "testrep"))
+        .thenReturn(Calls.response(Map.of()));
+    when(mockKatoRestService.getFileContentsFromKubernetesPod(
+            "test-app", "test-account", "test", "testrep-rn5qt", "testrep"))
+        .thenThrow(makeSpinnakerHttpException(status));
+
+    StageExecution stage =
+        createStageFromResource(
+            "clouddriver/tasks/job/kubernetes/runjob-stage-context-with-property-file.json");
+    ConfigurationException thrown =
+        assertThrows(ConfigurationException.class, () -> task.execute(stage));
+
+    assertThat(thrown.getMessage())
+        .startsWith(
+            "Expected properties file: testrep in job: job testrep, application: test-app,"
+                + " location: test, account: test-account but it was either missing, empty or"
+                + " contained invalid syntax")
+        .contains("Error: status=" + status);
+  }
+
+  @Test
+  void podFallbackNetworkError_isRethrownForRetry() throws IOException {
+    when(mockKatoRestService.collectJob("test-app", "test-account", "test", "job testrep"))
+        .thenReturn(
+            Calls.response(
+                createJobStatusFromResource(
+                    "kubernetes/successful-runjob-status-with-multiple-pods.json")));
+    when(mockKatoRestService.getFileContents(
+            "test-app", "test-account", "test", "job testrep", "testrep"))
+        .thenReturn(Calls.response(Map.of()));
+    SpinnakerNetworkException networkError =
+        new SpinnakerNetworkException(
+            new IOException("connection reset"),
+            new Request.Builder().url("https://example.invalid/").build());
+    when(mockKatoRestService.getFileContentsFromKubernetesPod(
+            "test-app", "test-account", "test", "testrep-rn5qt", "testrep"))
+        .thenThrow(networkError);
+
+    StageExecution stage =
+        createStageFromResource(
+            "clouddriver/tasks/job/kubernetes/runjob-stage-context-with-property-file.json");
+    SpinnakerNetworkException thrown =
+        assertThrows(SpinnakerNetworkException.class, () -> task.execute(stage));
+
+    assertThat(thrown).isSameAs(networkError);
+  }
+
+  @Test
+  void primaryTransientError_noSucceededPod_isRethrownForRetry() {
+    when(mockKatoRestService.collectJob("test-app", "test-account", "test", "job testrep"))
+        .thenReturn(Calls.response(jobStatusWithoutSucceededPod()));
+    SpinnakerHttpException unavailable = makeSpinnakerHttpException(503);
+    when(mockKatoRestService.getFileContents(
+            "test-app", "test-account", "test", "job testrep", "testrep"))
+        .thenThrow(unavailable);
+
+    StageExecution stage =
+        createStageFromResource(
+            "clouddriver/tasks/job/kubernetes/runjob-stage-context-with-property-file.json");
+    SpinnakerHttpException thrown =
+        assertThrows(SpinnakerHttpException.class, () -> task.execute(stage));
+
+    assertThat(thrown).isSameAs(unavailable);
+    verify(mockKatoRestService, never())
+        .getFileContentsFromKubernetesPod(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void primaryNonRetryableError_noSucceededPod_throwsConfigurationException() {
+    when(mockKatoRestService.collectJob("test-app", "test-account", "test", "job testrep"))
+        .thenReturn(Calls.response(jobStatusWithoutSucceededPod()));
+    when(mockKatoRestService.getFileContents(
+            "test-app", "test-account", "test", "job testrep", "testrep"))
+        .thenThrow(makeSpinnakerHttpException(500));
+
+    StageExecution stage =
+        createStageFromResource(
+            "clouddriver/tasks/job/kubernetes/runjob-stage-context-with-property-file.json");
+    ConfigurationException thrown =
+        assertThrows(ConfigurationException.class, () -> task.execute(stage));
+
+    assertThat(thrown.getMessage())
+        .startsWith("Expected properties file: testrep in job: job testrep")
+        .contains("Error: status=500");
+    verify(mockKatoRestService, never())
+        .getFileContentsFromKubernetesPod(any(), any(), any(), any(), any());
+  }
+
+  private static ResponseBody jobStatusWithoutSucceededPod() {
+    return ResponseBody.create(
+        MediaType.parse("application/json"),
+        "{\"provider\":\"kubernetes\",\"jobState\":\"Succeeded\",\"name\":\"testrep\","
+            + "\"location\":\"test\",\"pods\":[{\"name\":\"testrep-abcde\","
+            + "\"status\":{\"phase\":\"Failed\"}}]}");
+  }
+
   @DisplayName(
       "parameterized test for checking if an exception is thrown when a k8s run job fails, with or without a propertyFile")
   @ParameterizedTest(name = "{index} ==> includePropertyFile = {0}")
@@ -693,5 +934,19 @@ public final class WaitOnJobCompletionTest {
     for (String excludedKey : expectedKeysToBeExcludedFromOutput) {
       assertThat(receivedContextKeySet.contains(excludedKey)).isTrue();
     }
+  }
+
+  private static SpinnakerHttpException makeSpinnakerHttpException(int status) {
+    Response<?> resp =
+        Response.error(
+            status,
+            ResponseBody.create(
+                MediaType.parse("application/json"), "{\"message\":\"arbitrary\"}"));
+    Retrofit retrofit =
+        new Retrofit.Builder()
+            .baseUrl("https://example.invalid/")
+            .addConverterFactory(JacksonConverterFactory.create())
+            .build();
+    return new SpinnakerHttpException(resp, retrofit);
   }
 }

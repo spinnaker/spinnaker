@@ -47,6 +47,7 @@ import com.netflix.spinnaker.orca.jackson.OrcaObjectMapper;
 import com.netflix.spinnaker.orca.pipeline.graph.StageGraphBuilderImpl;
 import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl;
 import com.netflix.spinnaker.orca.pipeline.model.StageExecutionImpl;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -583,5 +584,64 @@ final class DeployManifestStageTest {
     } else {
       assertTrue(optionalTasks.isEmpty());
     }
+  }
+
+  @Test
+  void prepareStageForRestart_singleJob_clearsCapturedState() {
+    StageExecutionImpl stage = new StageExecutionImpl();
+    stage.getContext().put("account", ACCOUNT);
+    stage.getContext().put("propertyFileContents", Map.of("ns/job", Map.of("testresult", "pass")));
+    stage.getContext().put("propertyFileCaptureErrors", Map.of("ns/job", "boom"));
+    stage.getContext().put("propertyFileFlattenedKeys", List.of("testresult", "imageTag"));
+    stage.getOutputs().put("propertyFileContents", Map.of("ns/job", Map.of("testresult", "pass")));
+    stage.getOutputs().put("propertyFileCaptureErrors", Map.of("ns/job", "boom"));
+    stage.getOutputs().put("testresult", "pass");
+    stage.getOutputs().put("imageTag", "1.2.3");
+    stage.getOutputs().put("manifests", List.of("m"));
+    stage.getOutputs().put("artifacts", List.of("a"));
+
+    deployManifestStage.prepareStageForRestart(stage);
+
+    assertThat(stage.getContext()).containsOnlyKeys("account");
+    assertThat(stage.getOutputs()).containsOnlyKeys("manifests", "artifacts");
+  }
+
+  @Test
+  void prepareStageForRestart_multiJob_clearsContentsAndErrors() {
+    StageExecutionImpl stage = new StageExecutionImpl();
+    stage.getContext().put("propertyFileContents", Map.of("ns/a", Map.of("k", "v")));
+    stage.getContext().put("propertyFileCaptureErrors", Map.of("ns/b", "boom"));
+    stage.getOutputs().put("propertyFileContents", Map.of("ns/a", Map.of("k", "v")));
+    stage.getOutputs().put("propertyFileCaptureErrors", Map.of("ns/b", "boom"));
+    stage.getOutputs().put("manifests", List.of("m"));
+
+    deployManifestStage.prepareStageForRestart(stage);
+
+    assertThat(stage.getContext()).isEmpty();
+    assertThat(stage.getOutputs()).containsOnlyKeys("manifests");
+  }
+
+  @Test
+  void prepareStageForRestart_withoutCapturedState_isNoOp() {
+    StageExecutionImpl stage = new StageExecutionImpl();
+    stage.getContext().put("account", ACCOUNT);
+    stage.getOutputs().put("manifests", List.of("m"));
+
+    deployManifestStage.prepareStageForRestart(stage);
+
+    assertThat(stage.getContext()).containsOnlyKeys("account");
+    assertThat(stage.getOutputs()).containsOnlyKeys("manifests");
+  }
+
+  @Test
+  void prepareStageForRestart_preservesUnrecordedOutputWithPropertyName() {
+    StageExecutionImpl stage = new StageExecutionImpl();
+    stage.getContext().put("propertyFileFlattenedKeys", List.of("recorded"));
+    stage.getOutputs().put("recorded", "x");
+    stage.getOutputs().put("unrecorded", "y");
+
+    deployManifestStage.prepareStageForRestart(stage);
+
+    assertThat(stage.getOutputs()).containsOnlyKeys("unrecorded");
   }
 }
