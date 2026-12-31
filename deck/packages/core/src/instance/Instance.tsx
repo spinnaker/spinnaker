@@ -22,11 +22,12 @@ export const Instance = React.memo(function Instance(props: IInstanceProps) {
     onInstanceClicked(instance);
   };
 
+  const label = healthState === 'Draining' ? `${name || id} (Draining)` : name || id;
   const className = classNames({ highlighted: highlight === id, active: active });
   const anchor = (
     <a
       className={`instance health-status-${healthState} ${className}`}
-      title={name || id}
+      title={label}
       onMouseOver={() => setMouseOver(true)}
       onMouseOut={() => setMouseOver(false)}
       onClick={handleClick}
@@ -34,5 +35,5 @@ export const Instance = React.memo(function Instance(props: IInstanceProps) {
   );
 
   // Perf optimization: do not render the Tooltip component unless we received an onMouseOver event
-  return mouseOver ? <Tooltip value={name || id}>{anchor}</Tooltip> : anchor;
+  return mouseOver ? <Tooltip value={label}>{anchor}</Tooltip> : anchor;
 });
