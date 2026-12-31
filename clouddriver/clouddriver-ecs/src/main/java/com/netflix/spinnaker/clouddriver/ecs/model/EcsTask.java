@@ -74,6 +74,10 @@ public class EcsTask implements Instance, Serializable {
   private HealthState calculateHealthState(
       String lastStatus, String desiredStatus, String healthStatus, boolean hasHealthCheck) {
 
+    if ("STOPPED".equals(desiredStatus) && !"STOPPED".equals(lastStatus)) {
+      return HealthState.Draining;
+    }
+
     if (hasHealthCheck && "UNKNOWN".equals(healthStatus)) {
       return HealthState.Starting;
     } else if ("UNHEALTHY".equals(healthStatus)) {
