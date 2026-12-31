@@ -140,7 +140,11 @@ public class ContainerInformationService {
       taskPlatformHealth.put(
           "state",
           toPlatformHealthState(
-              task.getLastStatus(), task.getHealthStatus(), hasHealthCheck, targetHealth));
+              task.getLastStatus(),
+              task.getDesiredStatus(),
+              task.getHealthStatus(),
+              hasHealthCheck,
+              targetHealth));
       healthMetrics.add(taskPlatformHealth);
     }
 
@@ -172,9 +176,13 @@ public class ContainerInformationService {
 
   private String toPlatformHealthState(
       String ecsTaskStatus,
+      String ecsDesiredStatus,
       String ecsTaskHealthStatus,
       boolean hasHealthCheck,
       EcsTargetHealth ecsTargetHealth) {
+    if ("STOPPED".equals(ecsDesiredStatus) && !"STOPPED".equals(ecsTaskStatus)) {
+      return "Draining";
+    }
     if (hasHealthCheck && "UNKNOWN".equals(ecsTaskHealthStatus)) {
       return "Starting";
     } else if ("UNHEALTHY".equals(ecsTaskHealthStatus)) {
