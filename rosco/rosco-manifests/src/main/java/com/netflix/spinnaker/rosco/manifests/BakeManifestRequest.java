@@ -16,6 +16,7 @@ public class BakeManifestRequest {
     /** Deprecated: use HELM4. */
     HELM3,
     HELM4,
+    /** Deprecated, to be removed in 2027.1.x: use KUSTOMIZE5. */
     KUSTOMIZE4,
     KUSTOMIZE5,
     HELMFILE,
