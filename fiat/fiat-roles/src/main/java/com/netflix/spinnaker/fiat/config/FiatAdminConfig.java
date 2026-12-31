@@ -43,5 +43,13 @@ public class FiatAdminConfig implements InitializingBean {
   @Data
   public static class AdminRoles {
     private List<String> roles = new ArrayList<>();
+
+    /**
+     * If true, admins are not given an explicit list of applications. Admins are authorized for
+     * every application regardless, so this avoids resolving, storing and returning every
+     * application for each admin. Consumers must check {@code admin} on the user's permission
+     * rather than looking for an application in its {@code applications}.
+     */
+    private boolean compactView = false;
   }
 }
