@@ -85,7 +85,7 @@
     "@spinnaker/scripts": "workspace:^0.4.0",
     "@types/classnames": "2.2.0",
     "@types/clipboard": "1.5.36",
-    "@types/commonmark": "0.27.0",
+    "@types/commonmark": "0.27.10",
     "@types/dompurify": "^2.3.3",
     "@types/js-yaml": "3.5.30",
     "@types/lodash": "4.14.64",
