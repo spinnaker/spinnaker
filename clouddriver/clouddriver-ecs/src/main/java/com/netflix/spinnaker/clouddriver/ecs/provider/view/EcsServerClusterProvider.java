@@ -634,6 +634,7 @@ public class EcsServerClusterProvider implements ClusterProvider<EcsServerCluste
         case Unknown:
           instanceCounts.setUnknown(instanceCounts.getUnknown() + 1);
           break;
+        case Draining:
         case OutOfService:
           instanceCounts.setOutOfService(instanceCounts.getOutOfService() + 1);
           break;
