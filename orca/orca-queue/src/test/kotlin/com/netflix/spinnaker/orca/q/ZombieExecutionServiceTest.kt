@@ -18,6 +18,7 @@ package com.netflix.spinnaker.orca.q
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionType
 import com.netflix.spinnaker.orca.api.test.pipeline
+import com.netflix.spinnaker.orca.api.test.stage
 import com.netflix.spinnaker.orca.pipeline.persistence.ExecutionRepository
 import com.netflix.spinnaker.q.metrics.MonitorableQueue
 import com.netflix.spinnaker.time.fixedClock
@@ -26,6 +27,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.reset
 import org.mockito.kotlin.whenever
+import org.assertj.core.api.Assertions.assertThat
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -127,6 +129,58 @@ object ZombieExecutionServiceTest : SubjectSpek<ZombieExecutionService>({
         it("returns zombie") {
           assert(result.size == 1)
         }
+      }
+    }
+
+    given("an old running pipeline with no associated messages whose running stage started recently") {
+      val pipeline = pipeline {
+        status = ExecutionStatus.RUNNING
+        buildTime = clock.instant().minus(1, ChronoUnit.HOURS).toEpochMilli()
+        stage {
+          status = ExecutionStatus.SUCCEEDED
+          startTime = clock.instant().minus(1, ChronoUnit.HOURS).toEpochMilli()
+        }
+        stage {
+          status = ExecutionStatus.RUNNING
+          startTime = clock.instant().minus(1, ChronoUnit.MINUTES).toEpochMilli()
+        }
+      }
+
+      beforeGroup {
+        whenever(repository.retrieve(ExecutionType.PIPELINE, criteria)) doReturn Observable.just(pipeline)
+        whenever(repository.retrieve(ExecutionType.ORCHESTRATION, criteria)) doReturn Observable.empty()
+        whenever(queue.containsMessage(any())) doReturn false
+        whenever(repository.retrieve(pipeline.type, pipeline.id, true)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      it("is not a zombie") {
+        assertThat(subject.findAllZombies(Duration.ofMinutes(10))).isEmpty()
+      }
+    }
+
+    given("a running pipeline with no associated messages whose running stage started a while ago") {
+      val pipeline = pipeline {
+        status = ExecutionStatus.RUNNING
+        buildTime = clock.instant().minus(1, ChronoUnit.HOURS).toEpochMilli()
+        stage {
+          status = ExecutionStatus.RUNNING
+          startTime = clock.instant().minus(30, ChronoUnit.MINUTES).toEpochMilli()
+        }
+      }
+
+      beforeGroup {
+        whenever(repository.retrieve(ExecutionType.PIPELINE, criteria)) doReturn Observable.just(pipeline)
+        whenever(repository.retrieve(ExecutionType.ORCHESTRATION, criteria)) doReturn Observable.empty()
+        whenever(queue.containsMessage(any())) doReturn false
+        whenever(repository.retrieve(pipeline.type, pipeline.id, true)) doReturn pipeline
+      }
+
+      afterGroup(::resetMocks)
+
+      it("is a zombie") {
+        assertThat(subject.findAllZombies(Duration.ofMinutes(10))).containsExactly(pipeline)
       }
     }
   }

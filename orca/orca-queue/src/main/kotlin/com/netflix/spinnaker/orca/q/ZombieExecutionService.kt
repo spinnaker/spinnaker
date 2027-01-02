@@ -151,9 +151,14 @@ class ZombieExecutionService(
     execution.canceledBy = AuthenticatedRequest.getSpinnakerUser().orElse("admin")
   }
 
+  /**
+   * An execution can legitimately run for longer than the cutoff, so its age says little about whether it is
+   * stuck. What matters is how long its first running stage has been running.
+   */
   private fun hasBeenAroundAWhile(execution: PipelineExecution, cutoff: Duration): Boolean =
-    Instant.ofEpochMilli(execution.buildTime!!)
-      .isBefore(clock.instant().minus(cutoff))
+    execution.stages.find { it.status == ExecutionStatus.RUNNING }?.startTime
+      ?.let { Instant.ofEpochMilli(it).isBefore(clock.instant().minus(cutoff)) }
+      ?: true
 
   private fun queueHasNoMessages(execution: PipelineExecution): Boolean =
     !queue.containsMessage { message ->
