@@ -17,11 +17,24 @@
 
 package com.netflix.spinnaker.gate.controllers
 
+import com.netflix.spinnaker.gate.security.apitoken.ApiTokenMode
+import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties
+import com.netflix.spinnaker.gate.services.PermissionService
 import com.netflix.spinnaker.gate.services.SessionService
+import org.springframework.security.core.Authentication
 import spock.lang.Specification
 import spock.lang.Unroll
 
 class AuthControllerSpec extends Specification {
+  private Authentication alice() {
+    Stub(Authentication) {
+      getName() >> "alice@example.com"
+      isAuthenticated() >> true
+      getPrincipal() >> "alice@example.com"
+      getAuthorities() >> []
+    }
+  }
+
   @Unroll
   def "should validate redirectUrl against deckBaseUrl or redirectHostPattern"() {
     given:
@@ -53,5 +66,54 @@ class AuthControllerSpec extends Specification {
 
     then:
     1 * sessionServiceMock.deleteSpringSessions()
+  }
+
+  @Unroll
+  def "user() reports token lifetime caps only where tokens can be minted (mode=#mode)"() {
+    given:
+    def properties = new ApiTokenProperties()
+    properties.enabled = true
+    properties.mode = mode
+    properties.maxUserTokenLifetimeDays = 30
+    properties.maxServiceAccountTokenLifetimeDays = 180
+
+    def controller = new AuthController(null, null, Mock(SessionService))
+    controller.permissionService = Stub(PermissionService) {
+      getRoles(_) >> []
+      isAdmin(_) >> false
+    }
+    controller.apiTokenProperties = properties
+
+    when:
+    def response = controller.user(alice())
+
+    then:
+    response.maxUserTokenLifetimeDays() == expectedUserCap
+    response.maxServiceAccountTokenLifetimeDays() == expectedServiceAccountCap
+
+    where:
+    mode              || expectedUserCap | expectedServiceAccountCap
+    ApiTokenMode.BOTH || 30              | 180
+    ApiTokenMode.UI   || 30              | 180
+    // An AUTH Gate cannot mint, so advertising caps alongside canMintApiTokens=false would contradict itself.
+    ApiTokenMode.AUTH || null            | null
+  }
+
+  def "user() reports no token lifetime caps when the subsystem is disabled entirely"() {
+    given:
+    def controller = new AuthController(null, null, Mock(SessionService))
+    controller.permissionService = Stub(PermissionService) {
+      getRoles(_) >> []
+      isAdmin(_) >> false
+    }
+    controller.apiTokenProperties = null
+
+    when:
+    def response = controller.user(alice())
+
+    then:
+    response.maxUserTokenLifetimeDays() == null
+    response.maxServiceAccountTokenLifetimeDays() == null
+    !response.canMintApiTokens()
   }
 }

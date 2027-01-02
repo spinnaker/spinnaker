@@ -146,14 +146,14 @@ public class ApiTokenService {
    * views can't drift.
    *
    * <ol>
-   *   <li>Subsystem disabled → no.
+   *   <li>Subsystem disabled, or this Gate doesn't manage tokens ({@link ApiTokenMode#AUTH}) → no.
    *   <li>Fiat admin → yes.
    *   <li>No minting roles configured → no (for non-admins).
    *   <li>Otherwise the user must hold at least one configured minting role.
    * </ol>
    */
   public boolean canMintApiTokens(String username) {
-    if (!properties.isEnabled()) {
+    if (!properties.isEnabled() || !properties.getMode().isManagementEnabled()) {
       return false;
     }
     if (permissionService.isAdmin(username)) {

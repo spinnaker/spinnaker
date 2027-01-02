@@ -53,6 +53,15 @@ server:
 api-tokens:
   enabled: false
   ## All values below are optional — shown with their defaults. Uncomment to override.
+  ## Which halves of the subsystem this Gate turns on — managing tokens, honouring
+  ## them on incoming requests, or both.
+  ##   both — tokens are minted and honoured here (single-Gate setups).
+  ##   auth — API Gate; tokens are honoured here but minted on the UI Gate, so the
+  ##          /auth/apiTokens endpoints are not exposed.
+  ##   ui   — UI Gate; tokens are minted here but only honoured on the API Gate.
+  ## No mode restricts the other ways in to a Gate — to require tokens on an API
+  ## Gate, turn the other mechanisms off yourself (e.g. security.basicform.enabled).
+  #mode: both
   ## Token value prefix — used to distinguish from OAuth2 Bearer tokens.
   #token-prefix: spk_
   ## Redis namespace prefix so Gate can share a Redis instance with other services.

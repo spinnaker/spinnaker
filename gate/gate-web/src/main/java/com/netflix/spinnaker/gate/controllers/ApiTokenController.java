@@ -17,6 +17,7 @@
 package com.netflix.spinnaker.gate.controllers;
 
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenHashing;
+import com.netflix.spinnaker.gate.security.apitoken.ApiTokenMode;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenProperties;
 import com.netflix.spinnaker.gate.security.apitoken.ApiTokenService;
 import com.netflix.spinnaker.gate.security.apitoken.RedisApiTokenRepository;
@@ -42,6 +43,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -63,12 +65,15 @@ import org.springframework.web.server.ResponseStatusException;
  * API token CRUD controller backed by Redis (via {@link RedisApiTokenRepository}). Authorization is
  * enforced here; the repository performs no authz of its own.
  *
- * <p>Enabled only when {@code api-tokens.enabled=true}.
+ * <p>Enabled only when {@code api-tokens.enabled=true} and this Gate manages tokens — an {@link
+ * ApiTokenMode#AUTH} Gate authenticates tokens minted elsewhere and so does not expose these
+ * endpoints.
  */
 @Slf4j
 @RestController
 @RequestMapping("/auth/apiTokens")
 @ConditionalOnProperty("api-tokens.enabled")
+@ConditionalOnExpression(ApiTokenMode.MANAGEMENT_ENABLED_EXPRESSION)
 @RequiredArgsConstructor
 public class ApiTokenController {
 

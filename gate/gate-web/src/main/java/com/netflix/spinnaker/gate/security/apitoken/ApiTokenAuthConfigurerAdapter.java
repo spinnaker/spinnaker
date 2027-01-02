@@ -20,7 +20,7 @@ import com.netflix.spinnaker.gate.config.AuthConfig;
 import com.netflix.spinnaker.gate.security.SpinnakerAuthConfig;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -42,7 +42,8 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  * <p>Ordered ahead of the SSO/header/x509 chains so a token-bearing request is always handled by
  * this chain, even in mixed-mode deployments.
  */
-@ConditionalOnProperty("api-tokens.enabled")
+@ConditionalOnExpression(
+    "${api-tokens.enabled:false} and " + ApiTokenMode.AUTHENTICATION_ENABLED_EXPRESSION)
 @SpinnakerAuthConfig
 @EnableWebSecurity
 @Configuration

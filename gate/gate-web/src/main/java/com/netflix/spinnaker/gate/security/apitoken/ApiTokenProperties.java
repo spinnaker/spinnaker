@@ -27,6 +27,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * <pre>
  * api-tokens:
  *   enabled: false
+ *   mode: both
  *   token-prefix: spk_
  *   redis-key-prefix: api-token
  *   reject-check-interval-seconds: 60
@@ -40,8 +41,26 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("api-tokens")
 public class ApiTokenProperties {
 
-  /** Master switch — no beans are registered unless this is {@code true}. */
+  /**
+   * Master switch for the API-token subsystem. When {@code false}, no beans are registered at all
+   * (no token management, no token authentication). When {@code true}, {@link #mode} decides which
+   * halves of the subsystem this Gate turns on.
+   */
   private boolean enabled = false;
+
+  /**
+   * Which halves of the subsystem this Gate turns on — managing tokens, authenticating them, or
+   * both. Only consulted when {@link #enabled} is {@code true}.
+   *
+   * <ul>
+   *   <li>{@link ApiTokenMode#BOTH both} (default) — tokens are managed and authenticated here, so
+   *       existing single-Gate deployments are unaffected.
+   *   <li>{@link ApiTokenMode#AUTH auth} — API Gate; tokens authenticate here but are minted
+   *       elsewhere.
+   *   <li>{@link ApiTokenMode#UI ui} — UI Gate; tokens are minted here but only honoured elsewhere.
+   * </ul>
+   */
+  private ApiTokenMode mode = ApiTokenMode.BOTH;
 
   /** Expected prefix for all API token values (used to distinguish from OAuth2 Bearer tokens). */
   private String tokenPrefix = "spk_";
