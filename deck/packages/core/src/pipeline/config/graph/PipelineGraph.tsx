@@ -209,9 +209,10 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
   }
 
   /**
-   * Sets phases and adds children/parents to nodes. Each pass resolves the nodes whose parents all have phases, so
-   * stages listed before their parents take more passes. Stages that depend on each other are placed after their
-   * placed parents instead of looping forever.
+   * Sets phases and adds children/parents to nodes. Each pass places the nodes whose parents are all placed, so
+   * stages listed before their parents take more passes. A node keeps the phase it is first given. When a pass
+   * places nothing, only cycles are left: one node on them is placed after its placed parents and the passes resume,
+   * so every phase after the first has a node whose parent is in the phase before it.
    */
   private applyPhasesAndLink(
     props: IPipelineGraphProps,
@@ -225,49 +226,38 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
         nodesById.set(node.id, node);
       }
     });
-    // Nodes placed although a parent is missing or depends on them
-    const forced = new Set<IPipelineGraphNode>();
     let allPhasesResolved = false;
-    let resolvedCount = 0;
     while (!allPhasesResolved) {
       allPhasesResolved = true;
+      let placedInPass = 0;
       nodes.forEach((node) => {
         let phaseResolvable = true;
         let phase = 0;
-        if (!node.parentIds.length) {
-          node.phase = phase;
-        } else {
-          node.parentIds.forEach((parentId) => {
-            const parent = nodesById.get(parentId);
-            if (parent && parent.phase !== undefined) {
-              phase = Math.max(phase, parent.phase);
-              parent.children.push(node);
-              node.parents.push(parent);
-            } else {
-              phaseResolvable = false;
-            }
-          });
-          if (phaseResolvable) {
-            node.phase = phase + 1;
-          } else if (!forced.has(node)) {
-            allPhasesResolved = false;
+        node.parentIds.forEach((parentId) => {
+          const parent = nodesById.get(parentId);
+          if (parent && parent.phase !== undefined) {
+            phase = Math.max(phase, parent.phase);
+            parent.children.push(node);
+            node.parents.push(parent);
+          } else {
+            phaseResolvable = false;
           }
+        });
+        if (node.phase !== undefined) {
+          return;
+        }
+        if (phaseResolvable) {
+          node.phase = node.parentIds.length ? phase + 1 : 0;
+          placedInPass++;
+        } else {
+          allPhasesResolved = false;
         }
       });
-      const previousResolvedCount = resolvedCount;
-      resolvedCount = nodes.filter((node) => node.phase !== undefined).length;
-      if (!allPhasesResolved && resolvedCount === previousResolvedCount) {
-        // No further pass can place these, so put each after its placed parents
+      if (!allPhasesResolved && !placedInPass) {
+        // Prefer a node after a placed parent, so the cycle is drawn after the stages that lead into it
         const unplaced = nodes.filter((node) => node.phase === undefined);
-        if (!unplaced.length) {
-          break;
-        }
-        unplaced.forEach((node) => {
-          const placedParents = node.parents.filter((parent) => parent.phase !== undefined);
-          node.phase = placedParents.length ? Math.max(...placedParents.map((parent) => parent.phase)) + 1 : 0;
-          forced.add(node);
-        });
-        resolvedCount = nodes.length;
+        const next = unplaced.find((node) => node.parents.length) || unplaced[0];
+        next.phase = next.parents.length ? Math.max(...next.parents.map((parent) => parent.phase)) + 1 : 0;
       }
     }
     const highestPhaseNode = maxBy(nodes, 'phase');

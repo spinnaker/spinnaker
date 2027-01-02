@@ -264,6 +264,49 @@ describe('PipelineGraph', () => {
     unmount();
   });
 
+  // The graph's column for a stage, from its node's horizontal position
+  function column(name: string): number {
+    const transform = screen.getByText(name).closest('svg.pipeline-graph > g').getAttribute('transform');
+    return Number(/translate\(([-\d.]+),/.exec(transform)[1]);
+  }
+
+  function renderStages(stages: any[]) {
+    return render(
+      <PipelineGraph
+        pipeline={{ ...pipeline, stages }}
+        viewState={{ section: 'triggers' } as any}
+        onNodeClick={vi.fn()}
+      />,
+      { container },
+    );
+  }
+
+  it('draws a stage that depends on itself after its other parent', () => {
+    container.style.width = '1200px';
+    const { unmount } = renderStages([
+      { refId: 'r', name: 'Root', type: 'wait', requisiteStageRefIds: [] },
+      { refId: 'a', name: 'Self loop', type: 'wait', requisiteStageRefIds: ['r', 'a'] },
+    ]);
+
+    expect(column('Self loop')).toBeGreaterThan(column('Root'));
+
+    unmount();
+  });
+
+  it('draws a cycle behind a normal stage after that stage', () => {
+    container.style.width = '1200px';
+    const { unmount } = renderStages([
+      { refId: 'r', name: 'Root', type: 'wait', requisiteStageRefIds: [] },
+      { refId: 'b', name: 'Cycle B', type: 'wait', requisiteStageRefIds: ['a'] },
+      { refId: 'a', name: 'Cycle A', type: 'wait', requisiteStageRefIds: ['r', 'b'] },
+    ]);
+
+    expect(column('Cycle A')).toBeGreaterThan(column('Root'));
+    expect(column('Cycle B')).toBeGreaterThan(column('Cycle A'));
+
+    unmount();
+  });
+
   it('lays out large pipelines whose branches fork and join, listed in reverse order', () => {
     container.style.width = '1200px';
     // Each level forks into two stages that join again
