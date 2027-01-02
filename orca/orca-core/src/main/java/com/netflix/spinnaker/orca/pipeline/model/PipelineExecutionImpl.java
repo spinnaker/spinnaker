@@ -393,6 +393,35 @@ public class PipelineExecutionImpl implements PipelineExecution, Serializable {
     return this.partition;
   }
 
+  /**
+   * Name of the stage store holding this execution's stages, as recorded in pipelines.stage_store.
+   * Null means the main database. Only meaningful when {@link #isStageStoreResolved()} is true.
+   */
+  @JsonIgnore @Nullable private String stageStore;
+
+  @JsonIgnore
+  public @Nullable String getStageStore() {
+    return stageStore;
+  }
+
+  @JsonIgnore
+  public void setStageStore(@Nullable String stageStore) {
+    this.stageStore = stageStore;
+  }
+
+  /** True once {@link #stageStore} has been resolved. False means it must not be trusted. */
+  @JsonIgnore private boolean stageStoreResolved;
+
+  @JsonIgnore
+  public boolean isStageStoreResolved() {
+    return stageStoreResolved;
+  }
+
+  @JsonIgnore
+  public void setStageStoreResolved(boolean stageStoreResolved) {
+    this.stageStoreResolved = stageStoreResolved;
+  }
+
   @JsonIgnore private Long size = null;
 
   @Override

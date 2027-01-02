@@ -1,0 +1,16 @@
+databaseChangeLog:
+  - changeSet:
+      id: 20261023-add-pipelines-stage-store
+      author: spinnaker
+      changes:
+        - addColumn:
+            tableName: pipelines
+            columns:
+              - column:
+                  name: stage_store
+                  type: varchar(255)
+                  defaultValue: null
+      rollback:
+        - dropColumn:
+            tableName: pipelines
+            columnName: stage_store

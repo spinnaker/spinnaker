@@ -68,3 +68,6 @@ databaseChangeLog:
 - include:
     file: changelog/20251125-add-execution-name-column.yml
     relativeToChangelogFile: true
+- include:
+    file: changelog/20261023-add-pipelines-stage-store-column.yml
+    relativeToChangelogFile: true

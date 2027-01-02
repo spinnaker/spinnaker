@@ -140,9 +140,18 @@ internal fun SelectForUpdateStep<out Record>.fetchExecutions(
   stageReadSize: Int,
   compressionProperties: ExecutionCompressionProperties,
   jooq: DSLContext,
-  pipelineRefEnabled: Boolean
+  pipelineRefEnabled: Boolean,
+  stageStoreRouter: StageStoreRouter? = null,
+  useStoreReader: Boolean = false
 ) =
-  ExecutionMapper(mapper, stageReadSize, compressionProperties, pipelineRefEnabled).map(fetch().intoResultSet(), jooq)
+  ExecutionMapper(
+    mapper,
+    stageReadSize,
+    compressionProperties,
+    pipelineRefEnabled,
+    stageStoreRouter,
+    useStoreReader
+  ).map(fetch().intoResultSet(), jooq)
 
 
 private fun selectStageFields(compressionProperties: ExecutionCompressionProperties): List<Field<Any>> {

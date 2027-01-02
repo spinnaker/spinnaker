@@ -22,6 +22,7 @@ import com.netflix.spinnaker.config.OrcaSqlProperties
 import com.netflix.spinnaker.kork.sql.config.RetryProperties
 import com.netflix.spinnaker.kork.sql.test.SqlTestUtil
 
+import io.micrometer.core.instrument.composite.CompositeMeterRegistry
 import javax.sql.DataSource
 import java.time.Clock
 import java.time.Instant
@@ -94,7 +95,9 @@ abstract class OldPipelineCleanupPollingNotificationAgentSpec extends Specificat
         new ExecutionCompressionProperties(),
         false,
         Mock(DataSource),
-        true)
+        true,
+        new CompositeMeterRegistry(),
+        null)
   }
 
   def cleanup() {
