@@ -18,6 +18,7 @@ package com.netflix.spinnaker.clouddriver.ecs.test;
 import static com.netflix.spinnaker.clouddriver.core.provider.agent.Namespace.TARGET_GROUPS;
 import static com.netflix.spinnaker.clouddriver.ecs.cache.Keys.Namespace.SERVICES;
 import static io.restassured.RestAssured.get;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
@@ -104,6 +105,8 @@ public class LoadBalancersSpec extends EcsSpec {
             testNamespaceForLB, "*", TEST_REGION, "*", "*");
     String targetGroup =
         "aws:targetGroups:aws-account:us-west-2:spinnaker-ecs-demo-tg:ip:vpc-07daae48bf98a8fd8";
+    String targetGroupArn =
+        "arn:aws:elasticloadbalancing:us-west-2:910995322324:targetgroup/spinnaker-ecs-demo-tg/84e8edbbc69cd97b";
 
     Map<String, Collection<String>> relationships = new HashMap<>();
     relationships.put("loadBalancers", Arrays.asList(loadBalancerKey));
@@ -125,11 +128,7 @@ public class LoadBalancersSpec extends EcsSpec {
         "TestAgentLB", Collections.singletonList(testNamespaceForLB), testResult);
 
     LoadBalancer loadBalancer =
-        LoadBalancer.builder()
-            .loadBalancerName("testLB")
-            .targetGroupArn(
-                "arn:aws:elasticloadbalancing:us-west-2:910995322324:targetgroup/spinnaker-ecs-demo-tg/84e8edbbc69cd97b")
-            .build();
+        LoadBalancer.builder().loadBalancerName("testLB").targetGroupArn(targetGroupArn).build();
 
     Long createdAtLong = (new Date().getTime());
 
@@ -172,7 +171,7 @@ public class LoadBalancersSpec extends EcsSpec {
     Map<String, Object> targetGroupAttributes = new HashMap<>();
     targetGroupAttributes.put("loadBalancerNames", Arrays.asList("ecsLB"));
     targetGroupAttributes.put("targetGroupName", "spinnaker-ecs-demo-tg");
-    targetGroupAttributes.put("targetGroupArn", targetGroup);
+    targetGroupAttributes.put("targetGroupArn", targetGroupArn);
 
     DefaultCacheResult testResultForTargetGroup =
         buildCacheResultForLB(
@@ -196,10 +195,9 @@ public class LoadBalancersSpec extends EcsSpec {
     assertTrue(responseStr.contains("testLB"));
     assertTrue(responseStr.contains("vpc-123"));
     assertTrue(responseStr.contains("test-security"));
-    assertTrue(responseStr.contains(targetGroup));
-    assertTrue(
-        responseStr.contains(
-            "arn:aws:elasticloadbalancing:us-west-2:910995322324:targetgroup/spinnaker-ecs-demo-tg/84e8edbbc69cd97b"));
+    assertEquals(
+        Arrays.asList("testService"),
+        response.jsonPath().getList("[0].targetGroupServices.'" + targetGroupArn + "'"));
   }
 
   private DefaultCacheResult buildCacheResultForLB(
