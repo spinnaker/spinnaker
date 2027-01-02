@@ -70,6 +70,8 @@ class BasicAuthWithApiTokenIntegrationTest {
 
   @Autowired TestRestTemplate restTemplate;
 
+  @Autowired org.springframework.context.ApplicationContext applicationContext;
+
   @MockitoBean DownstreamServicesHealthIndicator downstreamServicesHealthIndicator;
   @MockitoBean ApplicationService applicationService;
   @MockitoBean DefaultProviderLookupService defaultProviderLookupService;
@@ -165,6 +167,23 @@ class BasicAuthWithApiTokenIntegrationTest {
           .as("token-authed response must not create a JSESSIONID cookie")
           .noneMatch(c -> c.toUpperCase(java.util.Locale.ROOT).startsWith("JSESSIONID="));
     }
+  }
+
+  @Test
+  @DisplayName(
+      "the fallback deny chain is registered here too, but basicform's catch-all outranks it, so"
+          + " unauthenticated requests still redirect to /login rather than getting a 401")
+  void fallbackDenyChainIsRegisteredButUnreachable() {
+    assertThat(applicationContext.getBeanNamesForType(ApiTokenFallbackDenyConfig.class))
+        .isNotEmpty();
+
+    var response =
+        restTemplate
+            .withRedirects(HttpRedirects.DONT_FOLLOW)
+            .exchange("/hello", HttpMethod.GET, null, String.class);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FOUND);
+    assertThat(response.getHeaders().getLocation().getPath()).isEqualTo("/login");
   }
 
   @Configuration
