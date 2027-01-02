@@ -130,6 +130,9 @@ class SqlUnknownAgentCleanupAgent(
   /**
    * If the table for [dataType] has not been touched yet, scan through each record it contains,
    * deleting all records that do not correlate to a currently configured agent.
+   *
+   * OPTIMIZATION: The distinct agent names are queried first, and the scan is skipped when none of
+   * them needs this pod's attention.
    */
   private fun cleanTable(cacheTable: CacheTable, dataType: String, state: RunState) {
     val tableName = cacheTable.getName(sqlNames, dataType)
@@ -148,6 +151,38 @@ class SqlUnknownAgentCleanupAgent(
       return
     }
 
+    // OPTIMIZATION: Query only distinct agent names to identify orphaned agents
+    val agentField = cacheTable.agentColumn()
+    val agentsInDb = try {
+      jooq.selectDistinct(field(agentField))
+        .from(table(tableName))
+        .fetch()
+        .map { processRelAgentTypeValue(it.getValue(field(agentField)) as String) }
+        .toSet()
+    } catch (e: Exception) {
+      log.error("Failed to query distinct agents from '$tableName'", e)
+      state.touchedTables.add(tableName)
+      return
+    }
+
+    // Identify orphaned agents (those not in current configuration)
+    // AND filter by sharding BEFORE scanning the table.
+    // Agents of configured accounts are kept regardless of sharding: their records are never deleted,
+    // but they still have to be counted as protected below.
+    val orphanedAgents = agentsInDb
+      .filter { !state.agentTypes.contains(it) }
+      .filter {
+        belongsToConfiguredAccount(it, state.configuredAccounts) || shardingFilter.filter(CleanupStubAgent(it))
+      }
+      .toSet()
+
+    if (orphanedAgents.isEmpty()) {
+      log.debug("No orphaned agents found in '$tableName' for this pod's shard")
+      state.touchedTables.add(tableName)
+      return
+    }
+
+    // Scan the table and collect IDs from orphaned agents
     // Select fields: [id/uuid, agent/rel_agent, last_updated] - indices are 1-based in JDBC ResultSet
     val fieldsToSelect = cacheTable.fields + field("last_updated")
     val rs = jooq.select(*fieldsToSelect)
@@ -166,7 +201,7 @@ class SqlUnknownAgentCleanupAgent(
     while (rs.next()) {
       // Column 2 is "agent" (RESOURCE) or "rel_agent" (RELATIONSHIP)
       val agentType = processRelAgentTypeValue(rs.getString(2))
-      if (state.agentTypes.contains(agentType)) {
+      if (!orphanedAgents.contains(agentType)) {
         continue
       }
 
@@ -359,6 +394,12 @@ class SqlUnknownAgentCleanupAgent(
       when (this) {
         RESOURCE -> "id"
         RELATIONSHIP -> "uuid"
+      }
+
+    fun agentColumn(): String =
+      when (this) {
+        RESOURCE -> "agent"
+        RELATIONSHIP -> "rel_agent"
       }
 
     fun getName(sqlNames: SqlNames, dataType: String): String =

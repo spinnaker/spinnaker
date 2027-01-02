@@ -42,9 +42,13 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
 import java.util.concurrent.TimeUnit
+import org.jooq.ExecuteContext
+import org.jooq.ExecuteListener
 import org.jooq.SQLDialect
+import org.jooq.impl.DSL
 import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.table
+import org.jooq.impl.DefaultExecuteListenerProvider
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.springframework.beans.factory.ObjectProvider
@@ -375,6 +379,123 @@ class SqlUnknownAgentCleanupAgentTest : JUnit5Minutests {
       }
     }
 
+    context("multiple orphaned agents") {
+      deriveFixture {
+        fixture.providerAgents.addAll(listOf(testCachingAgent(), prodCachingAgent()))
+        seedDatabase(includeTestAccount = true, includeProdAccount = true)
+        fixture
+      }
+
+      test("cleans up multiple different orphaned agents in one run") {
+        val now = System.currentTimeMillis()
+        val resourceTable = defaultSqlNames().resourceTableName("instances")
+        val relTable = defaultSqlNames().relTableName("instances")
+
+        // Simulate data from multiple old agent configurations (e.g., from scaling events)
+        // Add records from "old-agent-1" and "old-agent-2" (neither currently configured)
+        listOf("old-agent-1", "old-agent-2").forEach { agentName ->
+          dslContext.insertInto(table(resourceTable))
+            .columns(
+              field("id"), field("agent"), field("application"), field("body_hash"), field("body"), field("last_updated")
+            )
+            .values(
+              "aws:instances:$agentName:us-east-1:i-orphaned",
+              agentName,
+              "myapp",
+              "",
+              "",
+              now - TimeUnit.MINUTES.toMillis(10)
+            )
+            .execute()
+
+          dslContext.insertInto(table(relTable))
+            .columns(
+              field("uuid"),
+              field("id"),
+              field("rel_id"),
+              field("rel_agent"),
+              field("rel_type"),
+              field("last_updated")
+            )
+            .values(
+              ULID().nextULID(),
+              "aws:instances:$agentName:us-east-1:i-orphaned",
+              "aws:serverGroups:myapp-$agentName:$agentName:us-east-1:myapp-v000",
+              "serverGroups:$agentName",
+              "serverGroups",
+              now - TimeUnit.MINUTES.toMillis(10)
+            )
+            .execute()
+        }
+
+        // Verify we have 4 resources and 4 relationships (2 current + 2 orphaned)
+        expectThat(selectAllResources()).hasSize(4)
+        expectThat(selectAllRels()).hasSize(4)
+
+        // Run cleanup with age threshold = 0 (delete all orphaned regardless of age)
+        val props = defaultCleanupProperties().apply { minRecordAgeSeconds = 0 }
+        subject(cleanupProperties = props).run()
+
+        // Should only have the 2 current agents' data left (prod and test)
+        val remainingResources = selectAllResources()
+        expectThat(remainingResources).hasSize(2)
+        expectThat(remainingResources.any { it.contains("prod") }).isEqualTo(true)
+        expectThat(remainingResources.any { it.contains("test") }).isEqualTo(true)
+        expectThat(remainingResources.any { it.contains("old-agent") }).isEqualTo(false)
+
+        val remainingRels = selectAllRels()
+        expectThat(remainingRels).hasSize(2)
+        expectThat(remainingRels.any { it.contains("prod") }).isEqualTo(true)
+        expectThat(remainingRels.any { it.contains("test") }).isEqualTo(true)
+        expectThat(remainingRels.any { it.contains("old-agent") }).isEqualTo(false)
+      }
+    }
+
+    // The full scan is only needed when a table holds records of agents that are not running
+    context("skipping the full table scan") {
+      deriveFixture {
+        fixture.providerAgents.add(prodCachingAgent())
+        seedDatabase(includeTestAccount = true, includeProdAccount = true)
+        fixture
+      }
+
+      test("tables without orphaned agents are not scanned") {
+        fixture.providerAgents.add(testCachingAgent())
+
+        subject().run()
+
+        expectThat(fullScans()).isEqualTo(0)
+        expectThat(selectAllResources()).hasSize(2)
+        expectThat(selectAllRels()).hasSize(2)
+      }
+
+      test("tables with only orphaned agents of other pods are not scanned") {
+        subject(shardingFilter = prodOnlyShardingFilter()).run()
+
+        expectThat(fullScans()).isEqualTo(0)
+        expectThat(selectAllResources()).hasSize(2)
+        expectThat(selectAllRels()).hasSize(2)
+      }
+
+      test("tables with orphaned agents are scanned") {
+        subject().run()
+
+        expectThat(fullScans()).isEqualTo(2)
+        expectThat(selectAllResources()).hasSize(1)
+        expectThat(selectAllRels()).hasSize(1)
+      }
+
+      test("protected records are still counted, also for accounts handled by other pods") {
+        fixture.configuredAccounts("test", "prod")
+
+        subject(shardingFilter = prodOnlyShardingFilter()).run()
+
+        expectThat(protectedRecords()).isEqualTo(2.0)
+        expectThat(selectAllResources()).hasSize(2)
+        expectThat(selectAllRels()).hasSize(2)
+      }
+    }
+
     // Operational behavior: batching, null timestamp handling, and property wiring
     context("batching, null timestamps, and wiring") {
       deriveFixture {
@@ -483,6 +604,30 @@ class SqlUnknownAgentCleanupAgentTest : JUnit5Minutests {
     val testDatabase = SqlTestUtil.initTcMysqlDatabase()
     val dslContext = testDatabase.context
 
+    private val executedSql: MutableList<String> = mutableListOf()
+
+    /** The context given to the cleanup agent, which records the queries the agent runs. */
+    private val recordingContext = DSL.using(
+      dslContext.configuration().derive(
+        DefaultExecuteListenerProvider(object : ExecuteListener {
+          override fun executeStart(ctx: ExecuteContext) {
+            ctx.sql()?.let { executedSql.add(it) }
+          }
+        })
+      )
+    )
+
+    /** last_updated is only selected by the query that reads every record of a table. */
+    fun fullScans(): Int =
+      executedSql.count { it.startsWith("select", ignoreCase = true) && it.contains("last_updated") }
+
+    fun protectedRecords(): Double =
+      registry.find("sql.cacheCleanupAgent.dataTypeRecordsProtected").counters().sumOf { it.count() }
+
+    fun prodOnlyShardingFilter() = object : ShardingFilter {
+      override fun filter(agent: Agent): Boolean = agent.agentType.startsWith("prod/")
+    }
+
     val providerAgents: MutableList<TestAgent> = mutableListOf()
     val providerRegistry: ProviderRegistry = DefaultProviderRegistry(
       listOf(TestProvider(providerAgents as Collection<CachingAgent>)),
@@ -511,7 +656,7 @@ class SqlUnknownAgentCleanupAgentTest : JUnit5Minutests {
     ): SqlUnknownAgentCleanupAgent =
       SqlUnknownAgentCleanupAgent(
         StaticObjectProvider(providerRegistry),
-        dslContext,
+        recordingContext,
         registry,
         defaultSqlNames(),
         cleanupProperties,
