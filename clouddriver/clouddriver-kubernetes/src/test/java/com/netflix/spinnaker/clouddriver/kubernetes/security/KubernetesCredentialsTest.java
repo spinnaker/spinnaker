@@ -23,6 +23,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -251,6 +253,86 @@ final class KubernetesCredentialsTest {
 
     assertThat(status.getFailed().isState()).isTrue();
     assertThat(status.getFailed().getMessage()).isEqualTo("invalid spec");
+  }
+
+  private static KubernetesManifest crdManifest(String kind, String plural) {
+    return yamlManifest(
+        "apiVersion: apiextensions.k8s.io/v1\n"
+            + "kind: CustomResourceDefinition\n"
+            + ("metadata: {name: " + plural + ".example.com}\n")
+            + "spec:\n"
+            + "  group: example.com\n"
+            + "  scope: Namespaced\n"
+            + ("  names: {kind: " + kind + ", plural: " + plural + "}\n")
+            + "  versions: [{name: v1, served: true, storage: true}]\n");
+  }
+
+  /** Credentials that know about the built-in kinds and check whether each kind is readable. */
+  private KubernetesCredentials credentialsWithBuiltInKinds(KubectlJobExecutor jobExecutor) {
+    ManagedAccount managedAccount = new ManagedAccount();
+    managedAccount.setName(ACCOUNT_NAME);
+    managedAccount.setNamespaces(ImmutableList.of(NAMESPACE));
+    GlobalResourcePropertyRegistry globalResourcePropertyRegistry =
+        new GlobalResourcePropertyRegistry(
+            ImmutableList.of(),
+            new KubernetesUnregisteredCustomResourceHandler(
+                CustomResourceStatusEvaluator.disabled()));
+    return new KubernetesCredentials.Factory(
+            new SimpleMeterRegistry(),
+            new KubernetesNamerRegistry(ImmutableList.of(new KubernetesManifestNamer())),
+            jobExecutor,
+            new ConfigFileService(new CloudConfigResourceService()),
+            new AccountResourcePropertyRegistry.Factory(globalResourcePropertyRegistry),
+            new KubernetesKindRegistry.Factory(new GlobalKubernetesKindRegistry()),
+            new KubernetesSpinnakerKindMap(ImmutableList.of()),
+            globalResourcePropertyRegistry,
+            CustomResourceStatusEvaluator.disabled())
+        .build(managedAccount);
+  }
+
+  @Test
+  void globalKindsOutsideTheFilterAreNotProbed() {
+    KubectlJobExecutor jobExecutor = mock(KubectlJobExecutor.class);
+    when(jobExecutor.list(any(), any(), any(), any())).thenReturn(ImmutableList.of());
+    KubernetesCredentials credentials = credentialsWithBuiltInKinds(jobExecutor);
+
+    assertThat(credentials.getGlobalKinds(ImmutableList.of(KubernetesKind.DEPLOYMENT)))
+        .containsExactly(KubernetesKind.DEPLOYMENT);
+
+    verify(jobExecutor)
+        .list(any(), eq(ImmutableList.of(KubernetesKind.DEPLOYMENT)), eq(NAMESPACE), any());
+    verify(jobExecutor, never())
+        .list(any(), eq(ImmutableList.of(KubernetesKind.POD)), any(), any());
+  }
+
+  @Test
+  void globalKindsAreNotFilteredByANullOrEmptyFilter() {
+    KubectlJobExecutor jobExecutor = mock(KubectlJobExecutor.class);
+    when(jobExecutor.list(any(), any(), any(), any())).thenReturn(ImmutableList.of());
+    KubernetesCredentials credentials = credentialsWithBuiltInKinds(jobExecutor);
+
+    ImmutableList<KubernetesKind> unfiltered = credentials.getGlobalKinds();
+
+    assertThat(unfiltered).contains(KubernetesKind.DEPLOYMENT, KubernetesKind.POD);
+    assertThat(credentials.getGlobalKinds(null)).isEqualTo(unfiltered);
+    assertThat(credentials.getGlobalKinds(ImmutableList.of())).isEqualTo(unfiltered);
+  }
+
+  @Test
+  void crdsOutsideTheFilterAreNotProbed() {
+    KubernetesKind gadget = KubernetesKind.fromString("Gadget.example.com");
+    KubectlJobExecutor jobExecutor = mock(KubectlJobExecutor.class);
+    when(jobExecutor.list(any(), any(), any(), any())).thenReturn(ImmutableList.of());
+    when(jobExecutor.list(
+            any(), eq(ImmutableList.of(KubernetesKind.CUSTOM_RESOURCE_DEFINITION)), any(), any()))
+        .thenReturn(
+            ImmutableList.of(crdManifest("Widget", "widgets"), crdManifest("Gadget", "gadgets")));
+    KubernetesCredentials credentials = credentialsWithBuiltInKinds(jobExecutor);
+
+    assertThat(credentials.getCrds(ImmutableList.of(WIDGET))).containsExactly(WIDGET);
+    verify(jobExecutor, never()).list(any(), eq(ImmutableList.of(gadget)), any(), any());
+
+    assertThat(credentials.getCrds()).containsExactlyInAnyOrder(WIDGET, gadget);
   }
 
   private KubernetesManifest getManifest() {

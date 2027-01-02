@@ -71,6 +71,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import lombok.EqualsAndHashCode;
@@ -329,9 +330,22 @@ public class KubernetesCredentials {
 
   @Nonnull
   public ImmutableList<KubernetesKind> getGlobalKinds() {
-    return kindRegistry.getGlobalKinds().stream()
-        .filter(this::isValidKind)
-        .collect(toImmutableList());
+    return getGlobalKinds(null);
+  }
+
+  /**
+   * Returns global kinds that are valid and readable. When {@code cacheKindsFilter} is non-null and
+   * non-empty, only kinds in the filter are considered, which avoids a permission check against the
+   * cluster for kinds that will not be cached.
+   */
+  @Nonnull
+  public ImmutableList<KubernetesKind> getGlobalKinds(
+      @Nullable Collection<KubernetesKind> cacheKindsFilter) {
+    Stream<KubernetesKind> stream = kindRegistry.getGlobalKinds().stream();
+    if (cacheKindsFilter != null && !cacheKindsFilter.isEmpty()) {
+      stream = stream.filter(cacheKindsFilter::contains);
+    }
+    return stream.filter(this::isValidKind).collect(toImmutableList());
   }
 
   @Nonnull
@@ -341,7 +355,22 @@ public class KubernetesCredentials {
 
   @Nonnull
   public ImmutableList<KubernetesKind> getCrds() {
-    return crdSupplier.get().keySet().stream().filter(this::isValidKind).collect(toImmutableList());
+    return getCrds(null);
+  }
+
+  /**
+   * Returns CRD kinds that are valid and readable. When {@code cacheKindsFilter} is non-null and
+   * non-empty, only kinds in the filter are considered, which avoids a permission check against the
+   * cluster for kinds that will not be cached.
+   */
+  @Nonnull
+  public ImmutableList<KubernetesKind> getCrds(
+      @Nullable Collection<KubernetesKind> cacheKindsFilter) {
+    Stream<KubernetesKind> stream = crdSupplier.get().keySet().stream();
+    if (cacheKindsFilter != null && !cacheKindsFilter.isEmpty()) {
+      stream = stream.filter(cacheKindsFilter::contains);
+    }
+    return stream.filter(this::isValidKind).collect(toImmutableList());
   }
 
   @Nonnull

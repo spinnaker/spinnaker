@@ -132,6 +132,23 @@ public abstract class KubernetesCachingAgent
   protected abstract List<KubernetesKind> primaryKinds();
 
   /**
+   * Returns the configured {@code cacheKinds} when they are set and {@code cacheAll} is false;
+   * otherwise null, meaning no filter. Used to avoid permission checks for kinds that will not be
+   * cached.
+   */
+  @Nullable
+  protected List<KubernetesKind> getCacheKindsFilter() {
+    if (configurationProperties.getCache().isCacheAll()) {
+      return null;
+    }
+    List<String> cacheKinds = configurationProperties.getCache().getCacheKinds();
+    if (cacheKinds == null || cacheKinds.isEmpty()) {
+      return null;
+    }
+    return cacheKinds.stream().map(KubernetesKind::fromString).collect(Collectors.toList());
+  }
+
+  /**
    * Filters the list of kinds returned from primaryKinds according to configuration.
    *
    * @return filtered list of primaryKinds.

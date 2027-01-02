@@ -73,6 +73,6 @@ public class KubernetesUnregisteredCustomResourceCachingAgent extends Kubernetes
 
   @Override
   protected ImmutableList<KubernetesKind> primaryKinds() {
-    return credentials.getCrds();
+    return credentials.getCrds(getCacheKindsFilter());
   }
 }

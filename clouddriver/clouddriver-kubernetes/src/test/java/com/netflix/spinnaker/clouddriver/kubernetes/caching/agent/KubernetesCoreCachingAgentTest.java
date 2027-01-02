@@ -144,7 +144,7 @@ final class KubernetesCoreCachingAgentTest {
   private static KubernetesCredentials mockKubernetesCredentials(
       String deploymentName, boolean includeDeployment) {
     KubernetesCredentials credentials = mock(KubernetesCredentials.class);
-    when(credentials.getGlobalKinds()).thenReturn(kindProperties.keySet().asList());
+    when(credentials.getGlobalKinds(any())).thenReturn(kindProperties.keySet().asList());
     when(credentials.getKindProperties(any(KubernetesKind.class)))
         .thenAnswer(invocation -> kindProperties.get(invocation.getArgument(0)));
     when(credentials.getDeclaredNamespaces()).thenReturn(ImmutableList.of(NAMESPACE1, NAMESPACE2));
@@ -386,6 +386,48 @@ final class KubernetesCoreCachingAgentTest {
   }
 
   /**
+   * Same as above, but with {@code cacheKinds} limited to a kind that has no live resources, so
+   * that nothing at all is listed. The kind must still be reported with an empty entry, or its
+   * stale rows are never evicted.
+   */
+  @Test
+  public void loadDataReportsConfiguredCacheKindWhenNothingIsListed() {
+    KubernetesConfigurationProperties configurationProperties =
+        new KubernetesConfigurationProperties();
+    configurationProperties.getCache().setCacheAll(false);
+    configurationProperties.getCache().setCacheKinds(List.of(DEPLOYMENT_KIND));
+
+    KubernetesNamedAccountCredentials namedAccountCredentials =
+        getNamedAccountCredentials(DEPLOYMENT_NAME, /* includeDeployment= */ false);
+    KubernetesCoreCachingAgent cachingAgent =
+        createCachingAgents(namedAccountCredentials, 1, configurationProperties).asList().get(0);
+
+    CacheResult result = cachingAgent.loadData(new DefaultProviderCache(new InMemoryCache()));
+
+    assertThat(result.getCacheResults()).containsOnlyKeys(DEPLOYMENT_KIND);
+    assertThat(result.getCacheResults().get(DEPLOYMENT_KIND)).isEmpty();
+  }
+
+  @Test
+  public void cacheKindsFilterIsOnlySetWhenCacheKindsApply() {
+    KubernetesConfigurationProperties configurationProperties =
+        new KubernetesConfigurationProperties();
+    KubernetesCoreCachingAgent cachingAgent =
+        createCachingAgents(getNamedAccountCredentials(), 1, configurationProperties)
+            .asList()
+            .get(0);
+
+    configurationProperties.getCache().setCacheAll(false);
+    assertThat(cachingAgent.getCacheKindsFilter()).isNull();
+
+    configurationProperties.getCache().setCacheKinds(List.of(DEPLOYMENT_KIND));
+    assertThat(cachingAgent.getCacheKindsFilter()).containsExactly(KubernetesKind.DEPLOYMENT);
+
+    configurationProperties.getCache().setCacheAll(true);
+    assertThat(cachingAgent.getCacheKindsFilter()).isNull();
+  }
+
+  /**
    * Regression test for a follow-up gap: a kind absent from a cycle's listing because kubectl hit a
    * permission ("forbidden") error looks identical, from loadPrimaryResourceList's perspective, to
    * that kind genuinely having zero live resources. If treated the same as a real empty kind, the
@@ -404,7 +446,7 @@ final class KubernetesCoreCachingAgentTest {
     configurationProperties.getCache().setCacheAll(true);
 
     KubernetesCredentials credentials = mock(KubernetesCredentials.class);
-    when(credentials.getGlobalKinds()).thenReturn(kindProperties.keySet().asList());
+    when(credentials.getGlobalKinds(any())).thenReturn(kindProperties.keySet().asList());
     when(credentials.getKindProperties(any(KubernetesKind.class)))
         .thenAnswer(invocation -> kindProperties.get(invocation.getArgument(0)));
     when(credentials.getDeclaredNamespaces()).thenReturn(ImmutableList.of(NAMESPACE1, NAMESPACE2));

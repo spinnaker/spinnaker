@@ -149,7 +149,7 @@ class KubernetesCachingAgentSqlIntegrationTest {
             KubernetesKindProperties.create(KubernetesKind.DEPLOYMENT, true));
 
     KubernetesCredentials credentials = mock(KubernetesCredentials.class);
-    when(credentials.getGlobalKinds()).thenReturn(kindProperties.keySet().asList());
+    when(credentials.getGlobalKinds(any())).thenReturn(kindProperties.keySet().asList());
     when(credentials.getKindProperties(any(KubernetesKind.class)))
         .thenAnswer(invocation -> kindProperties.get(invocation.getArgument(0)));
     when(credentials.getDeclaredNamespaces()).thenReturn(ImmutableList.of(NAMESPACE));
