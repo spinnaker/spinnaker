@@ -1,6 +1,6 @@
 import classNames from 'classnames';
 import DOMPurify from 'dompurify';
-import { clone, find, flatten, forOwn, groupBy, max, maxBy, sortBy, sum, sumBy, uniq } from 'lodash';
+import { clone, flatten, forOwn, groupBy, max, maxBy, sortBy, sum, sumBy, uniq } from 'lodash';
 import { Debounce, Throttle } from 'lodash-decorators';
 import React from 'react';
 import type { Subscription } from 'rxjs';
@@ -86,9 +86,11 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
   private graphStatusHash: string;
   private graphStructure: string;
   private graphVerticalPadding = 11;
+  private labelHeights = new Map<string, number>();
   private lastElementWidth = 0;
   private layoutRetryFrame: number | null = null;
   private layoutRetryCount = 0;
+  private maxCachedLabelHeights = 5000;
   private maxLayoutRetries = 10;
   private minExecutionGraphHeight = 40;
   private minLabelWidth = 100;
@@ -207,8 +209,9 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
   }
 
   /**
-   * Sets phases and adds children/parents to nodes
-   * Probably blows the stack if circular dependencies exist, maybe not
+   * Sets phases and adds children/parents to nodes. Each pass resolves the nodes whose parents all have phases, so
+   * stages listed before their parents take more passes. Stages that depend on each other are placed after their
+   * placed parents instead of looping forever.
    */
   private applyPhasesAndLink(
     props: IPipelineGraphProps,
@@ -216,95 +219,118 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
     newState: IPipelineGraphState,
   ): IPipelineGraphNode[][] {
     nodes = nodes || this.createNodes(props);
-    let allPhasesResolved = true;
+    const nodesById = new Map<string | number, IPipelineGraphNode>();
     nodes.forEach((node) => {
-      let phaseResolvable = true;
-      let phase = 0;
-      if (!node.parentIds.length) {
-        node.phase = phase;
-      } else {
-        node.parentIds.forEach((parentId) => {
-          const parent = find(nodes, { id: parentId });
-          if (parent && parent.phase !== undefined) {
-            phase = Math.max(phase, parent.phase);
-            parent.children.push(node);
-            node.parents.push(parent);
-          } else {
-            phaseResolvable = false;
-          }
-        });
-        if (phaseResolvable) {
-          node.phase = phase + 1;
-        } else {
-          allPhasesResolved = false;
-        }
+      if (!nodesById.has(node.id)) {
+        nodesById.set(node.id, node);
       }
     });
-    if (!allPhasesResolved) {
-      return this.applyPhasesAndLink(props, nodes, newState);
-    } else {
-      const highestPhaseNode = maxBy(nodes, 'phase');
-      newState.phaseCount = highestPhaseNode ? highestPhaseNode.phase : 0;
-      if (newState.phaseCount > 6) {
-        newState.nodeRadius = 6;
-        newState.labelOffsetX = newState.nodeRadius + 3;
-        newState.labelOffsetY = 15;
-      }
-      const groupedNodes: IPipelineGraphNode[][] = [];
-      nodes.forEach((node: IPipelineGraphNode) => {
-        node.children = uniq(node.children);
-        node.parents = uniq(node.parents);
-        node.leaf = node.children.length === 0;
-      });
-      nodes.forEach((node) => (node.lastPhase = this.getLastPhase(node)));
-
-      // Collision minimization "Algorithm"
-      const grouped = groupBy(nodes, 'phase');
-      forOwn(grouped, (group: IPipelineGraphNode[], phase: any) => {
-        const sortedPhase = sortBy(
-          group,
-          // farthest, highest parent, e.g. phase 1 always before phase 2, row 1 always before row 2
-          (node: IPipelineGraphNode) => {
-            if (node.parents.length) {
-              const parents = sortBy(
-                node.parents,
-                (parent: IPipelineGraphNode) => 1 - parent.phase,
-                (parent: IPipelineGraphNode) => parent.row,
-              );
-              const firstParent = parents[0];
-              return firstParent.phase * 100 + firstParent.row;
+    // Nodes placed although a parent is missing or depends on them
+    const forced = new Set<IPipelineGraphNode>();
+    let allPhasesResolved = false;
+    let resolvedCount = 0;
+    while (!allPhasesResolved) {
+      allPhasesResolved = true;
+      nodes.forEach((node) => {
+        let phaseResolvable = true;
+        let phase = 0;
+        if (!node.parentIds.length) {
+          node.phase = phase;
+        } else {
+          node.parentIds.forEach((parentId) => {
+            const parent = nodesById.get(parentId);
+            if (parent && parent.phase !== undefined) {
+              phase = Math.max(phase, parent.phase);
+              parent.children.push(node);
+              node.parents.push(parent);
+            } else {
+              phaseResolvable = false;
             }
-            return 0;
-          },
-          (node: IPipelineGraphNode) => (node.graphRowOverride ? node.graphRowOverride : 1000),
-          // same highest parent, prefer farthest last node
-          (node: IPipelineGraphNode) => 1 - node.lastPhase,
-          // same highest parent, prefer fewer terminal children if any
-          (node: IPipelineGraphNode) => node.children.filter((child) => !child.children.length).length || 100,
-          // same highest parent, same number of terminal children, prefer fewer parents
-          (node: IPipelineGraphNode) => node.parents.length,
-          // same highest parent, same number of terminal children and parents
-          (node: IPipelineGraphNode) => 1 - node.children.length,
-          // same number of children, so sort by number of grandchildren (more first)
-          (node: IPipelineGraphNode) => 1 - sumBy(node.children, (child: IPipelineGraphNode) => child.children.length),
-          // great, same number of grandchildren, how about by nearest children, alphabetically by name, why not
-          (node: IPipelineGraphNode) =>
-            sortBy(node.children, 'phase')
-              .map((child: IPipelineGraphNode) => [child.phase - node.phase, child.name].join('-'))
-              .join(':'),
-          // if `id` is a number (or a string that maps to a number), sort above ids that are strings.
-          (node: IPipelineGraphNode) => (Number.isNaN(Number(node.id)) ? Number.MAX_SAFE_INTEGER : Number(node.id)),
-          // if `id` is a string.
-          ['id'],
-        );
-        sortedPhase.forEach((node: IPipelineGraphNode, index: number) => {
-          node.row = index;
-        });
-        groupedNodes[phase] = sortedPhase;
+          });
+          if (phaseResolvable) {
+            node.phase = phase + 1;
+          } else if (!forced.has(node)) {
+            allPhasesResolved = false;
+          }
+        }
       });
-      this.fixOverlaps(groupedNodes);
-      return groupedNodes;
+      const previousResolvedCount = resolvedCount;
+      resolvedCount = nodes.filter((node) => node.phase !== undefined).length;
+      if (!allPhasesResolved && resolvedCount === previousResolvedCount) {
+        // No further pass can place these, so put each after its placed parents
+        const unplaced = nodes.filter((node) => node.phase === undefined);
+        if (!unplaced.length) {
+          break;
+        }
+        unplaced.forEach((node) => {
+          const placedParents = node.parents.filter((parent) => parent.phase !== undefined);
+          node.phase = placedParents.length ? Math.max(...placedParents.map((parent) => parent.phase)) + 1 : 0;
+          forced.add(node);
+        });
+        resolvedCount = nodes.length;
+      }
     }
+    const highestPhaseNode = maxBy(nodes, 'phase');
+    newState.phaseCount = highestPhaseNode ? highestPhaseNode.phase : 0;
+    if (newState.phaseCount > 6) {
+      newState.nodeRadius = 6;
+      newState.labelOffsetX = newState.nodeRadius + 3;
+      newState.labelOffsetY = 15;
+    }
+    const groupedNodes: IPipelineGraphNode[][] = [];
+    nodes.forEach((node: IPipelineGraphNode) => {
+      node.children = uniq(node.children);
+      node.parents = uniq(node.parents);
+      node.leaf = node.children.length === 0;
+    });
+    nodes.forEach((node) => (node.lastPhase = this.getLastPhase(node)));
+
+    // Collision minimization "Algorithm"
+    const grouped = groupBy(nodes, 'phase');
+    forOwn(grouped, (group: IPipelineGraphNode[], phase: any) => {
+      const sortedPhase = sortBy(
+        group,
+        // farthest, highest parent, e.g. phase 1 always before phase 2, row 1 always before row 2
+        (node: IPipelineGraphNode) => {
+          if (node.parents.length) {
+            const parents = sortBy(
+              node.parents,
+              (parent: IPipelineGraphNode) => 1 - parent.phase,
+              (parent: IPipelineGraphNode) => parent.row,
+            );
+            const firstParent = parents[0];
+            return firstParent.phase * 100 + firstParent.row;
+          }
+          return 0;
+        },
+        (node: IPipelineGraphNode) => (node.graphRowOverride ? node.graphRowOverride : 1000),
+        // same highest parent, prefer farthest last node
+        (node: IPipelineGraphNode) => 1 - node.lastPhase,
+        // same highest parent, prefer fewer terminal children if any
+        (node: IPipelineGraphNode) => node.children.filter((child) => !child.children.length).length || 100,
+        // same highest parent, same number of terminal children, prefer fewer parents
+        (node: IPipelineGraphNode) => node.parents.length,
+        // same highest parent, same number of terminal children and parents
+        (node: IPipelineGraphNode) => 1 - node.children.length,
+        // same number of children, so sort by number of grandchildren (more first)
+        (node: IPipelineGraphNode) => 1 - sumBy(node.children, (child: IPipelineGraphNode) => child.children.length),
+        // great, same number of grandchildren, how about by nearest children, alphabetically by name, why not
+        (node: IPipelineGraphNode) =>
+          sortBy(node.children, 'phase')
+            .map((child: IPipelineGraphNode) => [child.phase - node.phase, child.name].join('-'))
+            .join(':'),
+        // if `id` is a number (or a string that maps to a number), sort above ids that are strings.
+        (node: IPipelineGraphNode) => (Number.isNaN(Number(node.id)) ? Number.MAX_SAFE_INTEGER : Number(node.id)),
+        // if `id` is a string.
+        ['id'],
+      );
+      sortedPhase.forEach((node: IPipelineGraphNode, index: number) => {
+        node.row = index;
+      });
+      groupedNodes[phase] = sortedPhase;
+    });
+    this.fixOverlaps(groupedNodes);
+    return groupedNodes;
   }
 
   // if any nodes in the same row as a parent node, but not in the immediately preceding phase, inject placeholder nodes
@@ -375,24 +401,47 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
     }
   }
 
+  // Label heights depend only on the label and the width, so each label is measured once per width. Every label
+  // is added to the placeholder before any is measured, so the browser lays out the page once rather than per label.
   private applyNodeHeights(groupedNodes: IPipelineGraphNode[][], newState: IPipelineGraphState): void {
     const placeholderNode = this.element?.querySelector<HTMLElement>('g.placeholder div');
     if (placeholderNode) {
       setContentWidth(placeholderNode, newState.maxLabelWidth);
     }
-    let graphHeight = 0;
+    const unmeasured = new Map<string, { html: string; nodes: IPipelineGraphNode[] }>();
     groupedNodes.forEach((nodes: IPipelineGraphNode[]) => {
       nodes.forEach((node) => {
         const extraLines = node.extraLabelLines ? '<div>x</div>'.repeat(node.extraLabelLines) : '';
-        let labelHeight = 0;
-        if (placeholderNode) {
-          placeholderNode.innerHTML = `<a href>${DOMPurify.sanitize(node.name)}${extraLines}</a>`;
-          labelHeight = contentSize(placeholderNode, 'height');
+        const html = `<a href>${DOMPurify.sanitize(node.name)}${extraLines}</a>`;
+        const key = `${newState.maxLabelWidth}:${html}`;
+        if (this.labelHeights.has(key)) {
+          node.height = this.labelHeights.get(key) + this.rowPadding;
+        } else if (unmeasured.has(key)) {
+          unmeasured.get(key).nodes.push(node);
+        } else {
+          unmeasured.set(key, { html, nodes: [node] });
         }
-        node.height = labelHeight + this.rowPadding;
       });
-      graphHeight = Math.max(sumBy(nodes, 'height'), graphHeight);
     });
+    if (unmeasured.size) {
+      if (this.labelHeights.size + unmeasured.size > this.maxCachedLabelHeights) {
+        this.labelHeights.clear();
+      }
+      const labels = Array.from(unmeasured.entries());
+      if (placeholderNode) {
+        // Each label in its own block, which is as tall as the placeholder would be with that label alone
+        placeholderNode.innerHTML = labels.map(([, { html }]) => `<div>${html}</div>`).join('');
+      }
+      const measurers = placeholderNode ? Array.from(placeholderNode.children) : [];
+      labels.forEach(([key, { nodes }], index) => {
+        const measurer = measurers[index] as HTMLElement;
+        const labelHeight = measurer ? contentSize(measurer, 'height') : 0;
+        if (measurer) {
+          this.labelHeights.set(key, labelHeight);
+        }
+        nodes.forEach((node) => (node.height = labelHeight + this.rowPadding));
+      });
+    }
     if (placeholderNode) {
       placeholderNode.textContent = '';
     }
@@ -483,9 +532,14 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
       newState.showGraph = true;
     } else {
       newState = { allNodes: this.state.allNodes } as IPipelineGraphState;
-      const updatedNames = new Map(nodes.map((node) => [node.id, node.name]));
+      const updatedNodes = new Map(nodes.map((node) => [node.id, node]));
       newState.allNodes.forEach((node) => {
-        node.name = updatedNames.get(node.id) ?? node.name;
+        const updated = updatedNodes.get(node.id);
+        if (updated) {
+          node.name = updated.name ?? node.name;
+          node.hasWarnings = updated.hasWarnings;
+          node.warnings = updated.warnings;
+        }
         this.resetLinks(props, node);
       });
       newState.showGraph = true;
@@ -523,7 +577,13 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
     this.observeElementResize();
     this.validationSubscription = PipelineConfigValidator.subscribe((validations) => {
       this.pipelineValidations = validations;
-      this.updateGraph(this.props);
+      // Warnings do not move nodes, so the layout is kept unless the stages changed
+      const statesOnly =
+        !!this.props.pipeline &&
+        this.state.showGraph &&
+        this.state.allNodes.length > 0 &&
+        this.getGraphStructure(this.props.pipeline) === this.graphStructure;
+      this.updateGraph(this.props, false, statesOnly);
     });
     this.updateGraph(this.props);
   }
