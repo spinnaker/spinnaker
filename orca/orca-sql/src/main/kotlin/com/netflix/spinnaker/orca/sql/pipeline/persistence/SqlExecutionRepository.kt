@@ -76,6 +76,7 @@ import org.jooq.impl.DSL.now
 import org.jooq.impl.DSL.table
 import org.jooq.impl.DSL.timestampSub
 import org.jooq.impl.DSL.value
+import org.jooq.impl.DSL.`when`
 import org.slf4j.LoggerFactory
 import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource
 import io.reactivex.rxjava3.core.Observable
@@ -129,7 +130,8 @@ class SqlExecutionRepository(
   private val compressionProperties: ExecutionCompressionProperties,
   private val pipelineRefEnabled: Boolean,
   private val dataSource: DataSource,
-  private val enforceForeignPartition: Boolean = true
+  private val enforceForeignPartition: Boolean = true,
+  private val stageUpdatedAtOnChangeOnly: Boolean = false
 ) : ExecutionRepository, ExecutionStatisticsRepository {
   companion object {
     val ulid = SpinULID(SecureRandom())
@@ -1211,9 +1213,25 @@ class SqlExecutionRepository(
       field("body") to body
     )
 
+    val status = stage.status.toString()
+    val compressed = compressionProperties.isWriteEnabled() && body.length > compressionProperties.bodyCompressionThreshold
+    val updatedAt: Any = if (stageUpdatedAtOnChangeOnly && compressed) {
+      // Qualified with the table name, because jOOQ also gives the inserted row an alias, which makes
+      // bare column names ambiguous.
+      `when`(
+        field("{0}.status", String::class.java, stageTable).eq(status)
+          .and(field("{0}.body", String::class.java, stageTable).eq("")),
+        field("{0}.updated_at", Long::class.java, stageTable)
+      ).otherwise(currentTimeMillis())
+    } else {
+      currentTimeMillis()
+    }
+
+    // MySQL applies ON DUPLICATE KEY UPDATE assignments left to right, so updated_at has to come
+    // before status and body or it would be compared against the values just written.
     val updatePairs = mapOf(
-      field("status") to stage.status.toString(),
-      field("updated_at") to currentTimeMillis(),
+      field("updated_at") to updatedAt,
+      field("status") to status,
       field("body") to body
     )
 

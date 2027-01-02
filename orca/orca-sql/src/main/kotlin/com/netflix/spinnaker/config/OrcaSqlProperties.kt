@@ -26,6 +26,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties
  *   always rejected for foreign executions. Keep this enabled when multiple Orca partitions share
  *   a database without interlink; disable it to skip the partition lookup when all executions are
  *   local.
+ * @param stageUpdatedAtOnChangeOnly When true, a stage whose body is stored compressed only advances
+ *   its updated_at when its status changes. Its row stores an empty body, so rewriting it without a
+ *   status change leaves the row identical; MySQL then skips the write and generates no undo for
+ *   purge to clean up. Stages with inline bodies are unaffected. Only orca-peering reads stage
+ *   updated_at, so leave this off when peering is in use.
  */
 @ConfigurationProperties("sql")
 class OrcaSqlProperties {
@@ -33,4 +38,5 @@ class OrcaSqlProperties {
   var batchReadSize: Int = 10
   var stageReadSize: Int = 200
   var enforceForeignPartition: Boolean = true
+  var stageUpdatedAtOnChangeOnly: Boolean = false
 }

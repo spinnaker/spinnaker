@@ -92,7 +92,8 @@ class SqlConfiguration {
       compressionProperties = compressionProperties,
       pipelineRefEnabled = pipelineRefProperties.enabled,
       dataSource = dataSource,
-      enforceForeignPartition = orcaSqlProperties.enforceForeignPartition
+      enforceForeignPartition = orcaSqlProperties.enforceForeignPartition,
+      stageUpdatedAtOnChangeOnly = orcaSqlProperties.stageUpdatedAtOnChangeOnly
     ).let {
       InstrumentedProxy.proxy(registry, it, "sql.executions", mapOf(Pair("repository", "primary"))) as ExecutionRepository
     }
@@ -121,7 +122,8 @@ class SqlConfiguration {
       compressionProperties = compressionProperties,
       pipelineRefEnabled = pipelineRefProperties.enabled,
       dataSource = dataSource,
-      enforceForeignPartition = orcaSqlProperties.enforceForeignPartition
+      enforceForeignPartition = orcaSqlProperties.enforceForeignPartition,
+      stageUpdatedAtOnChangeOnly = orcaSqlProperties.stageUpdatedAtOnChangeOnly
     ).let {
       InstrumentedProxy.proxy(registry, it, "sql.executions", mapOf(Pair("repository", "secondary"))) as ExecutionRepository
     }
