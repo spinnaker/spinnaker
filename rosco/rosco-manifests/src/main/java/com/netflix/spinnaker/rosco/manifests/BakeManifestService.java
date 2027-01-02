@@ -21,17 +21,27 @@ import com.netflix.spinnaker.rosco.api.BakeStatus;
 import com.netflix.spinnaker.rosco.jobs.BakeRecipe;
 import com.netflix.spinnaker.rosco.jobs.JobExecutor;
 import com.netflix.spinnaker.rosco.jobs.JobRequest;
+import com.netflix.spinnaker.rosco.manifests.config.RoscoManifestConfigurationProperties;
 import com.netflix.spinnaker.security.AuthenticatedRequest;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 public abstract class BakeManifestService<T extends BakeManifestRequest> {
   private final JobExecutor jobExecutor;
+  private final MeterRegistry registry;
+  private final RoscoManifestConfigurationProperties manifestProperties;
 
-  public BakeManifestService(JobExecutor jobExecutor) {
+  public BakeManifestService(
+      JobExecutor jobExecutor,
+      MeterRegistry registry,
+      RoscoManifestConfigurationProperties manifestProperties) {
     this.jobExecutor = jobExecutor;
+    this.registry = registry;
+    this.manifestProperties = manifestProperties;
   }
 
   public abstract Artifact bake(T bakeManifestRequest) throws IOException;
@@ -40,30 +50,49 @@ public abstract class BakeManifestService<T extends BakeManifestRequest> {
 
   public abstract boolean handles(String type);
 
-  protected String doBake(BakeRecipe recipe) {
-    var jobRequest =
-        new JobRequest(
-            recipe.getCommand(),
-            new ArrayList<>(),
-            UUID.randomUUID().toString(),
-            AuthenticatedRequest.getSpinnakerExecutionId().orElse(null),
-            false,
-            recipe.getEnv() != null ? recipe.getEnv() : Map.of());
+  /** Short identifier for the renderer (e.g. "helm", "kustomize") used in metrics. */
+  public abstract String getType();
 
-    String jobId = jobExecutor.startJob(jobRequest);
-    BakeStatus bakeStatus = jobExecutor.updateJob(jobId);
-    while (bakeStatus == null || bakeStatus.getState() == BakeStatus.State.RUNNING) {
-      try {
-        Thread.sleep(1000);
-      } catch (InterruptedException ie) {
-        jobExecutor.cancelJob(jobId);
-        Thread.currentThread().interrupt();
+  protected String doBake(BakeRecipe recipe) {
+    String rendererType = getType();
+    long startMs = registry.config().clock().wallTime();
+    boolean success = false;
+    try {
+      var jobRequest =
+          new JobRequest(
+              recipe.getCommand(),
+              new ArrayList<>(),
+              UUID.randomUUID().toString(),
+              AuthenticatedRequest.getSpinnakerExecutionId().orElse(null),
+              false,
+              recipe.getEnv() != null ? recipe.getEnv() : Map.of());
+
+      String jobId = jobExecutor.startJob(jobRequest);
+      BakeStatus bakeStatus = jobExecutor.updateJob(jobId);
+      while (bakeStatus == null || bakeStatus.getState() == BakeStatus.State.RUNNING) {
+        try {
+          Thread.sleep(manifestProperties.getPollIntervalMs());
+        } catch (InterruptedException ie) {
+          jobExecutor.cancelJob(jobId);
+          Thread.currentThread().interrupt();
+        }
+        bakeStatus = jobExecutor.updateJob(jobId);
       }
-      bakeStatus = jobExecutor.updateJob(jobId);
+      if (bakeStatus.getResult() != BakeStatus.Result.SUCCESS) {
+        throw new IllegalStateException("Bake failed: " + bakeStatus.getLogsContent());
+      }
+      success = true;
+      return bakeStatus.getOutputContent();
+    } finally {
+      long durationMs = registry.config().clock().wallTime() - startMs;
+      registry
+          .timer(
+              "manifestBakeSubprocess",
+              "type",
+              rendererType.toLowerCase(),
+              "status",
+              success ? "success" : "failure")
+          .record(durationMs, TimeUnit.MILLISECONDS);
     }
-    if (bakeStatus.getResult() != BakeStatus.Result.SUCCESS) {
-      throw new IllegalStateException("Bake failed: " + bakeStatus.getLogsContent());
-    }
-    return bakeStatus.getOutputContent();
   }
 }

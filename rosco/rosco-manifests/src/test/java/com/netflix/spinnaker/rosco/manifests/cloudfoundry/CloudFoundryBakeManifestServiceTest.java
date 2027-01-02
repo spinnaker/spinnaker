@@ -26,6 +26,9 @@ import com.google.common.collect.ImmutableList;
 import com.netflix.spinnaker.kork.artifacts.model.Artifact;
 import com.netflix.spinnaker.rosco.jobs.JobExecutor;
 import com.netflix.spinnaker.rosco.manifests.ArtifactDownloader;
+import com.netflix.spinnaker.rosco.manifests.config.RoscoManifestConfigurationProperties;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -36,8 +39,12 @@ public class CloudFoundryBakeManifestServiceTest {
 
   private ArtifactDownloader artifactDownloader = mock(ArtifactDownloader.class);
   private JobExecutor jobExecutor = mock(JobExecutor.class);
+  private MeterRegistry registry = new SimpleMeterRegistry();
+  private RoscoManifestConfigurationProperties manifestProperties =
+      new RoscoManifestConfigurationProperties();
   private CloudFoundryBakeManifestService cloudFoundryBakeManifestService =
-      new CloudFoundryBakeManifestService(jobExecutor, artifactDownloader);
+      new CloudFoundryBakeManifestService(
+          jobExecutor, registry, manifestProperties, artifactDownloader);
 
   @Test
   public void shouldResolveManifestWithSimpleVars() throws IOException {

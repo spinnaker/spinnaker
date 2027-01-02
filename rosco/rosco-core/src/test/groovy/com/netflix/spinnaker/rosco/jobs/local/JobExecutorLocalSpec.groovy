@@ -3,10 +3,15 @@ package com.netflix.spinnaker.rosco.jobs.local
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import com.netflix.spinnaker.rosco.api.BakeStatus
 import com.netflix.spinnaker.rosco.jobs.JobRequest
+import com.netflix.spinnaker.rosco.jobs.config.LocalJobConfigurationProperties
 import com.netflix.spinnaker.rosco.providers.util.TestDefaults
 import spock.lang.Specification
 import spock.lang.Subject
 import spock.lang.Unroll
+
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class JobExecutorLocalSpec extends Specification implements TestDefaults {
 
@@ -57,9 +62,12 @@ Final output
           combineStdOutAndErr: combineStdOutAndErr)
 
       @Subject
+      def localJobProps = new LocalJobConfigurationProperties()
+      localJobProps.timeoutMinutes = 1
       def jobExecutorLocal = new JobExecutorLocal(
           registry: new SimpleMeterRegistry(),
-          timeoutMinutes: 1)
+          localJobProperties: localJobProps)
+      jobExecutorLocal.init()
 
     when:
       def jobId = jobExecutorLocal.startJob(jobRequest)
@@ -86,10 +94,13 @@ Final output
           jobId: SOME_JOB_ID,
           combineStdOutAndErr: false)
 
+      def localJobProps = new LocalJobConfigurationProperties()
+      localJobProps.timeoutMinutes = 1
       @Subject
       def jobExecutorLocal = new JobExecutorLocal(
           registry: new SimpleMeterRegistry(),
-          timeoutMinutes: 1)
+          localJobProperties: localJobProps)
+      jobExecutorLocal.init()
 
     when:
       def jobId = jobExecutorLocal.startJob(jobRequest)
@@ -113,10 +124,13 @@ Final output
           combineStdOutAndErr: true,
           env: ["HELMFILE_DISABLE_HOOKS": "true"])
 
+      def localJobProps = new LocalJobConfigurationProperties()
+      localJobProps.timeoutMinutes = 1
       @Subject
       def jobExecutorLocal = new JobExecutorLocal(
           registry: new SimpleMeterRegistry(),
-          timeoutMinutes: 1)
+          localJobProperties: localJobProps)
+      jobExecutorLocal.init()
 
     when:
       def jobId = jobExecutorLocal.startJob(jobRequest)
@@ -129,5 +143,47 @@ Final output
       bakeStatus.result == BakeStatus.Result.SUCCESS
       bakeStatus.outputContent.contains("HELMFILE_DISABLE_HOOKS=true")
       bakeStatus.outputContent.contains("PATH set: yes")
+  }
+
+  @Unroll
+  void 'num-threads of #numThreads runs #expectedThreads job starts at the same time'() {
+    setup:
+      def localJobProps = new LocalJobConfigurationProperties(numThreads: numThreads)
+      def jobExecutorLocal = new JobExecutorLocal(
+          registry: new SimpleMeterRegistry(),
+          localJobProperties: localJobProps)
+      jobExecutorLocal.init()
+      def active = new AtomicInteger()
+      def maxActive = new AtomicInteger()
+      def done = new CountDownLatch(expectedThreads * 2)
+
+    when:
+      (expectedThreads * 2).times {
+        jobExecutorLocal.scheduler.createWorker().schedule({
+          maxActive.accumulateAndGet(active.incrementAndGet(), { a, b -> Math.max(a, b) })
+          sleep(200)
+          active.decrementAndGet()
+          done.countDown()
+        } as Runnable)
+      }
+
+    then:
+      done.await(30, TimeUnit.SECONDS)
+      maxActive.get() == expectedThreads
+
+    where:
+      numThreads | expectedThreads
+      3          | 3
+      null       | Runtime.runtime.availableProcessors()
+      0          | Runtime.runtime.availableProcessors()
+  }
+
+  void 'defaults match the previously hardcoded values'() {
+    expect:
+      with(new LocalJobConfigurationProperties()) {
+        numThreads == null
+        timeoutMinutes == 10
+        startupSleepMs == 500
+      }
   }
 }

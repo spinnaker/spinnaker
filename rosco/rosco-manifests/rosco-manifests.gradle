@@ -1,6 +1,7 @@
 dependencies {
   implementation project(":rosco-core")
 
+  implementation "io.micrometer:micrometer-core"
   implementation "org.springframework.boot:spring-boot-starter-web"
   implementation "io.spinnaker.kork:kork-artifacts"
   implementation "io.spinnaker.kork:kork-exceptions"
