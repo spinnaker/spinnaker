@@ -2,6 +2,7 @@ import type { Application } from '../application/application.model';
 import { INFRASTRUCTURE_KEY } from '../application/nav/defaultCategories';
 import { ApplicationDataSourceRegistry } from '../application/service/ApplicationDataSourceRegistry';
 import type { ClusterService } from '../cluster/cluster.service';
+import { SETTINGS } from '../config/settings';
 import type { IServerGroup } from '../domain';
 import { EntityTagsReader } from '../entityTag/EntityTagsReader';
 import { addManagedResourceMetadataToServerGroups } from '../managed';
@@ -46,6 +47,7 @@ function createDataSourceConfig(clusterService: ClusterService) {
     regionField: 'region',
     description: 'Collections of server groups or jobs',
     defaultData: [] as IServerGroup[],
+    refreshIntervalMs: SETTINGS.clustersPollSchedule,
   };
 }
 
