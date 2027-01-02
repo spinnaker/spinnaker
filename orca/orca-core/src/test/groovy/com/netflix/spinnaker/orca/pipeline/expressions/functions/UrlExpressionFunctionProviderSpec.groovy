@@ -69,4 +69,31 @@ class UrlExpressionFunctionProviderSpec extends Specification {
     SpelHelperFunctionException e2 = thrown()
     e2.cause.message.startsWith('Global tag is not allowed: tag:yaml.org,2002:java.io.FileInputStream')
   }
+
+  @Unroll
+  def "should merge lists without duplicates: #desc"() {
+    when:
+    def merged = UrlExpressionFunctionProvider.mergeList(lists) as List
+
+    then: "the order of the merged list is not specified"
+    merged.size() == expected.size()
+    merged as Set == expected as Set
+
+    where:
+    desc                       | lists                                                   || expected
+    "null input"               | null                                                    || []
+    "empty input"              | []                                                      || []
+    "single list"              | [["deployment a", "service b"]]                         || ["deployment a", "service b"]
+    "two lists"                | [["deployment a"], ["service b", "configMap c"]]        || ["deployment a", "service b", "configMap c"]
+    "null list"                | [null, ["deployment a", "service b"]]                   || ["deployment a", "service b"]
+    "empty list"               | [[], ["deployment a"]]                                  || ["deployment a"]
+    "only empty lists"         | [[], []]                                                || []
+    "null and empty lists"     | [["deployment a"], null, [], ["service b", "secret d"]] || ["deployment a", "service b", "secret d"]
+    "duplicates between lists" | [["deployment a", "service b"], ["service b", "configMap c"], ["deployment a", "secret d"]] || ["deployment a", "service b", "configMap c", "secret d"]
+  }
+
+  def "should register mergeList as an expression function"() {
+    expect:
+    new UrlExpressionFunctionProvider(null, null).functions.functionsDefinitions*.name.contains("mergeList")
+  }
 }
