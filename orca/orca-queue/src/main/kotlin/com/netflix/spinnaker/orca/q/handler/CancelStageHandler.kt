@@ -101,6 +101,15 @@ class CancelStageHandler(
                   queue.push(RescheduleExecution(child))
                 }
               }
+
+              // Same for RunMultiplePipelinesStage, which has several child pipelines
+              if (stage.type.equals("runMultiplePipelines", true)) {
+                (stage.context["executionIds"] as? Collection<*>)
+                  ?.filterIsInstance<String>()
+                  ?.map { childId -> repository.retrieve(PIPELINE, childId) }
+                  ?.filterNot { child -> child.status.isComplete }
+                  ?.forEach { child -> queue.push(RescheduleExecution(child)) }
+              }
             }
             executor.execute {
               cancellationClosure.call()

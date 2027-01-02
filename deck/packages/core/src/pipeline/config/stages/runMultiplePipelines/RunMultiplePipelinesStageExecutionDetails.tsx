@@ -84,6 +84,14 @@ export function RunMultiplePipelinesStageExecutionDetails(props: IExecutionDetai
     return false;
   }
 
+  function getExecutionLabel(execution: any) {
+    return (
+      execution.trigger?.parentExecution?.trigger?.executionIdentifier ??
+      props.stage.context?.executionIdToIdentifier?.[execution.id] ??
+      execution.executionIdentifier
+    );
+  }
+
   return (
     <ExecutionDetailsSection name={props.name} current={props.current}>
       <StageFailureMessage stage={stage} message={stage.failureMessage} />
@@ -121,7 +129,7 @@ export function RunMultiplePipelinesStageExecutionDetails(props: IExecutionDetai
                             reload: 'home.applications.application.pipelines.executionDetails',
                           }}
                         >
-                          <a>{execution.trigger.parentExecution.trigger.executionIdentifier}</a>
+                          <a>{getExecutionLabel(execution)}</a>
                         </UISref>{' '}
                       </td>
                     )}
@@ -163,7 +171,7 @@ export function RunMultiplePipelinesStageExecutionDetails(props: IExecutionDetai
                       reload: 'home.applications.application.pipelines.executionDetails',
                     }}
                   >
-                    <a>{execution.executionIdentifier}</a>
+                    <a>{getExecutionLabel(execution)}</a>
                   </UISref>{' '}
                 </td>
                 <td className="ng-binding">{timestamp(execution.startTime)}</td>
