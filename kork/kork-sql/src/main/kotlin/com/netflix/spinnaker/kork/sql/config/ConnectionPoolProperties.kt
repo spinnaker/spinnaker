@@ -32,6 +32,7 @@ import org.jooq.SQLDialect
  * @param maxLifetimeMs Controls the maximum amount of time a connection will exist in the pool.
  * @param minIdle The minimum number of idle connections to maintain to the database
  * @param maxPoolSize The maximum number of connections to keep in the pool
+ * @param leakDetectionThresholdMs Time a connection can be out of the pool before a leak warning is logged (0 = disabled)
  * @param default Whether or not this connection pool should be used as the default pool within the application
  * @param registerMBeans Whether or not this connection pool should register JMX mbeans
  */
@@ -48,6 +49,7 @@ data class ConnectionPoolProperties(
   var maxLifetimeMs: Long = TimeUnit.MINUTES.toMillis(5),
   var minIdle: Int = 5,
   var maxPoolSize: Int = 100,
+  var leakDetectionThresholdMs: Long = 0,
   var default: Boolean = false,
   var registerMBeans: Boolean = false
 )

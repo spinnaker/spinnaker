@@ -46,6 +46,7 @@ class HikariDataSourceFactory(
       maxLifetime = connectionPool.maxLifetimeMs
       minimumIdle = connectionPool.minIdle
       maximumPoolSize = connectionPool.maxPoolSize
+      leakDetectionThreshold = connectionPool.leakDetectionThresholdMs
       if (connectionPool.driver != null) {
         driverClassName = connectionPool.driver
       }

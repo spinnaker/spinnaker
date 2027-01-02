@@ -20,6 +20,7 @@ import liquibase.GlobalConfiguration
 import liquibase.Scope
 import javax.sql.DataSource
 import liquibase.integration.spring.SpringLiquibase
+import org.slf4j.LoggerFactory
 import org.springframework.jdbc.datasource.SingleConnectionDataSource
 
 /**
@@ -40,6 +41,8 @@ class SpringLiquibaseProxy(
   private val korkAdditionalChangelogs: List<String> = listOf("db/healthcheck.yml")
 ) : SpringLiquibase() {
 
+  private val managedDataSources = mutableListOf<SingleConnectionDataSource>()
+
   init {
     changeLog = "classpath:db/changelog-master.yml"
     dataSource = createDataSource()
@@ -50,23 +53,27 @@ class SpringLiquibaseProxy(
    * expects things to be done for cleanup purposes, etc.
    */
   override fun afterPropertiesSet() {
-    // First do the OSS migrations
-    super.afterPropertiesSet()
+    try {
+      // First do the OSS migrations
+      super.afterPropertiesSet()
 
-    // Then if anything else has been defined, do that afterwards
-    Scope.child(GlobalConfiguration.DUPLICATE_FILE_MODE.key, sqlMigrationProperties.duplicateFileMode) {
-      (sqlMigrationProperties.additionalChangeLogs + korkAdditionalChangelogs)
-        .map {
-          SpringLiquibase().apply {
-            changeLog = "classpath:$it"
-            dataSource = createDataSource()
-            resourceLoader = this@SpringLiquibaseProxy.resourceLoader
-            shouldRun = !sqlReadOnly
+      // Then if anything else has been defined, do that afterwards
+      Scope.child(GlobalConfiguration.DUPLICATE_FILE_MODE.key, sqlMigrationProperties.duplicateFileMode) {
+        (sqlMigrationProperties.additionalChangeLogs + korkAdditionalChangelogs)
+          .map {
+            SpringLiquibase().apply {
+              changeLog = "classpath:$it"
+              dataSource = createDataSource()
+              resourceLoader = this@SpringLiquibaseProxy.resourceLoader
+              shouldRun = !sqlReadOnly
+            }
           }
-        }
-        .forEach {
-          it.afterPropertiesSet()
-        }
+          .forEach {
+            it.afterPropertiesSet()
+          }
+      }
+    } finally {
+      destroyDataSources()
     }
   }
 
@@ -80,6 +87,23 @@ class SpringLiquibaseProxy(
       @Suppress("NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS")
       val ds = SingleConnectionDataSource(jdbcUrl, user, password, true)
       driver?.let { ds.setDriverClassName(it) }
+      managedDataSources.add(ds)
       ds
     }
+
+  private fun destroyDataSources() {
+    managedDataSources.forEach { ds ->
+      try {
+        ds.destroy()
+      } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        logger.warn("Failed to close migration DataSource", e)
+      }
+    }
+    managedDataSources.clear()
+  }
+
+  @Suppress("UndocumentedPublicClass")
+  companion object {
+    private val logger = LoggerFactory.getLogger(SpringLiquibaseProxy::class.java)
+  }
 }
