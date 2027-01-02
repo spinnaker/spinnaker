@@ -20,6 +20,7 @@ import com.netflix.spinnaker.orca.api.pipeline.graph.StageDefinitionBuilder;
 import com.netflix.spinnaker.orca.api.pipeline.graph.TaskNode;
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution;
 import com.netflix.spinnaker.orca.clouddriver.tasks.MonitorKatoTask;
+import com.netflix.spinnaker.orca.clouddriver.tasks.manifest.PatchManifestContext;
 import com.netflix.spinnaker.orca.clouddriver.tasks.manifest.PatchManifestTask;
 import com.netflix.spinnaker.orca.clouddriver.tasks.manifest.PromoteManifestKatoOutputsTask;
 import com.netflix.spinnaker.orca.clouddriver.tasks.manifest.ResolvePatchSourceManifestTask;
@@ -40,8 +41,22 @@ public class PatchManifestStage implements StageDefinitionBuilder {
         .withTask(ResolvePatchSourceManifestTask.TASK_NAME, ResolvePatchSourceManifestTask.class)
         .withTask(PatchManifestTask.TASK_NAME, PatchManifestTask.class)
         .withTask("monitorPatch", MonitorKatoTask.class)
-        .withTask(PromoteManifestKatoOutputsTask.TASK_NAME, PromoteManifestKatoOutputsTask.class)
-        .withTask(WaitForManifestStableTask.TASK_NAME, WaitForManifestStableTask.class)
-        .withTask(BindProducedArtifactsTask.TASK_NAME, BindProducedArtifactsTask.class);
+        .withTask(PromoteManifestKatoOutputsTask.TASK_NAME, PromoteManifestKatoOutputsTask.class);
+
+    if (!isSkipWaitForStable(stage)) {
+      builder.withTask(WaitForManifestStableTask.TASK_NAME, WaitForManifestStableTask.class);
+    }
+
+    builder.withTask(BindProducedArtifactsTask.TASK_NAME, BindProducedArtifactsTask.class);
+  }
+
+  private boolean isSkipWaitForStable(@Nonnull StageExecution stage) {
+    try {
+      return stage.mapTo(PatchManifestContext.class).isSkipWaitForStable();
+    } catch (IllegalArgumentException e) {
+      // If the stage context can't be mapped (e.g. in very old executions), fall back to
+      // preserving the historical behavior of waiting for the manifest to stabilize.
+      return false;
+    }
   }
 }
