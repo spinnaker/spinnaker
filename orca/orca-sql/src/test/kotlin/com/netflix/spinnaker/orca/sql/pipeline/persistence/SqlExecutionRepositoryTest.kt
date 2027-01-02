@@ -15,6 +15,7 @@
  */
 package com.netflix.spinnaker.orca.sql.pipeline.persistence
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.netflix.spinnaker.config.CompressionMode
 import com.netflix.spinnaker.config.CompressionType
@@ -910,6 +911,48 @@ class SqlExecutionRepositoryTest : JUnit5Minutests {
         ).isEqualTo(1)
         assertThat(sqlExecutionRepositoryNoCompression.retrieve(ExecutionType.PIPELINE, pipeline.id).status)
           .isEqualTo(SUCCEEDED)
+      }
+    }
+
+    context("skipping unreadable executions") {
+      test("retrieve(type, criteria) omits executions with unreadable stages only when requested") {
+        val readable = PipelineExecutionImpl(ExecutionType.PIPELINE, "test-application").apply {
+          status = RUNNING
+          stage { status = RUNNING }
+        }
+        val unreadable = PipelineExecutionImpl(ExecutionType.PIPELINE, "test-application").apply {
+          status = RUNNING
+          stage { status = RUNNING }
+        }
+        sqlExecutionRepositoryNoCompression.store(readable)
+        sqlExecutionRepositoryNoCompression.store(unreadable)
+
+        val updatedRows = database.context.update(ExecutionType.PIPELINE.stagesTableName)
+          .set(field("body"), "{not-json")
+          .where(field("execution_id").eq(unreadable.id))
+          .execute()
+        assertThat(updatedRows).isEqualTo(1)
+
+        val defaultCriteria = ExecutionCriteria().setStatuses(RUNNING)
+        assertThatThrownBy {
+          sqlExecutionRepositoryNoCompression.retrieve(ExecutionType.PIPELINE, defaultCriteria)
+            .toList()
+            .blockingGet()
+        }.isInstanceOf(JsonProcessingException::class.java)
+
+        val skipUnreadableCriteria = ExecutionCriteria()
+          .setStatuses(RUNNING)
+          .setSkipUnreadableExecutions(true)
+        val results = sqlExecutionRepositoryNoCompression
+          .retrieve(ExecutionType.PIPELINE, skipUnreadableCriteria)
+          .toList()
+          .blockingGet()
+
+        assertThat(results).hasSize(1)
+        val returned = results.single()
+        assertThat(returned.id).isEqualTo(readable.id)
+        assertThat(returned.stages.single().id).isEqualTo(readable.stages.single().id)
+        assertThat(returned.stages.single().status).isEqualTo(RUNNING)
       }
     }
   }
