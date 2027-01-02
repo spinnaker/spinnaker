@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.Data;
-import software.amazon.awssdk.services.elasticloadbalancingv2.model.Listener;
 
 @Data
 public class EcsLoadBalancer implements LoadBalancer {
@@ -33,7 +32,7 @@ public class EcsLoadBalancer implements LoadBalancer {
   private String loadBalancerArn;
   private String loadBalancerType;
   private String cloudProvider = EcsCloudProvider.ID;
-  private List<Listener> listeners;
+  private List<Map<String, Object>> listeners;
   private List<String> availabilityZones;
   private String ipAddressType;
   private String loadBalancerName;

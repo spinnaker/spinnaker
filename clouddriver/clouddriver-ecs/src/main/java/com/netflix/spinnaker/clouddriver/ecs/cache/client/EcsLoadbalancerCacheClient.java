@@ -84,7 +84,72 @@ public class EcsLoadbalancerCacheClient {
   }
 
   private EcsLoadBalancerCache convertToLoadBalancer(Map<String, Object> targetGroupAttributes) {
-    return objectMapper.convertValue(targetGroupAttributes, EcsLoadBalancerCache.class);
+    EcsLoadBalancerCache loadBalancer =
+        objectMapper.convertValue(targetGroupAttributes, EcsLoadBalancerCache.class);
+    if (loadBalancer.getListeners() != null) {
+      for (Map<String, Object> listener : loadBalancer.getListeners()) {
+        if (listener.get("defaultActions") instanceof List<?> actions) {
+          listener.put("defaultActions", displayActions(actions));
+        }
+        Object rules = listener.get("rules");
+        if (rules instanceof List<?>) {
+          listener.put(
+              "rules",
+              ((List<?>) rules)
+                  .stream()
+                      .filter(Map.class::isInstance)
+                      .map(rule -> safeRule((Map<?, ?>) rule))
+                      .collect(Collectors.toList()));
+        }
+      }
+    }
+    return loadBalancer;
+  }
+
+  private Map<String, Object> safeRule(Map<?, ?> rule) {
+    Map<String, Object> result = new LinkedHashMap<>();
+    for (String key : Arrays.asList("priority", "isDefault", "conditions")) {
+      if (rule.containsKey(key)) {
+        result.put(key, rule.get(key));
+      }
+    }
+    if (rule.get("actions") instanceof List<?> actions) {
+      result.put("actions", displayActions(actions));
+    }
+    return result;
+  }
+
+  // Both listener defaults and individual rules can contain authentication credentials.
+  private List<Map<String, Object>> displayActions(List<?> actions) {
+    List<Map<String, Object>> safeActions = new ArrayList<>();
+    for (Object action : actions) {
+      if (action instanceof Map<?, ?> source) {
+        Map<String, Object> safeAction = new LinkedHashMap<>();
+        for (String key :
+            Arrays.asList(
+                "type",
+                "order",
+                "targetGroupName",
+                "targetGroupArn",
+                "forwardConfig",
+                "redirectConfig",
+                "fixedResponseConfig")) {
+          if (source.containsKey(key)) {
+            safeAction.put(key, source.get(key));
+          }
+        }
+        if (source.get("authenticateOidcConfig") instanceof Map<?, ?> oidc
+            && oidc.get("clientId") instanceof String id) {
+          safeAction.put("authenticateOidcConfig", Map.of("clientId", id));
+        }
+        if (source.get("authenticateCognitoConfig") instanceof Map<?, ?> cognito
+            && cognito.get("userPoolDomain") instanceof String domain) {
+          safeAction.put("authenticateCognitoConfig", Map.of("userPoolDomain", domain));
+        }
+        safeActions.add(safeAction);
+      }
+    }
+    return safeActions;
   }
 
   private List<EcsLoadBalancerCache> convertToLoadbalancer(

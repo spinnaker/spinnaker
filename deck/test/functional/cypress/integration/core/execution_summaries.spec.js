@@ -39,6 +39,7 @@ describe('core: Execution summaries', () => {
     cy.intercept('/applications/payments/pipelines/summary*', (req) => {
       const query = Object.fromEntries(new URL(req.url).searchParams.entries());
       summaryRequests.push(query);
+      if (query.statuses === 'TERMINAL') req.alias = 'terminalSummary';
       req.reply(pageFor(scenario, query));
     }).as('summary');
     // the detail of one execution, loaded on demand (for example by the JSON tab)
@@ -84,6 +85,7 @@ describe('core: Execution summaries', () => {
     cy.visit('#/applications/payments/executions');
     cy.wait('@summary');
     cy.contains('label', 'Terminal').click();
+    cy.wait('@terminalSummary');
     cy.get('.execution-group', { timeout: 20000 }).should('exist');
     cy.then(() => {
       const filtered = summaryRequests.find((q) => q.statuses === 'TERMINAL');

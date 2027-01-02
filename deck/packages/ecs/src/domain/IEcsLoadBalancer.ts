@@ -65,19 +65,45 @@ export interface IEcsListener {
   defaultActions: IListenerAction[];
   port: number;
   protocol: string;
-  rules?: any[]; // TODO: use & define IListenerRule
+  rules?: IListenerRule[];
   sslPolicy?: string;
+}
+
+export interface IListenerRule {
+  priority: string;
+  isDefault?: boolean;
+  conditions?: IListenerRuleCondition[];
+  actions?: IListenerAction[];
+}
+
+interface IConditionConfig {
+  values?: string[];
+  regexValues?: string[];
+  httpHeaderName?: string;
+}
+
+export interface IListenerRuleCondition {
+  field: string;
+  values?: string[];
+  hostHeaderConfig?: IConditionConfig;
+  httpHeaderConfig?: IConditionConfig;
+  httpRequestMethodConfig?: IConditionConfig;
+  pathPatternConfig?: IConditionConfig;
+  sourceIpConfig?: IConditionConfig;
+  queryStringConfig?: { values?: Array<{ key?: string; value: string }> };
 }
 
 // see https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_Action.html
 export interface IListenerAction {
-  authenticateOidcConfig?: IAuthenticateOidcActionConfig;
+  authenticateOidcConfig?: Pick<IAuthenticateOidcActionConfig, 'clientId'>;
   authenticateCognitoActionConfig?: IAuthenticateCognitoActionConfig;
+  authenticateCognitoConfig?: Pick<IAuthenticateCognitoActionConfig, 'userPoolDomain'>;
   order?: number;
   forwardConfig?: IForwardConfig;
   fixedResponseConfig?: IFixedResponseConfig;
   redirectConfig?: IRedirectActionConfig;
   targetGroupArn?: string;
+  targetGroupName?: string;
   type: IListenerActionType;
 }
 
@@ -109,7 +135,7 @@ export interface IAuthenticateCognitoActionConfig {
 }
 
 export interface IForwardConfig {
-  targetGroups?: Array<{ targetGroupArn: string; weight: number }>;
+  targetGroups?: Array<{ targetGroupArn: string; weight?: number }>;
   targetGroupStickinessConfig?: any;
 }
 

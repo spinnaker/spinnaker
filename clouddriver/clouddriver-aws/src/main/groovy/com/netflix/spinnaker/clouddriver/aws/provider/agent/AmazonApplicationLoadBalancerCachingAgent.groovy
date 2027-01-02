@@ -241,8 +241,14 @@ class AmazonApplicationLoadBalancerCachingAgent extends AbstractAmazonLoadBalanc
       for (listener in listenerData) {
         try {
           DescribeRulesRequest describeRulesRequest = DescribeRulesRequest.builder().listenerArn(listener.listenerArn()).build()
-          DescribeRulesResponse result = loadBalancing.describeRules(describeRulesRequest)
-          listenerToRules.get(listener).addAll(result.rules())
+          while (true) {
+            DescribeRulesResponse result = loadBalancing.describeRules(describeRulesRequest)
+            listenerToRules.get(listener).addAll(result.rules())
+            if (!result.nextMarker()) {
+              break
+            }
+            describeRulesRequest = describeRulesRequest.toBuilder().marker(result.nextMarker()).build()
+          }
         } catch (ListenerNotFoundException ignore) {
           // should be fine
         }
