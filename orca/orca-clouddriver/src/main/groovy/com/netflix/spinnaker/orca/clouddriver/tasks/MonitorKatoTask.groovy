@@ -28,6 +28,7 @@ import com.netflix.spinnaker.orca.api.pipeline.models.TaskExecution
 import com.netflix.spinnaker.orca.clouddriver.KatoService
 import com.netflix.spinnaker.orca.clouddriver.model.Task
 import com.netflix.spinnaker.orca.clouddriver.model.TaskId
+import com.netflix.spinnaker.orca.clouddriver.config.TaskConfigurationProperties
 import com.netflix.spinnaker.orca.clouddriver.utils.CloudProviderAware
 import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl
 import com.netflix.spinnaker.orca.pipeline.model.SystemNotification
@@ -55,23 +56,24 @@ class MonitorKatoTask implements RetryableTask, CloudProviderAware {
   private final KatoService kato
   private final DynamicConfigService dynamicConfigService
   private final RetrySupport retrySupport
-  private static final int MAX_NOTFOUND_RETRIES = 30
+  private final TaskConfigurationProperties.MonitorKatoTaskConfig config
 
   @VisibleForTesting
   static final int MAX_HTTP_INTERNAL_RETRIES = 5
 
   @Autowired
-  MonitorKatoTask(KatoService katoService, MeterRegistry registry, DynamicConfigService dynamicConfigService, RetrySupport retrySupport) {
-    this(katoService, registry, Clock.systemUTC(), dynamicConfigService, retrySupport)
+  MonitorKatoTask(KatoService katoService, MeterRegistry registry, DynamicConfigService dynamicConfigService, RetrySupport retrySupport, TaskConfigurationProperties configProperties) {
+    this(katoService, registry, Clock.systemUTC(), dynamicConfigService, retrySupport, configProperties.monitorKatoTask)
   }
 
   @VisibleForTesting
-  MonitorKatoTask(KatoService katoService, MeterRegistry registry, Clock clock, DynamicConfigService dynamicConfigService, RetrySupport retrySupport) {
+  MonitorKatoTask(KatoService katoService, MeterRegistry registry, Clock clock, DynamicConfigService dynamicConfigService, RetrySupport retrySupport, TaskConfigurationProperties.MonitorKatoTaskConfig config) {
     this.registry = registry
     this.clock = clock
     this.kato = katoService
     this.dynamicConfigService = dynamicConfigService
     this.retrySupport = retrySupport
+    this.config = config
   }
 
   DynamicConfigService getDynamicConfigService() {
@@ -127,13 +129,37 @@ class MonitorKatoTask implements RetryableTask, CloudProviderAware {
       if (re.getResponseCode() == HttpURLConnection.HTTP_NOT_FOUND) {
         def notFoundRetryCount = ((stage.context."kato.task.notFoundRetryCount" as Long) ?: 0) + 1
 
-        def ctx = ['kato.task.notFoundRetryCount': notFoundRetryCount]
-        if (notFoundRetryCount >= MAX_NOTFOUND_RETRIES) {
-          throw re
+        if (config.notFoundFallbackToRwThreshold > 0
+            && notFoundRetryCount >= config.notFoundFallbackToRwThreshold) {
+          try {
+            retrySupport.retry({
+              katoTask = kato.lookupTask(taskId.id, true)
+            }, MAX_HTTP_INTERNAL_RETRIES, Duration.ofMillis(100), false)
+            log.warn(
+              "Kato task {} found via clouddriver-rw after {} not-found retries against clouddriver-ro",
+              taskId.id, notFoundRetryCount)
+            registry.counter("monitorKatoTask.taskNotFound.fallbackToRw").increment()
+            outputs['kato.task.notFoundRetryCount'] = 0
+          } catch (SpinnakerHttpException rwEx) {
+            if (rwEx.getResponseCode() == HttpURLConnection.HTTP_NOT_FOUND) {
+              def ctx = ['kato.task.notFoundRetryCount': notFoundRetryCount]
+              if (notFoundRetryCount >= config.maxNotFoundRetries) {
+                throw rwEx
+              }
+              registry.counter("monitorKatoTask.taskNotFound.retry").increment()
+              return TaskResult.builder(ExecutionStatus.RUNNING).context(ctx).build()
+            } else {
+              throw rwEx
+            }
+          }
+        } else {
+          def ctx = ['kato.task.notFoundRetryCount': notFoundRetryCount]
+          if (notFoundRetryCount >= config.maxNotFoundRetries) {
+            throw re
+          }
+          registry.counter("monitorKatoTask.taskNotFound.retry").increment()
+          return TaskResult.builder(ExecutionStatus.RUNNING).context(ctx).build()
         }
-
-        registry.counter("monitorKatoTask.taskNotFound.retry").increment()
-        return TaskResult.builder(ExecutionStatus.RUNNING).context(ctx).build()
       } else {
         throw re
       }

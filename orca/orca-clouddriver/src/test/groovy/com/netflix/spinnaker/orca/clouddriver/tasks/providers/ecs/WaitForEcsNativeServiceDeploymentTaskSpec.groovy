@@ -24,6 +24,7 @@ import com.netflix.spinnaker.orca.api.pipeline.SyntheticStageOwner
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus
 import com.netflix.spinnaker.orca.clouddriver.EcsNativeService
 import com.netflix.spinnaker.orca.clouddriver.KatoService
+import com.netflix.spinnaker.orca.clouddriver.config.TaskConfigurationProperties
 import com.netflix.spinnaker.orca.clouddriver.model.EcsServiceDeploymentStatus
 import com.netflix.spinnaker.orca.clouddriver.model.Task
 import com.netflix.spinnaker.orca.clouddriver.model.TaskId
@@ -190,7 +191,7 @@ class WaitForEcsNativeServiceDeploymentTaskSpec extends Specification {
   def 'monitorDeploy output merged into the createServerGroup context hands off its own ARN over an upstream deploy'() {
     given: 'a succeeded clouddriver task for this stage whose result carries the new deployment ARN'
     def kato = Mock(KatoService)
-    def monitor = new MonitorKatoTask(kato, new SimpleMeterRegistry(), Clock.systemUTC(), Mock(DynamicConfigService), new RetrySupport())
+    def monitor = new MonitorKatoTask(kato, new SimpleMeterRegistry(), Clock.systemUTC(), Mock(DynamicConfigService), new RetrySupport(), new TaskConfigurationProperties.MonitorKatoTaskConfig())
     def katoResult = new Task('kato-1', new Task.Status(completed: true, failed: false), [[
       serverGroupNames: ['us-west-2:myapp'],
       deployments     : [[cloudProvider: 'ecs-native', serverGroupName: 'myapp',

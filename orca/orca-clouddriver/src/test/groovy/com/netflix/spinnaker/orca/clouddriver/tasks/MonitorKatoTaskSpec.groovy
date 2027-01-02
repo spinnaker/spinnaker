@@ -22,6 +22,7 @@ import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerHttpException
 import com.netflix.spinnaker.kork.retrofit.exceptions.SpinnakerServerException
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus
 import com.netflix.spinnaker.orca.clouddriver.KatoService
+import com.netflix.spinnaker.orca.clouddriver.config.TaskConfigurationProperties
 import com.netflix.spinnaker.orca.clouddriver.model.Task
 import com.netflix.spinnaker.orca.clouddriver.model.TaskId
 import com.netflix.spinnaker.orca.pipeline.model.PipelineExecutionImpl
@@ -49,8 +50,9 @@ class MonitorKatoTaskSpec extends Specification {
   }
   KatoService kato = Mock(KatoService)
   DynamicConfigService dynamicConfigService = Mock()
+  def monitorKatoConfig = new TaskConfigurationProperties.MonitorKatoTaskConfig()
 
-  @Subject task = new MonitorKatoTask(kato, new SimpleMeterRegistry(), Clock.fixed(now, ZoneId.of("UTC")), dynamicConfigService, retrySupport)
+  @Subject task = new MonitorKatoTask(kato, new SimpleMeterRegistry(), Clock.fixed(now, ZoneId.of("UTC")), dynamicConfigService, retrySupport, monitorKatoConfig)
 
   @Unroll("result is #expectedResult if kato task is #katoStatus")
   def "result depends on Kato task status"() {
@@ -200,12 +202,157 @@ class MonitorKatoTaskSpec extends Specification {
     }
 
     kato.lookupTask(taskId, false) >> { notFoundException() }
+    kato.lookupTask(taskId, true) >> { notFoundException() }
 
     when:
     task.execute(stage)
 
     then:
     thrown(SpinnakerHttpException)
+  }
+
+  def "should respect configured max not-found retries"() {
+    given:
+    def taskId = "katoTaskId"
+    monitorKatoConfig.maxNotFoundRetries = 120
+    def stage = stage {
+      type = "type"
+      context = [
+        "kato.last.task.id": new TaskId(taskId),
+        "kato.task.notFoundRetryCount": 59,
+      ]
+    }
+
+    when: 'retry count above rw threshold but below configured limit'
+    def result = task.execute(stage)
+
+    then:
+    1 * kato.lookupTask(taskId, false) >> { notFoundException() }
+    1 * kato.lookupTask(taskId, true) >> { notFoundException() }
+    result.context['kato.task.notFoundRetryCount'] == 60
+    result.status == ExecutionStatus.RUNNING
+    notThrown(SpinnakerHttpException)
+
+    when: 'retry count at configured limit'
+    stage.context.put('kato.task.notFoundRetryCount', 119)
+    task.execute(stage)
+
+    then:
+    1 * kato.lookupTask(taskId, false) >> { notFoundException() }
+    1 * kato.lookupTask(taskId, true) >> { notFoundException() }
+    thrown(SpinnakerHttpException)
+
+    cleanup:
+    monitorKatoConfig.maxNotFoundRetries = 30
+  }
+
+  def "should use clouddriver-ro for retries below rw fallback threshold"() {
+    given:
+    def taskId = "katoTaskId"
+    def stage = stage {
+      type = "type"
+      context = [
+        "kato.last.task.id": new TaskId(taskId),
+        "kato.task.notFoundRetryCount": 5,
+      ]
+    }
+
+    when:
+    def result = task.execute(stage)
+
+    then: 'only clouddriver-ro is called, never clouddriver-rw'
+    1 * kato.lookupTask(taskId, false) >> { notFoundException() }
+    0 * kato.lookupTask(taskId, true)
+    result.context['kato.task.notFoundRetryCount'] == 6
+    result.status == ExecutionStatus.RUNNING
+  }
+
+  def "should fall back to clouddriver-rw after reaching rw fallback threshold"() {
+    given:
+    def taskId = "katoTaskId"
+    def stage = stage {
+      type = "type"
+      context = [
+        "kato.last.task.id": new TaskId(taskId),
+        "kato.task.notFoundRetryCount": 14,
+      ]
+    }
+
+    when: 'retry count reaches the rw threshold (default half of maxNotFoundRetries = 15)'
+    def result = task.execute(stage)
+
+    then: 'clouddriver-ro 404s, then clouddriver-rw is tried and succeeds'
+    1 * kato.lookupTask(taskId, false) >> { notFoundException() }
+    1 * kato.lookupTask(taskId, true) >> new Task(taskId, new Task.Status(completed: true, failed: false), [], [], [])
+    result.context['kato.task.notFoundRetryCount'] == 0
+    result.status == ExecutionStatus.SUCCEEDED
+  }
+
+  def "should keep retrying when both clouddriver-ro and clouddriver-rw return 404 below max retries"() {
+    given:
+    def taskId = "katoTaskId"
+    def stage = stage {
+      type = "type"
+      context = [
+        "kato.last.task.id": new TaskId(taskId),
+        "kato.task.notFoundRetryCount": 15,
+      ]
+    }
+
+    when:
+    def result = task.execute(stage)
+
+    then: 'both RO and RW return 404, but still below max retries so we keep going'
+    1 * kato.lookupTask(taskId, false) >> { notFoundException() }
+    1 * kato.lookupTask(taskId, true) >> { notFoundException() }
+    result.context['kato.task.notFoundRetryCount'] == 16
+    result.status == ExecutionStatus.RUNNING
+    notThrown(SpinnakerHttpException)
+  }
+
+  def "should give up when both clouddriver-ro and clouddriver-rw return 404 at max retries"() {
+    given:
+    def taskId = "katoTaskId"
+    def stage = stage {
+      type = "type"
+      context = [
+        "kato.last.task.id": new TaskId(taskId),
+        "kato.task.notFoundRetryCount": 29,
+      ]
+    }
+
+    when:
+    task.execute(stage)
+
+    then:
+    1 * kato.lookupTask(taskId, false) >> { notFoundException() }
+    1 * kato.lookupTask(taskId, true) >> { notFoundException() }
+    thrown(SpinnakerHttpException)
+  }
+
+  def "should disable rw fallback when threshold is set to 0"() {
+    given:
+    def taskId = "katoTaskId"
+    monitorKatoConfig.notFoundFallbackToRwThreshold = 0
+    def stage = stage {
+      type = "type"
+      context = [
+        "kato.last.task.id": new TaskId(taskId),
+        "kato.task.notFoundRetryCount": 15,
+      ]
+    }
+
+    when:
+    def result = task.execute(stage)
+
+    then: 'only clouddriver-ro is called even above default threshold'
+    1 * kato.lookupTask(taskId, false) >> { notFoundException() }
+    0 * kato.lookupTask(taskId, true)
+    result.context['kato.task.notFoundRetryCount'] == 16
+    result.status == ExecutionStatus.RUNNING
+
+    cleanup:
+    monitorKatoConfig.notFoundFallbackToRwThreshold = null
   }
 
   def notFoundException() {
