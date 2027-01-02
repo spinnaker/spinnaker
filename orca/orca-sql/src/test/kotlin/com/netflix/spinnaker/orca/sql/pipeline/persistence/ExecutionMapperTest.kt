@@ -15,6 +15,7 @@
  */
 package com.netflix.spinnaker.orca.sql.pipeline.persistence
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.exc.MismatchedInputException
 import com.netflix.spinnaker.config.CompressionType
@@ -87,35 +88,142 @@ class ExecutionMapperTest : JUnit5Minutests {
       }
     }
 
-    test("omits an execution with an empty stage body when requested") {
+    context("skipping unreadable executions") {
       val objectMapper = OrcaObjectMapper.newInstance()
-      val mapper = ExecutionMapper(objectMapper, 200, ExecutionCompressionProperties(), false)
       val sql = DSL.using(SQLDialect.MYSQL)
       val id = field("id", String::class.java)
       val body = field("body", String::class.java)
       val partition = field(DSL.name("partition"), String::class.java)
       val executionId = field("execution_id", String::class.java)
 
-      val readable = PipelineExecutionImpl(ExecutionType.PIPELINE, "readable", "test-app")
-      val unreadable = PipelineExecutionImpl(ExecutionType.PIPELINE, "unreadable", "test-app")
-      val stage = StageExecutionImpl(readable, "test").apply { refId = "1" }
+      fun executionRows(vararg rows: Pair<String, String>) =
+        sql.newResult(id, body, partition).apply {
+          rows.forEach { (rowId, rowBody) ->
+            add(sql.newRecord(id, body, partition).values(rowId, rowBody, null))
+          }
+        }
 
-      val executions = sql.newResult(id, body, partition).apply {
-        add(sql.newRecord(id, body, partition).values(unreadable.id, objectMapper.writeValueAsString(unreadable), null))
-        add(sql.newRecord(id, body, partition).values(readable.id, objectMapper.writeValueAsString(readable), null))
+      fun stageDatabase(
+        vararg stageRows: Pair<String, String>,
+        requestedBatches: MutableList<List<String>>? = null
+      ): DSLContext = DSL.using(
+        MockConnection { ctx ->
+          val requestedIds = ctx.bindings().map { it.toString() }
+          requestedBatches?.add(requestedIds)
+          val matching = sql.newResult(executionId, body).apply {
+            stageRows
+              .filter { (execId, _) -> execId in requestedIds }
+              .forEach { (execId, stageBody) ->
+                add(sql.newRecord(executionId, body).values(execId, stageBody))
+              }
+          }
+          arrayOf(MockResult(matching.size, matching))
+        },
+        SQLDialect.MYSQL
+      )
+
+      test("omits an execution with an empty stage body when requested") {
+        val mapper = ExecutionMapper(objectMapper, 200, ExecutionCompressionProperties(), false)
+        val readable = PipelineExecutionImpl(ExecutionType.PIPELINE, "readable", "test-app")
+        val unreadable = PipelineExecutionImpl(ExecutionType.PIPELINE, "unreadable", "test-app")
+        val stage = StageExecutionImpl(readable, "test").apply { refId = "1" }
+
+        val executions = executionRows(
+          unreadable.id to objectMapper.writeValueAsString(unreadable),
+          readable.id to objectMapper.writeValueAsString(readable)
+        )
+        val database = stageDatabase(
+          unreadable.id to "",
+          readable.id to objectMapper.writeValueAsString(stage)
+        )
+
+        assertThatThrownBy { mapper.map(executions.intoResultSet(), database) }
+          .isInstanceOf(MismatchedInputException::class.java)
+
+        val result = mapper.map(executions.intoResultSet(), database, skipUnreadableExecutions = true).single()
+        assertThat(result.id).isEqualTo(readable.id)
+        assertThat(result.stages.single().id).isEqualTo(stage.id)
       }
-      val stages = sql.newResult(executionId, body).apply {
-        add(sql.newRecord(executionId, body).values(unreadable.id, ""))
-        add(sql.newRecord(executionId, body).values(readable.id, objectMapper.writeValueAsString(stage)))
+
+      test("skips a malformed execution body and continues when requested") {
+        val mapper = ExecutionMapper(objectMapper, 200, ExecutionCompressionProperties(), false)
+        val readable = PipelineExecutionImpl(ExecutionType.PIPELINE, "readable", "test-app")
+        val stage = StageExecutionImpl(readable, "test").apply { refId = "1" }
+
+        val executions = executionRows(
+          "unreadable" to "{not-json",
+          readable.id to objectMapper.writeValueAsString(readable)
+        )
+        val requestedBatches = mutableListOf<List<String>>()
+        val database = stageDatabase(
+          readable.id to objectMapper.writeValueAsString(stage),
+          requestedBatches = requestedBatches
+        )
+
+        assertThatThrownBy { mapper.map(executions.intoResultSet(), database) }
+          .isInstanceOf(JsonProcessingException::class.java)
+
+        requestedBatches.clear()
+        val result = mapper.map(executions.intoResultSet(), database, skipUnreadableExecutions = true).single()
+        assertThat(result.id).isEqualTo(readable.id)
+        assertThat(result.stages.single().id).isEqualTo(stage.id)
+        assertThat(requestedBatches).containsExactly(listOf(readable.id))
       }
-      val database = DSL.using(MockConnection { arrayOf(MockResult(stages.size, stages)) }, SQLDialect.MYSQL)
 
-      assertThatThrownBy { mapper.map(executions.intoResultSet(), database) }
-        .isInstanceOf(MismatchedInputException::class.java)
+      test("omits an execution with a legacy id when a stage keyed by its SQL id is unreadable") {
+        val mapper = ExecutionMapper(objectMapper, 200, ExecutionCompressionProperties(), false)
+        val legacySqlId = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+        val legacy = PipelineExecutionImpl(ExecutionType.PIPELINE, "legacy-serialized-id", "test-app")
+        val readable = PipelineExecutionImpl(ExecutionType.PIPELINE, "readable", "test-app")
+        val legacyReadableStage = StageExecutionImpl(legacy, "test").apply { refId = "1" }
+        val readableStage = StageExecutionImpl(readable, "test").apply { refId = "1" }
 
-      val result = mapper.map(executions.intoResultSet(), database, skipUnreadableExecutions = true).single()
-      assertThat(result.id).isEqualTo(readable.id)
-      assertThat(result.stages.single().id).isEqualTo(stage.id)
+        val executions = executionRows(
+          legacySqlId to objectMapper.writeValueAsString(legacy),
+          readable.id to objectMapper.writeValueAsString(readable)
+        )
+        val database = stageDatabase(
+          legacySqlId to objectMapper.writeValueAsString(legacyReadableStage),
+          legacySqlId to "{not-json",
+          readable.id to objectMapper.writeValueAsString(readableStage)
+        )
+
+        assertThatThrownBy { mapper.map(executions.intoResultSet(), database) }
+          .isInstanceOf(JsonProcessingException::class.java)
+
+        val result = mapper.map(executions.intoResultSet(), database, skipUnreadableExecutions = true).single()
+        assertThat(result.id).isEqualTo(readable.id)
+        assertThat(result.stages.single().id).isEqualTo(readableStage.id)
+      }
+
+      test("continues across stage batches after omitting an execution in an earlier batch") {
+        val mapper = ExecutionMapper(objectMapper, 1, ExecutionCompressionProperties(), false)
+        val unreadable = PipelineExecutionImpl(ExecutionType.PIPELINE, "unreadable", "test-app")
+        val readable = PipelineExecutionImpl(ExecutionType.PIPELINE, "readable", "test-app")
+        val stage2 = StageExecutionImpl(readable, "test").apply { refId = "2" }
+        val stage1 = StageExecutionImpl(readable, "test").apply { refId = "1" }
+
+        val executions = executionRows(
+          unreadable.id to objectMapper.writeValueAsString(unreadable),
+          readable.id to objectMapper.writeValueAsString(readable)
+        )
+        val requestedBatches = mutableListOf<List<String>>()
+        val database = stageDatabase(
+          unreadable.id to "{not-json",
+          readable.id to objectMapper.writeValueAsString(stage2),
+          readable.id to objectMapper.writeValueAsString(stage1),
+          requestedBatches = requestedBatches
+        )
+
+        assertThatThrownBy { mapper.map(executions.intoResultSet(), database) }
+          .isInstanceOf(JsonProcessingException::class.java)
+
+        requestedBatches.clear()
+        val result = mapper.map(executions.intoResultSet(), database, skipUnreadableExecutions = true).single()
+        assertThat(result.id).isEqualTo(readable.id)
+        assertThat(result.stages.map { it.id }).containsExactly(stage1.id, stage2.id)
+        assertThat(requestedBatches).containsExactly(listOf(unreadable.id), listOf(readable.id))
+      }
     }
 
     context("handle PipelineRef conversion") {
