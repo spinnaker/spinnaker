@@ -307,6 +307,23 @@ describe('PipelineGraph', () => {
     unmount();
   });
 
+  it('draws each stage after its parent when the first stage depends on a missing stage', () => {
+    container.style.width = '1200px';
+    // Listed child first
+    const { unmount } = renderStages([
+      { refId: 'w', name: 'Fourth', type: 'wait', requisiteStageRefIds: ['z'] },
+      { refId: 'z', name: 'Third', type: 'wait', requisiteStageRefIds: ['y'] },
+      { refId: 'y', name: 'Second', type: 'wait', requisiteStageRefIds: ['x'] },
+      { refId: 'x', name: 'First', type: 'wait', requisiteStageRefIds: ['deleted'] },
+    ]);
+
+    expect(column('Second')).toBeGreaterThan(column('First'));
+    expect(column('Third')).toBeGreaterThan(column('Second'));
+    expect(column('Fourth')).toBeGreaterThan(column('Third'));
+
+    unmount();
+  });
+
   it('lays out large pipelines whose branches fork and join, listed in reverse order', () => {
     container.style.width = '1200px';
     // Each level forks into two stages that join again

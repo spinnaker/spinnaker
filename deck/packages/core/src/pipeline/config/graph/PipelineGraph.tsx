@@ -210,9 +210,10 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
 
   /**
    * Sets phases and adds children/parents to nodes. Each pass places the nodes whose parents are all placed, so
-   * stages listed before their parents take more passes. A node keeps the phase it is first given. When a pass
-   * places nothing, only cycles are left: one node on them is placed after its placed parents and the passes resume,
-   * so every phase after the first has a node whose parent is in the phase before it.
+   * stages listed before their parents take more passes. Parents that are not in the graph are ignored. A node keeps
+   * the phase it is first given. When a pass places nothing, only cycles are left: one node on them is placed after
+   * its placed parents and the passes resume, so every phase after the first has a node whose parent is in the phase
+   * before it.
    */
   private applyPhasesAndLink(
     props: IPipelineGraphProps,
@@ -232,10 +233,16 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
       let placedInPass = 0;
       nodes.forEach((node) => {
         let phaseResolvable = true;
+        let hasParent = false;
         let phase = 0;
         node.parentIds.forEach((parentId) => {
           const parent = nodesById.get(parentId);
-          if (parent && parent.phase !== undefined) {
+          // A dependency on a stage that is not in the pipeline is ignored
+          if (!parent) {
+            return;
+          }
+          hasParent = true;
+          if (parent.phase !== undefined) {
             phase = Math.max(phase, parent.phase);
             parent.children.push(node);
             node.parents.push(parent);
@@ -247,7 +254,7 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
           return;
         }
         if (phaseResolvable) {
-          node.phase = node.parentIds.length ? phase + 1 : 0;
+          node.phase = hasParent ? phase + 1 : 0;
           placedInPass++;
         } else {
           allPhasesResolved = false;
