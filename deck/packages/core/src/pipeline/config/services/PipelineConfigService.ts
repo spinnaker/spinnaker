@@ -1,4 +1,4 @@
-import { cloneDeep, sortBy, uniq } from 'lodash';
+import { cloneDeep, sortBy } from 'lodash';
 
 import { REST } from '../../../api/ApiService';
 import { AuthenticationService } from '../../../authentication/AuthenticationService';
@@ -119,6 +119,8 @@ export class PipelineConfigService {
       });
   }
 
+  // Returns each downstream stage id once, nearest first. Each stage and edge is visited once, so the cost stays
+  // linear when branches fan out and join again (the number of paths through such a graph grows exponentially).
   public static getDownstreamStageIds(
     map: Map<string | number, Array<string | number>>,
     stage: string | number,
@@ -126,28 +128,30 @@ export class PipelineConfigService {
     if (!map || !stage) {
       return [];
     }
-    let downstreamStages: Array<string | number> = [];
-
-    const children = map.get(stage);
-    if (children && children.length) {
-      downstreamStages = downstreamStages.concat(children);
-      children.forEach((child) => {
-        downstreamStages = downstreamStages.concat(PipelineConfigService.getDownstreamStageIds(map, child));
+    const visited = new Set<string | number>([stage]);
+    const downstreamStages: Array<string | number> = [];
+    for (let i = -1; i < downstreamStages.length; i++) {
+      const current = i < 0 ? stage : downstreamStages[i];
+      (map.get(current) || []).forEach((child) => {
+        if (!visited.has(child)) {
+          visited.add(child);
+          downstreamStages.push(child);
+        }
       });
     }
-    return uniq(downstreamStages);
+    return downstreamStages;
   }
 
   public static getDependencyCandidateStages(pipeline: IPipeline, stage: IStage): IStage[] {
     const grouped = PipelineConfigService.groupStagesByRequisiteStageRefIds(pipeline);
 
-    const downstreamIds: Array<string | number> = PipelineConfigService.getDownstreamStageIds(grouped, stage.refId);
+    const downstreamIds = new Set(PipelineConfigService.getDownstreamStageIds(grouped, stage.refId));
 
     return pipeline.stages.filter((stageToTest: IStage) => {
       return (
         stage !== stageToTest &&
         stageToTest.requisiteStageRefIds &&
-        !downstreamIds.includes(stageToTest.refId) &&
+        !downstreamIds.has(stageToTest.refId) &&
         stage.requisiteStageRefIds &&
         !stage.requisiteStageRefIds.includes(stageToTest.refId)
       );
@@ -172,20 +176,50 @@ export class PipelineConfigService {
     }, new Map<string | number, Array<string | number>>());
   }
 
+  // Returns each upstream stage once, depth first, with the parents of a stage in pipeline order. Each stage and edge
+  // is visited once, so the cost stays linear when branches fan out and join again (the number of paths through such
+  // a graph grows exponentially). A stage that is its own ancestor is not returned.
   public static getAllUpstreamDependencies(pipeline: IPipeline, stage: IStage): IStage[] {
-    if (!pipeline || !stage) {
+    if (!pipeline || !stage || !stage.requisiteStageRefIds || !stage.requisiteStageRefIds.length) {
       return [];
     }
-    let upstreamStages: IStage[] = [];
-    if (stage.requisiteStageRefIds && stage.requisiteStageRefIds.length) {
-      pipeline.stages.forEach((stageToTest: IStage) => {
-        if (stage.requisiteStageRefIds.includes(stageToTest.refId)) {
-          upstreamStages.push(stageToTest);
-          upstreamStages = upstreamStages.concat(this.getAllUpstreamDependencies(pipeline, stageToTest));
+    const stages = pipeline.stages || [];
+    const indicesByRefId = new Map<string | number, number[]>();
+    stages.forEach((candidate, index) => {
+      const indices = indicesByRefId.get(candidate.refId);
+      if (indices) {
+        indices.push(index);
+      } else {
+        indicesByRefId.set(candidate.refId, [index]);
+      }
+    });
+    const parentIndices = (child: IStage): number[] => {
+      const indices = new Set<number>();
+      (child.requisiteStageRefIds || []).forEach((refId) =>
+        (indicesByRefId.get(refId) || []).forEach((index) => indices.add(index)),
+      );
+      return Array.from(indices).sort((a, b) => a - b);
+    };
+
+    const visited = new Set<IStage>([stage]);
+    const upstreamStages: IStage[] = [];
+    // Parents are pushed in reverse, so the first parent is visited first
+    const toVisit = parentIndices(stage).reverse();
+    while (toVisit.length) {
+      const current = stages[toVisit.pop()];
+      if (visited.has(current)) {
+        continue;
+      }
+      visited.add(current);
+      upstreamStages.push(current);
+      const parents = parentIndices(current);
+      for (let i = parents.length - 1; i >= 0; i--) {
+        if (!visited.has(stages[parents[i]])) {
+          toVisit.push(parents[i]);
         }
-      });
+      }
     }
-    return uniq(upstreamStages);
+    return upstreamStages;
   }
 
   private static sortPipelines(pipelines: IPipeline[]): Promise<IPipeline[]> {

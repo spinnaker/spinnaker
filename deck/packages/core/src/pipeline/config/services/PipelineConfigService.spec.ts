@@ -295,5 +295,136 @@ describe('PipelineConfigService', () => {
         expectDependencies(d, [c, a, b]);
       });
     });
+
+    describe('large graphs', () => {
+      // The recursive implementations these methods used to have, kept as the reference for order and contents
+      function referenceUpstream(p: IPipeline, s: IStage): IStage[] {
+        let upstream: IStage[] = [];
+        if (s.requisiteStageRefIds && s.requisiteStageRefIds.length) {
+          p.stages.forEach((candidate) => {
+            if (s.requisiteStageRefIds.includes(candidate.refId)) {
+              upstream.push(candidate);
+              upstream = upstream.concat(referenceUpstream(p, candidate));
+            }
+          });
+        }
+        return Array.from(new Set(upstream));
+      }
+
+      function referenceDownstream(
+        map: Map<string | number, Array<string | number>>,
+        id: string | number,
+      ): Array<string | number> {
+        let downstream: Array<string | number> = [];
+        const children = map.get(id) || [];
+        downstream = downstream.concat(children);
+        children.forEach((child) => (downstream = downstream.concat(referenceDownstream(map, child))));
+        return Array.from(new Set(downstream));
+      }
+
+      function childrenByRefId(p: IPipeline): Map<string | number, Array<string | number>> {
+        const map = new Map<string | number, Array<string | number>>();
+        p.stages.forEach((s) =>
+          s.requisiteStageRefIds.forEach((parent) => map.set(parent, [...(map.get(parent) || []), s.refId])),
+        );
+        return map;
+      }
+
+      // Deterministic, so a failure can be reproduced
+      function random(seed: number): () => number {
+        let state = seed;
+        return () => {
+          state = (state * 1103515245 + 12345) % 2147483648;
+          return state / 2147483648;
+        };
+      }
+
+      function randomDag(seed: number, size: number): IPipeline {
+        const next = random(seed);
+        // String and number refIds, as both appear in saved pipelines
+        const refIds = Array.from({ length: size }, (_, i) => (i % 2 ? String(i + 1) : i + 1));
+        const stages = refIds.map((refId, i) => {
+          const parents = refIds.slice(0, i).filter(() => next() < 0.35);
+          // Repeated requisite ids appear in hand-edited pipelines
+          if (parents.length && next() < 0.2) {
+            parents.push(parents[0]);
+          }
+          return buildStage({ refId, requisiteStageRefIds: parents });
+        });
+        // Stages are not always listed in dependency order
+        for (let i = stages.length - 1; i > 0; i--) {
+          const j = Math.floor(next() * (i + 1));
+          [stages[i], stages[j]] = [stages[j], stages[i]];
+        }
+        return Object.assign(buildPipeline({}), { stages });
+      }
+
+      // Each level forks into two stages that join again, as blue/green pipelines do, so the number of paths from
+      // the last stage to the first is 2^levels
+      function diamondChain(levels: number): IPipeline {
+        const stages: IStage[] = [buildStage({ refId: 'join-0' })];
+        for (let level = 1; level <= levels; level++) {
+          const previous = `join-${level - 1}`;
+          stages.push(buildStage({ refId: `left-${level}`, requisiteStageRefIds: [previous] }));
+          stages.push(buildStage({ refId: `right-${level}`, requisiteStageRefIds: [previous] }));
+          stages.push(
+            buildStage({ refId: `join-${level}`, requisiteStageRefIds: [`left-${level}`, `right-${level}`] }),
+          );
+        }
+        return Object.assign(buildPipeline({}), { stages });
+      }
+
+      it('returns the same upstream stages, in the same order, as the recursive implementation', () => {
+        for (let seed = 1; seed <= 200; seed++) {
+          const p = randomDag(seed, 14);
+          p.stages.forEach((s) => {
+            expect(PipelineConfigService.getAllUpstreamDependencies(p, s)).toEqual(referenceUpstream(p, s));
+          });
+        }
+      });
+
+      it('returns the same downstream stage ids as the recursive implementation', () => {
+        for (let seed = 1; seed <= 200; seed++) {
+          const p = randomDag(seed, 14);
+          const map = childrenByRefId(p);
+          p.stages.forEach((s) => {
+            const downstream = PipelineConfigService.getDownstreamStageIds(map, s.refId);
+            expect(new Set(downstream)).toEqual(new Set(referenceDownstream(map, s.refId)));
+            expect(downstream.length).toBe(new Set(downstream).size);
+          });
+        }
+      });
+
+      it('visits each stage once when branches fork and join many times', () => {
+        const p = diamondChain(200);
+        const first = p.stages[0];
+        const last = p.stages[p.stages.length - 1];
+        const started = performance.now();
+
+        const upstream = PipelineConfigService.getAllUpstreamDependencies(p, last);
+        const downstream = PipelineConfigService.getDownstreamStageIds(childrenByRefId(p), first.refId);
+        const candidates = PipelineConfigService.getDependencyCandidateStages(p, p.stages[1]);
+        p.stages.forEach((s) => PipelineConfigService.getAllUpstreamDependencies(p, s));
+
+        // 2^200 paths: the recursive implementations never finish
+        expect(performance.now() - started).toBeLessThan(2000);
+        expect(upstream.length).toBe(p.stages.length - 1);
+        expect(upstream.slice(0, 3).map((s) => s.refId)).toEqual(['left-200', 'join-199', 'left-199']);
+        expect(downstream.length).toBe(p.stages.length - 1);
+        expect(candidates.map((s) => s.refId)).toEqual(['right-1']);
+      });
+
+      it('stops at stages that depend on each other', () => {
+        a.requisiteStageRefIds = [4];
+        connect(b, a);
+        connect(c, b);
+        connect(d, c);
+
+        expect(PipelineConfigService.getAllUpstreamDependencies(pipeline, d)).toEqual([c, b, a]);
+        expect(PipelineConfigService.getAllUpstreamDependencies(pipeline, a)).toEqual([d, c, b]);
+        expect(PipelineConfigService.getDownstreamStageIds(childrenByRefId(pipeline), 1)).toEqual([2, 3, 4]);
+        expect(PipelineConfigService.getDependencyCandidateStages(pipeline, b)).toEqual([]);
+      });
+    });
   });
 });
