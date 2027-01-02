@@ -21,6 +21,7 @@ import type {
   IPipeline,
   IPipelineCommand,
   IPipelineTemplateConfigV2,
+  IStage,
 } from '../../../domain';
 import { EntityNotifications } from '../../../entityTag/notifications/EntityNotifications';
 import { Execution } from '../execution/Execution';
@@ -44,6 +45,39 @@ import './executionGroup.less';
 
 const ACCOUNT_TAG_OVERFLOW_LIMIT = SETTINGS.accountTagLimit ?? 1;
 
+/**
+ * Returns true if the stages' requisiteStageRefIds form a cycle, i.e. there is no valid topological ordering.
+ * Each pass resolves the stages whose parents are all resolved; a pass that resolves nothing while stages remain
+ * means those stages form a cycle.
+ */
+function hasStageDependencyCycle(stages: IStage[] | undefined | null): boolean {
+  if (!stages || stages.length === 0) {
+    return false;
+  }
+  const refIds = new Set<string | number>(stages.map((s) => s.refId));
+  const resolved = new Set<string | number>();
+  for (let pass = 0; pass < stages.length; pass++) {
+    let progressed = false;
+    for (const stage of stages) {
+      if (resolved.has(stage.refId)) {
+        continue;
+      }
+      const parentRefs = (stage.requisiteStageRefIds || []).filter((id) => refIds.has(id));
+      if (parentRefs.length === 0 || parentRefs.every((id) => resolved.has(id))) {
+        resolved.add(stage.refId);
+        progressed = true;
+      }
+    }
+    if (resolved.size === stages.length) {
+      return false;
+    }
+    if (!progressed) {
+      return true;
+    }
+  }
+  return resolved.size < stages.length;
+}
+
 export interface IExecutionGroupProps extends IOverridableProps {
   group: IExecutionGroup;
   application: Application;
@@ -61,6 +95,8 @@ export interface IExecutionGroupState {
   showAccounts: boolean;
   showOverflowAccountTags: boolean;
   placement: Placement;
+  /** true when the pipeline config's stages have a circular requisiteStageRefIds dependency */
+  pipelineConfigHasCycle: boolean;
 }
 
 export class ExecutionGroupComponent extends React.PureComponent<
@@ -97,6 +133,7 @@ export class ExecutionGroupComponent extends React.PureComponent<
       pipelineConfig,
       showOverflowAccountTags: false,
       placement: 'top',
+      pipelineConfigHasCycle: hasStageDependencyCycle(pipelineConfig?.stages),
     };
   }
 
@@ -263,10 +300,51 @@ export class ExecutionGroupComponent extends React.PureComponent<
   };
 
   private renderExecutions() {
-    const { pipelineConfig } = this.state;
+    const { pipelineConfig, pipelineConfigHasCycle } = this.state;
     const { executions } = this.props.group;
+
+    // When every execution in the group was flagged by the transformer, show one error for the pipeline in place of
+    // the list.
+    const allUnresolvable = executions.length > 0 && executions.every((e) => e.unresolvableStageDependencies === true);
+    if (allUnresolvable) {
+      return (
+        <div className="execution-group-error alert alert-danger" role="alert">
+          <strong>There was an error loading executions for this pipeline.</strong>
+          {pipelineConfigHasCycle ? (
+            <div>
+              The pipeline contains a circular dependency between stages, so its executions cannot be displayed. Click{' '}
+              <em>Configure</em> above to edit the pipeline and remove the cycle in stage dependencies.
+            </div>
+          ) : (
+            <div>
+              All historical executions for this pipeline had unresolvable stage dependencies (typically caused by a
+              circular reference). The current pipeline configuration appears to be valid, so new executions should
+              render normally.
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // The config has a cycle but the executions in this group still render, so say so above the list.
+    const configCycleAlert = pipelineConfigHasCycle ? (
+      <div
+        className="execution-group-config-cycle-warning alert alert-danger"
+        role="alert"
+        style={{ marginBottom: '10px' }}
+      >
+        <strong>This pipeline's configuration contains a circular stage dependency.</strong>
+        <div>
+          The pipeline graph cannot be rendered. Historical executions are still shown below for reference, but new
+          executions will be unable to determine stage order. Click <em>Configure</em> above to edit the pipeline and
+          remove the cycle in stage dependencies.
+        </div>
+      </div>
+    ) : null;
+
     return (
       <>
+        {configCycleAlert}
         {executions.map((execution) => (
           <Execution
             key={execution.id}

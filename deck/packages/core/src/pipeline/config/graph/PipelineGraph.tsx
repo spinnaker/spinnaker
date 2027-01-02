@@ -18,6 +18,15 @@ import { Spinner } from '../../../widgets/spinners/Spinner';
 
 import './pipelineGraph.less';
 
+/** Thrown when the stage graph cannot be laid out because requisiteStageRefIds form a cycle. */
+export class CircularStageDependencyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CircularStageDependencyError';
+    Object.setPrototypeOf(this, CircularStageDependencyError.prototype);
+  }
+}
+
 type Axis = 'width' | 'height';
 
 function paddingAndBorder(style: CSSStyleDeclaration, axis: Axis): number {
@@ -64,6 +73,7 @@ export interface IPipelineGraphState {
   rowHeights: number[];
   showGraph: boolean;
   loading: boolean;
+  renderError?: string;
 }
 
 export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelineGraphState> {
@@ -80,6 +90,7 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
     rowHeights: [],
     showGraph: true,
     loading: false,
+    renderError: undefined,
   };
   private element: HTMLDivElement | null = null;
   private graphResizeObserver: ResizeObserver;
@@ -207,8 +218,8 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
   }
 
   /**
-   * Sets phases and adds children/parents to nodes
-   * Probably blows the stack if circular dependencies exist, maybe not
+   * Sets phases and adds children/parents to nodes.
+   * Throws a CircularStageDependencyError when a pass resolves no node, which means the remaining nodes form a cycle.
    */
   private applyPhasesAndLink(
     props: IPipelineGraphProps,
@@ -217,10 +228,14 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
   ): IPipelineGraphNode[][] {
     nodes = nodes || this.createNodes(props);
     let allPhasesResolved = true;
+    let progressed = false;
     nodes.forEach((node) => {
       let phaseResolvable = true;
       let phase = 0;
       if (!node.parentIds.length) {
+        if (node.phase === undefined) {
+          progressed = true;
+        }
         node.phase = phase;
       } else {
         node.parentIds.forEach((parentId) => {
@@ -234,6 +249,9 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
           }
         });
         if (phaseResolvable) {
+          if (node.phase === undefined) {
+            progressed = true;
+          }
           node.phase = phase + 1;
         } else {
           allPhasesResolved = false;
@@ -241,6 +259,12 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
       }
     });
     if (!allPhasesResolved) {
+      if (!progressed) {
+        throw new CircularStageDependencyError(
+          'The stage dependencies could not be resolved, which is typically caused by a circular reference in ' +
+            'requisiteStageRefIds. Edit the pipeline configuration to remove the cycle in stage dependencies.',
+        );
+      }
       return this.applyPhasesAndLink(props, nodes, newState);
     } else {
       const highestPhaseNode = maxBy(nodes, 'phase');
@@ -473,14 +497,23 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
     } else if (!statesOnly) {
       this.graphStructure = this.getGraphStructure(props.pipeline);
       newState = clone(this.defaultState);
-      const groupedNodes = this.applyPhasesAndLink(props, nodes, newState);
-      this.applyPhaseWidth(props, newState);
-      this.applyNodeHeights(groupedNodes, newState);
-      this.establishRowHeights(groupedNodes, newState);
-      this.setNodePositions(groupedNodes, newState);
-      newState.allNodes = flatten(groupedNodes);
-      this.createLinks(newState);
-      newState.showGraph = true;
+      try {
+        const groupedNodes = this.applyPhasesAndLink(props, nodes, newState);
+        this.applyPhaseWidth(props, newState);
+        this.applyNodeHeights(groupedNodes, newState);
+        this.establishRowHeights(groupedNodes, newState);
+        this.setNodePositions(groupedNodes, newState);
+        newState.allNodes = flatten(groupedNodes);
+        this.createLinks(newState);
+        newState.showGraph = true;
+      } catch (error) {
+        if (!(error instanceof CircularStageDependencyError)) {
+          throw error;
+        }
+        newState = clone(this.defaultState);
+        newState.showGraph = false;
+        newState.renderError = error.message;
+      }
     } else {
       newState = { allNodes: this.state.allNodes } as IPipelineGraphState;
       const updatedNames = new Map(nodes.map((node) => [node.id, node.name]));
@@ -628,7 +661,19 @@ export class PipelineGraph extends React.Component<IPipelineGraphProps, IPipelin
       nodeRadius,
       showGraph,
       loading,
+      renderError,
     } = this.state;
+
+    if (renderError) {
+      return (
+        <div className="pipeline-graph" ref={this.refCallback}>
+          <div className="pipeline-graph-render-error alert alert-danger" role="alert">
+            <strong>Couldn't render this pipeline graph.</strong>
+            <div>{renderError}</div>
+          </div>
+        </div>
+      );
+    }
 
     return (
       <div className="pipeline-graph" ref={this.refCallback} onWheel={this.handleWheel}>

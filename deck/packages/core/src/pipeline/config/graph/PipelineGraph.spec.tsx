@@ -150,4 +150,43 @@ describe('PipelineGraph', () => {
 
     unmount();
   });
+
+  it('shows an error in place of the graph while stage dependencies form a cycle', () => {
+    container.style.width = '600px';
+    const viewState = { section: 'triggers' } as any;
+    const onNodeClick = vi.fn();
+    const cyclicPipeline: IPipeline = {
+      ...pipeline,
+      stages: [
+        { refId: '1', name: 'Bake', type: 'bake', requisiteStageRefIds: ['2'] } as any,
+        { refId: '2', name: 'Deploy', type: 'wait', requisiteStageRefIds: ['1'] } as any,
+      ],
+    };
+    const { rerender, unmount } = render(
+      <PipelineGraph pipeline={cyclicPipeline} viewState={viewState} onNodeClick={onNodeClick} />,
+      { container },
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't render this pipeline graph.");
+    expect(screen.getByRole('alert')).toHaveTextContent('circular reference in requisiteStageRefIds');
+    expect(container.querySelector('svg.pipeline-graph')).toBeNull();
+
+    rerender(
+      <PipelineGraph
+        pipeline={{
+          ...cyclicPipeline,
+          stages: [{ ...cyclicPipeline.stages[0], requisiteStageRefIds: [] }, cyclicPipeline.stages[1]],
+        }}
+        viewState={viewState}
+        onNodeClick={onNodeClick}
+      />,
+    );
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(container.querySelector('svg.pipeline-graph')).toBeVisible();
+    expect(screen.getByText('Bake')).toBeVisible();
+    expect(screen.getByText('Deploy')).toBeVisible();
+
+    unmount();
+  });
 });
