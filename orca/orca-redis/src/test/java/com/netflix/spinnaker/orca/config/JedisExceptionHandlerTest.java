@@ -18,9 +18,14 @@ package com.netflix.spinnaker.orca.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.netflix.spinnaker.orca.exceptions.DefaultExceptionHandler;
 import com.netflix.spinnaker.orca.exceptions.ExceptionHandler;
 import java.net.SocketTimeoutException;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.AnnotationAwareOrderComparator;
+import org.springframework.core.annotation.Order;
 import redis.clients.jedis.exceptions.JedisConnectionException;
 import redis.clients.jedis.exceptions.JedisException;
 
@@ -70,5 +75,36 @@ class JedisExceptionHandlerTest {
     assertThat(response.getOperation()).isEqualTo("checkPrecondition");
     assertThat(response.getDetails()).containsKey("error");
     assertThat(response.getDetails()).containsKey("stackTrace");
+  }
+
+  @Test
+  void isAnnotatedWithHighestPrecedence() {
+    Order order = JedisExceptionHandler.class.getAnnotation(Order.class);
+    assertThat(order)
+        .describedAs(
+            "JedisExceptionHandler must be @Order(HIGHEST_PRECEDENCE) so it wins the "
+                + "find { it.handles(ex) } race against DefaultExceptionHandler "
+                + "(which is LOWEST_PRECEDENCE and matches every exception)")
+        .isNotNull();
+    assertThat(order.value()).isEqualTo(Ordered.HIGHEST_PRECEDENCE);
+  }
+
+  @Test
+  void winsResolutionRaceAgainstDefaultExceptionHandler() {
+    // Spring sorts injected `List<T>` by @Order ascending. We mimic that here so the test
+    // catches a regression where someone removes @Order from JedisExceptionHandler (or adds a
+    // higher-precedence catch-all somewhere). The bug we're guarding against: an unordered
+    // resolver could land on DefaultExceptionHandler first and incorrectly return
+    // shouldRetry=false for a transient Redis failure.
+    List<ExceptionHandler> handlers =
+        new java.util.ArrayList<>(List.of(new DefaultExceptionHandler(), handler));
+    AnnotationAwareOrderComparator.sort(handlers);
+
+    var ex = new JedisConnectionException("Pool not open");
+    ExceptionHandler resolved =
+        handlers.stream().filter(h -> h.handles(ex)).findFirst().orElseThrow();
+
+    assertThat(resolved).isInstanceOf(JedisExceptionHandler.class);
+    assertThat(resolved.handle("startStage", ex).isShouldRetry()).isTrue();
   }
 }
