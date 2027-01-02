@@ -36,11 +36,7 @@ class V1TemplateSchemaValidatorSpec extends Specification {
     subject.validate(template, errors, new SchemaValidatorContext(false))
 
     then:
-    if (hasErrors) {
-      !errors.hasErrors(true)
-    } else {
-      errors.hasErrors(true)
-    }
+    errors.hasErrors(true) == hasErrors
 
     where:
     schema | hasErrors
@@ -60,9 +56,9 @@ class V1TemplateSchemaValidatorSpec extends Specification {
 
     then:
     if (hasStages) {
-      errors.hasErrors(true)
+      assert errors.hasErrors(true)
     } else {
-      !errors.hasErrors(true)
+      assert !errors.hasErrors(true)
     }
 
     where:

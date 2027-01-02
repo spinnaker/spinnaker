@@ -117,7 +117,7 @@ class GoogleSecurityGroupCachingAgentSpec extends Specification {
     with(cache.cacheResults.get(Keys.Namespace.SECURITY_GROUPS.ns)) { Collection<CacheData> cd ->
       cd.stream().forEach( {
         Map<String,Object> attributes= it.getAttributes()
-        attributes.get(0) == "my-project"
+        assert attributes.project == "my-project"
       }
       )
     }

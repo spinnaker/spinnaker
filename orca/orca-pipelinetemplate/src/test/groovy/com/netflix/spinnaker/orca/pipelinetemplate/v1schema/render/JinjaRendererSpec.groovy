@@ -48,7 +48,7 @@ class JinjaRendererSpec extends Specification {
 
     then:
     if (result != null) {
-      expectedType.isAssignableFrom(result.getClass())
+      assert expectedType.isAssignableFrom(result.getClass())
     }
     result == expectedResult
 

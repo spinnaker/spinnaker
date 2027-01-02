@@ -75,9 +75,9 @@ class AmazonHealthIndicatorSpec extends Specification {
     then:
     health.status == Status.UP
     if (verifyAccountHealth) {
-      (health.details['foo'] as String).startsWith("Failed to describe account attributes for 'foo'.")
+      assert (health.details['foo'] as String).startsWith("Failed to describe account attributes for 'foo'.")
     } else {
-      health.details.isEmpty()
+      assert health.details.isEmpty()
     }
 
     where:
