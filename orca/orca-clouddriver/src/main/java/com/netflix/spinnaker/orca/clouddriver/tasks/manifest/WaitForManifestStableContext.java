@@ -17,6 +17,7 @@
 
 package com.netflix.spinnaker.orca.clouddriver.tasks.manifest;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -52,7 +53,7 @@ public class WaitForManifestStableContext extends HashMap<String, Object> {
     this.messages = messages.orElseGet(ArrayList::new);
     this.failureMessages =
         exception
-            .flatMap((e) -> e.getDetails().map(details -> details.get("errors")))
+            .flatMap(e -> e.getDetails().map(ExceptionDetails::getErrors))
             .orElseGet(ArrayList::new);
     this.stableManifests = stableManifests.orElseGet(ArrayList::new);
     this.failedManifests = failedManifests.orElseGet(ArrayList::new);
@@ -68,10 +69,26 @@ public class WaitForManifestStableContext extends HashMap<String, Object> {
 
   @Getter
   private static class Exception {
-    private final Optional<Map<String, List<String>>> details;
+    private final Optional<ExceptionDetails> details;
 
-    public Exception(@JsonProperty("details") Optional<Map<String, List<String>>> details) {
+    public Exception(@JsonProperty("details") Optional<ExceptionDetails> details) {
       this.details = details;
+    }
+  }
+
+  /**
+   * The part of the {@code details} map written by orca's {@code ExceptionHandler} implementations
+   * that this context needs. Handlers also write values that are not lists, such as the {@code
+   * stackTrace} String from {@code DefaultExceptionHandler}, so everything except {@code errors} is
+   * ignored.
+   */
+  @Getter
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  private static class ExceptionDetails {
+    private final List<String> errors;
+
+    public ExceptionDetails(@JsonProperty("errors") Optional<List<String>> errors) {
+      this.errors = errors.orElseGet(ArrayList::new);
     }
   }
 }
