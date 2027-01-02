@@ -72,7 +72,15 @@ public class PostgresContainerTest extends BaseContainerTest {
   private String getSpringApplicationJson() throws JsonProcessingException {
     logger.info("----------- jdbcUrl: '{}'", jdbcUrl);
     Map<String, String> connectionPool =
-        Map.of("jdbcUrl", jdbcUrl, "user", "clouddriver_service", "password", "c10uddriver");
+        Map.of(
+            "dialect",
+            "POSTGRES",
+            "jdbcUrl",
+            jdbcUrl,
+            "user",
+            "clouddriver_service",
+            "password",
+            "c10uddriver");
     Map<String, String> migration =
         Map.of("jdbcUrl", jdbcUrl, "user", "clouddriver_migrate", "password", "c10uddriver");
 

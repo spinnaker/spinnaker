@@ -25,9 +25,10 @@ import org.mockito.kotlin.whenever
 import dev.minutest.junit.JUnit5Minutests
 import dev.minutest.rootContext
 import org.jooq.DSLContext
-import org.jooq.DeleteUsingStep
-import org.jooq.Table
+import org.jooq.Record
+import org.jooq.SQLDialect
 import strikt.api.expectThat
+import strikt.assertions.isEqualTo
 import strikt.assertions.isFalse
 import strikt.assertions.isTrue
 
@@ -36,10 +37,10 @@ class SqlHealthcheckQueueActivatorTest : JUnit5Minutests {
   fun tests() = rootContext<Unit> {
 
     val dslContext = mock<DSLContext>()
-    val query = mock<DeleteUsingStep<*>>()
+    val record = mock<Record>()
 
     after {
-      reset(dslContext, query)
+      reset(dslContext, record)
     }
 
     context("a healthy current state") {
@@ -47,8 +48,8 @@ class SqlHealthcheckQueueActivatorTest : JUnit5Minutests {
         _enabled.set(true)
       }
 
-      test("successive write failures") {
-        whenever(dslContext.delete(isA<Table<*>>())) doThrow RuntimeException("oh no")
+      test("successive check failures disable activator") {
+        whenever(dslContext.fetchOne(isA<String>())) doThrow RuntimeException("oh no")
 
         subject.performWrite()
         subject.performWrite()
@@ -62,13 +63,42 @@ class SqlHealthcheckQueueActivatorTest : JUnit5Minutests {
         _enabled.set(false)
       }
 
-      test("successive write failures") {
-        whenever(dslContext.delete(isA<Table<*>>())) doReturn query
+      test("successive healthy checks enable activator") {
+        whenever(record.get(0)) doReturn 0
+        whenever(dslContext.fetchOne(isA<String>())) doReturn record
 
         subject.performWrite()
         subject.performWrite()
 
         expectThat(subject.enabled).isTrue()
+      }
+    }
+
+    context("a postgres connection") {
+      test("a writable database enables activator") {
+        val subject = SqlHealthcheckActivator(dslContext, SimpleMeterRegistry(), healthyThreshold = 1)
+        whenever(record.get(0)) doReturn "off"
+        whenever(dslContext.family()) doReturn SQLDialect.POSTGRES
+        whenever(dslContext.fetchOne("SHOW transaction_read_only")) doReturn record
+
+        subject.performWrite()
+
+        expectThat(subject.enabled).isTrue()
+      }
+
+      test("a read-only database disables activator") {
+        val subject = SqlHealthcheckActivator(dslContext, SimpleMeterRegistry(), unhealthyThreshold = 1).apply {
+          _enabled.set(true)
+        }
+        whenever(record.get(0)) doReturn "on"
+        whenever(dslContext.family()) doReturn SQLDialect.POSTGRES
+        whenever(dslContext.fetchOne("SHOW transaction_read_only")) doReturn record
+
+        subject.performWrite()
+
+        expectThat(subject.enabled).isFalse()
+        expectThat(subject.healthException?.message)
+          .isEqualTo("Database is in read-only mode (transaction_read_only = on)")
       }
     }
   }

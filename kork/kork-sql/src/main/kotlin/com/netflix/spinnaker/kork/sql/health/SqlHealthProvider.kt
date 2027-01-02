@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.jooq.DSLContext
-import org.jooq.impl.DSL
+import org.jooq.SQLDialect
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 
@@ -64,17 +64,29 @@ class SqlHealthProvider(
   /**
    * Perform a single connectivity check.
    *
-   * If the application is connected to a read-only replica, this check will be a SELECT. If connected to
-   * a writer instance a DELETE will be performed against an empty healthcheck table.
+   * For writer instances, verifies the database is not in read-only mode by checking
+   * @@global.read_only (transaction_read_only on Postgres), which detects primary failover
+   * without any DML overhead.
+   * For read replicas, performs a lightweight SELECT to verify connectivity.
    */
+  @Suppress("TooGenericExceptionThrown")
   @Scheduled(fixedDelay = 1_000)
   fun performCheck() {
     try {
-      // THIS IS VERY ADVANCED
       if (readOnly) {
-        jooq.select().from(DSL.table("healthcheck")).limit(1)
+        jooq.fetchOne("SELECT 1")
+      } else if (jooq.family() == SQLDialect.POSTGRES) {
+        val record = jooq.fetchOne("SHOW transaction_read_only")
+        val isReadOnly = record?.get(0)?.toString()
+        if (isReadOnly != "off") {
+          throw Exception("Database is in read-only mode (transaction_read_only = $isReadOnly)")
+        }
       } else {
-        jooq.delete(DSL.table("healthcheck")).execute()
+        val record = jooq.fetchOne("SELECT @@global.read_only")
+        val isReadOnly = record?.get(0)?.toString()
+        if (isReadOnly != "0") {
+          throw Exception("Database is in read-only mode (@@global.read_only = $isReadOnly)")
+        }
       }
 
       if (!_enabled.get()) {

@@ -23,8 +23,8 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.reset
 import org.mockito.kotlin.whenever
 import org.jooq.DSLContext
-import org.jooq.DeleteUsingStep
-import org.jooq.Table
+import org.jooq.Record
+import org.jooq.SQLDialect
 import org.spekframework.spek2.Spek
 import org.spekframework.spek2.style.gherkin.Feature
 import strikt.api.expectThat
@@ -35,17 +35,17 @@ internal object SqlHealthProviderSpec : Spek({
   Feature("healthchecking sql") {
 
     val dslContext = mock<DSLContext>()
-    val query = mock<DeleteUsingStep<*>>()
+    val record = mock<Record>()
 
     Scenario("a healthy current state") {
       val subject = SqlHealthProvider(dslContext, SimpleMeterRegistry(), readOnly = false, unhealthyThreshold = 1).apply {
         _enabled.set(true)
       }
 
-      afterEachStep { reset(dslContext, query) }
+      afterEachStep { reset(dslContext, record) }
 
-      When("successive write failures") {
-        whenever(dslContext.delete(isA<Table<*>>())) doThrow RuntimeException("oh no")
+      When("successive check failures") {
+        whenever(dslContext.fetchOne(isA<String>())) doThrow RuntimeException("oh no")
 
         subject.performCheck()
         subject.performCheck()
@@ -61,10 +61,10 @@ internal object SqlHealthProviderSpec : Spek({
         _enabled.set(true)
       }
 
-      afterEachStep { reset(dslContext, query) }
+      afterEachStep { reset(dslContext, record) }
 
       When("successive read failures") {
-        whenever(dslContext.select()) doThrow RuntimeException("oh no")
+        whenever(dslContext.fetchOne(isA<String>())) doThrow RuntimeException("oh no")
 
         subject.performCheck()
         subject.performCheck()
@@ -80,17 +80,58 @@ internal object SqlHealthProviderSpec : Spek({
         _enabled.set(false)
       }
 
-      afterEachStep { reset(dslContext, query) }
+      afterEachStep { reset(dslContext, record) }
 
-      When("successive write failures") {
-        whenever(dslContext.delete(isA<Table<*>>())) doReturn query
+      When("successive healthy checks") {
+        whenever(record.get(0)) doReturn 0
+        whenever(dslContext.fetchOne(isA<String>())) doReturn record
 
         subject.performCheck()
         subject.performCheck()
       }
 
-      Then("deactivates its enabled flag") {
+      Then("activates its enabled flag") {
         expectThat(subject.enabled).isEqualTo(true)
+      }
+    }
+
+    Scenario("a writable postgres database") {
+      val subject = SqlHealthProvider(dslContext, SimpleMeterRegistry(), readOnly = false, healthyThreshold = 1)
+
+      afterEachStep { reset(dslContext, record) }
+
+      When("a healthy check") {
+        whenever(record.get(0)) doReturn "off"
+        whenever(dslContext.family()) doReturn SQLDialect.POSTGRES
+        whenever(dslContext.fetchOne("SHOW transaction_read_only")) doReturn record
+
+        subject.performCheck()
+      }
+
+      Then("activates its enabled flag") {
+        expectThat(subject.enabled).isEqualTo(true)
+      }
+    }
+
+    Scenario("a read-only postgres database") {
+      val subject = SqlHealthProvider(dslContext, SimpleMeterRegistry(), readOnly = false, unhealthyThreshold = 1).apply {
+        _enabled.set(true)
+      }
+
+      afterEachStep { reset(dslContext, record) }
+
+      When("a failed check") {
+        whenever(record.get(0)) doReturn "on"
+        whenever(dslContext.family()) doReturn SQLDialect.POSTGRES
+        whenever(dslContext.fetchOne("SHOW transaction_read_only")) doReturn record
+
+        subject.performCheck()
+      }
+
+      Then("deactivates its enabled flag") {
+        expectThat(subject.enabled).isEqualTo(false)
+        expectThat(subject.healthException?.message)
+          .isEqualTo("Database is in read-only mode (transaction_read_only = on)")
       }
     }
   }
