@@ -65,10 +65,10 @@ class AmazonCloudFormationStackSpec extends Specification {
       stackStatus == "stackStatus"
       stackStatusReason == "stackStatusReason"
       cf.changeSets.each {
-        it.name == "name"
-        it.status == "status"
-        it.statusReason == "statusReason"
-        it.changes.size() == 1
+        assert it.name == "name"
+        assert it.status == "status"
+        assert it.statusReason == "statusReason"
+        assert it.changes.size() == 1
       }
     }
   }

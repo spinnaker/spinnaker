@@ -65,12 +65,8 @@ class EchoNotifyingStageListenerSpec extends Specification {
 
     then:
     1 * dynamicConfigService.getConfig(Boolean, IGNORE_TASK_EVENTS_PROPERTY, false) >> ignoreTaskEvents
-    if (!ignoreTaskEvents) {
-      def events = []
-      1 * echoService.recordEvent(_) >> { events << it[0]; null }
-      events.size() == 1
-      events.details.type == ["orca:task:starting"]
-    } else 0 * echoService.recordEvent(_)
+    (ignoreTaskEvents ? 0 : 1) * echoService.recordEvent({ event -> event.details.type == "orca:task:starting" })
+    0 * echoService.recordEvent(_)
 
     where:
     ignoreTaskEvents << [true, false]

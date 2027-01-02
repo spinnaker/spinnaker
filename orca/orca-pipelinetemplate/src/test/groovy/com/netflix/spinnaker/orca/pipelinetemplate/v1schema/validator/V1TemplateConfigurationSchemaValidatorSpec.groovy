@@ -32,17 +32,13 @@ class V1TemplateConfigurationSchemaValidatorSpec extends Specification {
   def "should support version 1"() {
     given:
     def errors = new Errors()
-    def templateConfiguration = new TemplateConfiguration(schema: schema)
+    def templateConfiguration = new TemplateConfiguration(schema: schema, pipeline: new PipelineDefinition(application: 'myapp'))
 
     when:
     subject.validate(templateConfiguration, errors, new V1TemplateConfigurationSchemaValidator.SchemaValidatorContext([]))
 
     then:
-    if (hasErrors) {
-      !errors.hasErrors(true)
-    } else {
-      errors.hasErrors(true)
-    }
+    errors.hasErrors(true) == hasErrors
 
     where:
     schema | hasErrors
