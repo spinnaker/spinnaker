@@ -18,6 +18,7 @@ package com.netflix.spinnaker.orca.q.handler
 
 import com.netflix.spinnaker.orca.TaskResolver
 import com.netflix.spinnaker.orca.api.pipeline.SkippableTask
+import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.NOT_STARTED
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.RUNNING
 import com.netflix.spinnaker.orca.api.pipeline.models.ExecutionStatus.SKIPPED
 import com.netflix.spinnaker.orca.api.pipeline.models.TaskExecution
@@ -35,6 +36,7 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.core.env.Environment
 import org.springframework.stereotype.Component
 import java.time.Clock
+import java.time.Duration
 
 @Component
 class StartTaskHandler(
@@ -50,6 +52,16 @@ class StartTaskHandler(
 
   override fun handle(message: StartTask) {
     message.withTask { stage, task ->
+      // A duplicate StartTask must not start a second RunTask loop.
+      if (task.status != NOT_STARTED) {
+        log.warn("Ignoring $message as task is already ${task.status}")
+        if (task.status == RUNNING) {
+          // The earlier StartTask may have failed after storing the stage but before pushing RunTask.
+          queue.ensure(RunTask(message, task.id, task.type), Duration.ZERO)
+        }
+        return@withTask
+      }
+
       if (isTaskEnabled(task)) {
         task.status = RUNNING
         task.startTime = clock.millis()
