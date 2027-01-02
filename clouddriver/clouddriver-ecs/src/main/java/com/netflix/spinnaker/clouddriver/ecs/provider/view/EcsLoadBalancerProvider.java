@@ -187,11 +187,26 @@ public class EcsLoadBalancerProvider implements LoadBalancerProvider<EcsLoadBala
               .filter(tg -> loadBalancerCache.getTargetGroups().contains(tg.getTargetGroupName()))
               .collect(Collectors.toList());
       EcsLoadBalancer ecsLB =
-          makeEcsLoadBalancer(loadBalancerCache, matchingTGs, targetGroupToServicesMap);
+          makeEcsLoadBalancer(
+              loadBalancerCache,
+              matchingTGs,
+              servicesForTargetGroups(matchingTGs, targetGroupToServicesMap));
       ecsLoadBalancers.add(ecsLB);
     }
 
     return ecsLoadBalancers;
+  }
+
+  private static Map<String, Set<String>> servicesForTargetGroups(
+      List<EcsTargetGroup> targetGroups, Map<String, Set<String>> targetGroupToServices) {
+    Map<String, Set<String>> result = new HashMap<>(targetGroupToServices);
+    result
+        .keySet()
+        .retainAll(
+            targetGroups.stream()
+                .map(EcsTargetGroup::getTargetGroupArn)
+                .collect(Collectors.toSet()));
+    return result;
   }
 
   private EcsLoadBalancer makeEcsLoadBalancer(
