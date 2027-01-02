@@ -17,6 +17,9 @@
 package com.netflix.spinnaker.orca.clouddriver.pipeline.job
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.netflix.spinnaker.orca.clouddriver.config.KubernetesPreconfiguredJobProperties
 import com.netflix.spinnaker.orca.api.pipeline.graph.TaskNode
 import com.netflix.spinnaker.orca.api.pipeline.models.StageExecution
 import com.netflix.spinnaker.orca.api.preconfigured.jobs.PreconfiguredJobStageProperties
@@ -34,14 +37,18 @@ class PreconfiguredJobStage extends RunJobStage {
 
   private JobService jobService
   private ObjectMapper objectMapper
-  private JSON json
+  private Gson gson
+  private Gson manifestGson
 
   @Autowired
   PreconfiguredJobStage(DestroyJobTask destroyJobTask, List<RunJobStageDecorator> runJobStageDecorators, Optional<JobService> optionalJobService) {
     super(destroyJobTask, runJobStageDecorators)
     this.jobService = optionalJobService.orElse(null)
     this.objectMapper = new ObjectMapper()
-    this.json = new JSON()
+    this.gson = JSON.getGson()
+    this.manifestGson = gson.newBuilder()
+      .registerTypeAdapterFactory(new OmitEmptyCollectionsAdapterFactory())
+      .create()
   }
 
   @Override
@@ -65,7 +72,11 @@ class PreconfiguredJobStage extends RunJobStage {
     // `io.kubernetes.client.openapi.models.V1Job` type. This type is defined in Kubernetes
     // Open API models package. This package contains special JSON serializers e.g
     // `io.kubernetes.client.custom.Quantity.QuantityAdapter`. They must be used to get correct JSON format.
-    String preconfiguredJobJson = json.getGson().toJson(preconfiguredJob)
+    JsonObject preconfiguredJobTree = gson.toJsonTree(preconfiguredJob).getAsJsonObject()
+    if (preconfiguredJob instanceof KubernetesPreconfiguredJobProperties && preconfiguredJob.manifest != null) {
+      preconfiguredJobTree.add("manifest", manifestGson.toJsonTree(preconfiguredJob.manifest))
+    }
+    String preconfiguredJobJson = preconfiguredJobTree.toString()
 
     // without converting this object, assignments to `context[it]` will result in
     // references being assigned instead of values which causes the overrides in context

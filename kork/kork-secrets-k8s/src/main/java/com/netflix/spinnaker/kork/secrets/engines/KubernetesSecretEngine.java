@@ -22,13 +22,14 @@ import com.netflix.spinnaker.kork.secrets.SecretEngine;
 import io.kubernetes.client.openapi.ApiClient;
 import io.kubernetes.client.openapi.ApiException;
 import io.kubernetes.client.openapi.apis.CoreV1Api;
-import io.kubernetes.client.openapi.models.V1Secret;
 import io.kubernetes.client.util.Config;
 import io.kubernetes.client.util.Namespaces;
 import java.io.IOException;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
+import okhttp3.Call;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -95,10 +96,14 @@ public class KubernetesSecretEngine implements SecretEngine {
             "Loading secret from namespace %s since unable to calculate from the pod environment."
                 .formatted(namespace));
       }
-      V1Secret secret =
-          apiClient.readNamespacedSecret(
-              encryptedSecret.getParams().get(SECRET_NAME).toLowerCase(), namespace, null);
-      return secret.getData().get(encryptedSecret.getParams().get(SECRET_KEY));
+      Call call =
+          apiClient
+              .readNamespacedSecret(
+                  encryptedSecret.getParams().get(SECRET_NAME).toLowerCase(), namespace)
+              .buildCall(null);
+      SecretData secret =
+          apiClient.getApiClient().<SecretData>execute(call, SecretData.class).getData();
+      return secret.data.get(encryptedSecret.getParams().get(SECRET_KEY));
     } catch (ApiException e) {
       log.error("Unable to load secret for " + encryptedSecret.getUri(), e);
       throw new RuntimeException(e);
@@ -120,4 +125,13 @@ public class KubernetesSecretEngine implements SecretEngine {
 
   @Override
   public void clearCache() {}
+
+  /**
+   * The only part of a Secret this engine reads. The client's V1Secret model rejects any field it
+   * does not know, so binding to it would fail as soon as an API server adds one, including to the
+   * shared object metadata.
+   */
+  private static class SecretData {
+    private Map<String, byte[]> data;
+  }
 }
